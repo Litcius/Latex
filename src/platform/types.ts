@@ -92,6 +92,7 @@ export interface Operations {
   buildClean: [P, null];
   synctexForward: [PP & { line: number; column: number }, SyncRect[]];
   synctexInverse: [P & { page: number; x: number; y: number }, SourceLocation | null];
+  referenceLookupDoi: [{ doi: string }, { bibtex: string }];
   githubAuthStatus: [Record<string, never>, GithubAuth];
   githubDeviceStart: [Record<string, never>, DeviceCode];
   githubDevicePoll: [Record<string, never>, { state: DeviceState }];

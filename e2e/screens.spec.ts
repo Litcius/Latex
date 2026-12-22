@@ -31,6 +31,22 @@ test.describe('screenshots', () => {
         await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'Build settings' }).click();
         await shot('build-settings');
+        await page.keyboard.press('Escape');
+        await page.getByRole('tab', { name: 'Bibliography' }).click();
+        await page.getByRole('button', { name: /example2024/ }).click();
+        await shot('references');
+        await page.getByRole('button', { name: 'Import references' }).click();
+        await page.getByLabel('Or paste BibTeX').fill('@book{k, title={A Pasted Book}, author={Doe, Jo}, year={1999}, publisher={P}}');
+        await page.getByRole('button', { name: 'Preview pasted text' }).click();
+        await shot('import');
+        await page.keyboard.press('Escape');
+        await page.getByRole('tab', { name: 'Symbols and nomenclature' }).click();
+        await page.getByRole('button', { name: 'Quantity or unit…' }).click();
+        await shot('quantity');
+        await page.keyboard.press('Escape');
+        await page.getByTitle('Statistics for the whole document').click();
+        await expect(page.getByTestId('stat-words')).toBeVisible();
+        await shot('stats');
       });
 
       test(`capture GitHub ${theme}`, async ({ page, app }) => {

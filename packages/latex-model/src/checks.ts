@@ -4,6 +4,7 @@ import { index } from './outline';
 import { parseBib } from './bib';
 import { DEFINITION_COMMANDS, argText, groupArgs } from './nodes';
 import { graphicsPaths as graphicsPathsOf } from './figure';
+import { documentClosure, documentRoots } from './projectStats';
 
 export type ProjectFiles = ReadonlyMap<string, string> | readonly { path: string; text: string }[];
 export interface CheckOptions {
@@ -127,20 +128,40 @@ export function checkProject(files: ProjectFiles, options: CheckOptions = {}): I
     return false;
   };
 
-  const labels = new Map<string, number>();
-  for (const { path, index: ix } of texts) {
-    for (const l of ix.labels) {
-      if (labels.has(l.name)) add(path, 'error', 'duplicate-label', `Label "${l.name}" is defined more than once`, l);
-      labels.set(l.name, (labels.get(l.name) ?? 0) + 1);
+  // Labels live per compiled document: two roots may use the same name.
+  const sources = new Map(list.map((f) => [f.path, f.text]));
+  const documents = documentRoots(sources).map((root) => new Set(documentClosure(sources, root)));
+  for (const t of texts) if (!documents.some((d) => d.has(t.path))) documents.push(new Set([t.path]));
+  const labelsOf = documents.map(() => new Set<string>());
+  const repeated = new Set<string>();
+  documents.forEach((members, d) => {
+    for (const { path, index: ix } of texts) {
+      if (!members.has(path)) continue;
+      for (const l of ix.labels) {
+        const where = `${path}:${l.from}`;
+        if (labelsOf[d]!.has(l.name) && !repeated.has(where)) {
+          repeated.add(where);
+          add(path, 'error', 'duplicate-label', `Label "${l.name}" is defined more than once`, l);
+        }
+        labelsOf[d]!.add(l.name);
+      }
     }
-  }
+  });
+  // A file no document includes (a fragment, a style) may rely on labels from anywhere.
+  const everyLabel = new Set(texts.flatMap((t) => t.index.labels.map((l) => l.name)));
+  const rootSet = new Set(documentRoots(sources));
+  const visible = (path: string, name: string) => {
+    const mine = documents.flatMap((members, d) => (members.has(path) ? [d] : []));
+    const orphan = mine.every((d) => ![...documents[d]!].some((p) => rootSet.has(p)));
+    return orphan ? everyLabel.has(name) : mine.some((d) => labelsOf[d]!.has(name));
+  };
   const referenced = new Set<string>();
   const cited = new Set<string>();
   const externalBib = texts.some((t) => t.index.bibliographies.length > 0);
   for (const { path, index: ix } of texts) {
     for (const r of ix.refs) {
       referenced.add(r.name);
-      if (!labels.has(r.name)) add(path, 'error', 'undefined-ref', `Reference to undefined label "${r.name}"`, r);
+      if (!visible(path, r.name)) add(path, 'error', 'undefined-ref', `Reference to undefined label "${r.name}"`, r);
     }
     for (const c of ix.citations) {
       cited.add(c.key);

@@ -34,6 +34,7 @@ export class MemoryBackend implements Backend {
   before: Partial<Record<OpName, (args: unknown) => void | Promise<void>>> = {};
   buildResult: Partial<BuildResult> = {};
   github = new MemoryGithub();
+  dois = new Map<string, string>();
   private listeners = new Map<EventName, Set<(p: never) => void>>();
 
   constructor(files: Record<string, string> = { 'main.tex': '' }) {
@@ -87,6 +88,11 @@ export class MemoryBackend implements Backend {
   }
 
   private handlers: Handlers = {
+    referenceLookupDoi: ({ doi }) => {
+      const bibtex = this.dois.get(doi);
+      if (bibtex === undefined) throw new BackendError('notFound', `No record was found for ${doi}.`);
+      return { bibtex };
+    },
     projectOpen: () => this.info(),
     projectCreate: () => this.info(),
     projectImportZip: () => this.info(),

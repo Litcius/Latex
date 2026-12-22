@@ -1,0 +1,4 @@
+.stats-totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0; }
+.stats-totals div { border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; }
+.stats-totals dt { font-size: 11px; color: var(--muted); }
+.stats-totals dd { margin: 0; font-size: 20px; }

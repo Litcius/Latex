@@ -1,0 +1,349 @@
+/** The content of one block, by kind. */
+import {
+  addItem, type Block, childBlocks, environmentView, headingView, indentItem, joinParagraphs, type ListView,
+  listView, outdentItem, parseEquation, parseFigure, parseInline, parseTable, removeItem, splitParagraph, splitLongtable,
+} from '@litcius/latex-model';
+import { useEffect, useState } from 'react';
+import { mathMarkup } from '../../lib/mathMarkup';
+import { projectId, useProject } from '../../state/project';
+import { Button } from '../../ui/controls';
+import { documentGraphicsPaths, imagePaths, resolveImage, rootDir, useImage } from '../figure/public';
+import { CellPreview } from '../table/public';
+import { useApi } from './api';
+import { InlineEditor, type InlineHandlers } from './InlineEditor';
+
+export interface BlockProps {
+  block: Block;
+  blocks?: Block[];
+  index?: number;
+  source: string;
+  /** unique and stable while the block is */
+  keyPath: string;
+  number?: string;
+  /** the nesting level of lists and environments */
+  depth: number;
+}
+
+const COMMANDS = /^(?:\s|(?<!\\)%[^\n]*\n?|\\(?:maketitle|tableofcontents|listoffigures|listoftables|newpage|clearpage|cleardoublepage|appendix|bigskip|medskip|smallskip|noindent|centering|printbibliography(?:\[[^\]]*\])?|(?:bibliographystyle|bibliography|input|include|label|vspace\*?|setcounter\{[^{}]*\}|pagestyle|thispagestyle)\{[^{}]*\}))+$/;
+
+const textOf = (source: string, b: { contentFrom: number; contentTo: number }) => source.slice(b.contentFrom, b.contentTo);
+
+function CommandCard({ source, block }: BlockProps) {
+  const api = useApi();
+  const files = useProject((s) => s.tree);
+  const found = [...textOf(source, block).matchAll(/\\([a-zA-Z]+)\*?(?:\[[^\]]*\])?(?:\{([^{}]*)\})?/g)];
+  const dir = rootDir(useProject.getState().info?.config.rootDocument ?? null);
+  const names: Record<string, string> = {
+    maketitle: 'Title block', tableofcontents: 'Table of contents', listoffigures: 'List of figures', listoftables: 'List of tables',
+    newpage: 'New page', clearpage: 'New page', bibliography: 'Bibliography', printbibliography: 'Bibliography', appendix: 'Appendix begins',
+  };
+  return (
+    <div className="command-card">
+      {found.map(([raw, name, argument], i) => {
+        if (name === 'input' || name === 'include') {
+          const path = `${dir ? `${dir}/` : ''}${argument}${argument!.endsWith('.tex') ? '' : '.tex'}`;
+          return (
+            <div key={i} className="include-card">
+              <span>Included file <code>{argument}</code></span>
+              <Button disabled={!files} onClick={() => api.openFile(path)}>Open</Button>
+            </div>
+          );
+        }
+        return <span key={i} className="command-name" title={raw}>{names[name!] ?? raw}</span>;
+      })}
+    </div>
+  );
+}
+
+function Raw({ source, block, reason }: BlockProps & { reason: string }) {
+  return (
+    <div className="raw-block">
+      <p className="raw-reason">Shown as source: {reason}.</p>
+      <pre>{textOf(source, block)}</pre>
+    </div>
+  );
+}
+
+function Paragraph(props: BlockProps) {
+  const { block, source, keyPath, blocks: list, index } = props;
+  const api = useApi();
+  const draft = block.id === 'draft';
+  if (!draft && COMMANDS.test(textOf(source, block))) return <CommandCard {...props} />;
+  if (!draft && (block.reason || !parseInline(source, block.contentFrom, block.contentTo))) {
+    return <Raw {...props} reason={block.reason ?? 'it mixes text with constructs that cannot be edited inline'} />;
+  }
+  const handlers: InlineHandlers = {
+    create: draft ? api.createDraft : undefined,
+    enter(offset, atStart, atEnd) {
+      if (draft) return;
+      // the start of a new, still empty paragraph lives only on screen
+      if (atEnd) return api.draft();
+      if (atStart) return;
+      const edit = splitParagraph(api.source(), offset);
+      api.apply([edit], { focus: { at: edit.from + edit.insert.length } });
+    },
+    backspaceAtStart() {
+      const previous = list && index !== undefined ? list[index - 1] : undefined;
+      if (!previous) return;
+      const edits = joinParagraphs(api.source(), previous, block);
+      if (edits.length) api.apply(edits, { focus: { at: previous.contentTo + edits[0]!.insert.length } });
+      else api.moveSelection(-1);
+    },
+  };
+  return (
+    <InlineEditor
+      from={block.contentFrom} to={block.contentTo} label="Paragraph" groupKey={keyPath}
+      placeholder="Write something, or type / to insert" handlers={handlers}
+    />
+  );
+}
+
+function Heading(props: BlockProps) {
+  const { block, source, keyPath, number } = props;
+  const api = useApi();
+  const h = headingView(source, block);
+  if (!h || !parseInline(source, h.title.from, h.title.to)) return <Raw {...props} reason="the heading title cannot be edited inline" />;
+  const Tag = (['h1', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const)[h.level]!;
+  return (
+    <Tag className="heading">
+      {number && <span className="heading-number">{number}</span>}
+      <InlineEditor
+        from={h.title.from} to={h.title.to} label="Heading" groupKey={keyPath} placeholder="Heading"
+        handlers={{ enter: () => api.draft() }}
+      />
+    </Tag>
+  );
+}
+
+/** One list (or nested list) with editable items. */
+function ListBlock({ source, list, outer, keyPath, depth }: { source: string; list: ListView; outer: ListView | null; keyPath: string; depth: number }) {
+  const api = useApi();
+  const Tag = list.env === 'enumerate' ? 'ol' : 'ul';
+  return (
+    <Tag className={`list list-${list.env}`}>
+      {list.items.map((item, i) => {
+        const children = childBlocks(source, item.contentFrom, item.contentTo);
+        const first = children[0];
+        const inline = !first || (first.kind === 'paragraph' && parseInline(source, first.contentFrom, first.contentTo));
+        const head = inline ? (first ?? null) : null;
+        const rest = inline ? children.slice(1) : children;
+        const handlers: InlineHandlers = {
+          enter(offset, _atStart, atEnd) {
+            if (!head && !list.items[i]) return;
+            const empty = !head;
+            if (empty) {
+              // Enter on an empty item leaves the list level
+              const edits = outer ? outdentItem(api.source(), outer, list, i) : [];
+              if (edits.length) api.apply(edits);
+              return;
+            }
+            const edit = addItem(api.source(), list, i, atEnd ? undefined : offset);
+            api.apply([edit], { focus: { at: edit.from + edit.insert.length } });
+          },
+          backspaceAtStart(empty) {
+            if (!empty) return;
+            const previous = list.items[i - 1];
+            api.apply([removeItem(api.source(), list, i)], previous ? { focus: { at: previous.contentFrom, end: true } } : {});
+          },
+          tab(back) {
+            const edits = back ? (outer ? outdentItem(api.source(), outer, list, i) : []) : indentItem(api.source(), list, i);
+            if (!edits.length) return;
+            const delta = edits[0]!.insert.indexOf(api.source().slice(item.contentFrom, item.contentTo));
+            api.apply(edits, delta >= 0 ? { focus: { at: edits[0]!.from + delta, end: true } } : {});
+          },
+        };
+        const from = head ? head.contentFrom : item.contentFrom;
+        const to = head ? head.contentTo : item.contentFrom;
+        return (
+          <li key={i}>
+            {list.env === 'description' && item.label && <strong className="item-label">{source.slice(item.label.from, item.label.to)}</strong>}
+            {inline && <InlineEditor from={from} to={to} label="List item" groupKey={`${keyPath}.${i}`} placeholder="List item" handlers={handlers} />}
+            {rest.map((child, k) => (
+              <div className="nested" key={`${k}-${child.kind}`}>
+                {child.kind === 'list' && depth < 6 ? <Nested source={source} block={child} outer={list} keyPath={`${keyPath}.${i}.${k}`} depth={depth + 1} />
+                  : <BlockContent block={child} source={source} keyPath={`${keyPath}.${i}.${k}`} depth={depth + 1} />}
+              </div>
+            ))}
+          </li>
+        );
+      })}
+    </Tag>
+  );
+}
+
+function Nested({ source, block, outer, keyPath, depth }: { source: string; block: Block; outer: ListView | null; keyPath: string; depth: number }) {
+  const list = listView(source, block);
+  if (!list) return <Raw block={block} source={source} keyPath={keyPath} depth={depth} reason="this list has text before its first item" />;
+  return <ListBlock source={source} list={list} outer={outer} keyPath={keyPath} depth={depth} />;
+}
+
+const THEOREMS: Record<string, string> = {
+  theorem: 'Theorem', lemma: 'Lemma', proposition: 'Proposition', corollary: 'Corollary', definition: 'Definition', remark: 'Remark',
+  example: 'Example', proof: 'Proof', abstract: 'Abstract', quote: 'Quote', quotation: 'Quotation', center: 'Centred',
+};
+
+function Environment(props: BlockProps) {
+  const { block, source, keyPath, depth } = props;
+  const view = block.kind === 'environment' && block.meta.env && !/verbatim|comment|filecontents|tikz|picture|tabbing|algorithm|lstlisting|minted/i.test(block.meta.env)
+    ? environmentView(source, block) : null;
+  if (!view || depth > 5) return <Raw {...props} reason={`the ${block.meta.env ?? 'unknown'} environment is edited as source`} />;
+  const children = childBlocks(source, view.contentFrom, view.contentTo);
+  // drawing and alignment environments hold code, not prose
+  if (children.some((c) => c.kind === 'paragraph' && !parseInline(source, c.contentFrom, c.contentTo))) {
+    return <Raw {...props} reason={`the content of ${view.name} is not plain text`} />;
+  }
+  return (
+    <section className={`frame frame-${view.name.replace('*', '')}`} aria-label={`${view.name} environment`}>
+      <header>
+        <span>{THEOREMS[view.name.replace('*', '')] ?? view.name}</span>
+        {view.title && <span className="frame-title"><CellPreview source={source.slice(view.title.from, view.title.to)} /></span>}
+      </header>
+      {children.map((child, i) => (
+        <BlockContent key={`${i}-${child.kind}`} block={child} blocks={children} index={i} source={source} keyPath={`${keyPath}.${i}`} depth={depth + 1} />
+      ))}
+    </section>
+  );
+}
+
+function EditButton({ label, at }: { label: string; at: number }) {
+  const api = useApi();
+  return <Button className="block-edit" onClick={() => api.openBuilder(at)}>{label}</Button>;
+}
+
+function Equation(props: BlockProps) {
+  const { block, source, number } = props;
+  const text = textOf(source, block);
+  const parsed = parseEquation(text);
+  if (!parsed.ok) return <Raw {...props} reason={parsed.reason} />;
+  const { model } = parsed;
+  const env = model.env.replace('*', '');
+  const body = model.rows.length > 1 || env === 'align' || env === 'gather'
+    ? `\\begin{${env === 'gather' ? 'gathered' : 'aligned'}}${model.body.replace(/\\(?:label\{[^{}]*\}|nonumber|notag)/g, '')}\\end{${env === 'gather' ? 'gathered' : 'aligned'}}`
+    : model.body;
+  const markup = mathMarkup(body, true);
+  return (
+    <figure className="equation-block">
+      {markup === null ? <pre>{text}</pre> : <div className="equation-math" dangerouslySetInnerHTML={{ __html: markup }} />}
+      {number && <span className="equation-number">({number})</span>}
+      <EditButton label="Edit equation" at={block.contentFrom} />
+    </figure>
+  );
+}
+
+function Caption({ source, range, keyPath, what }: { source: string; range: { from: number; to: number }; keyPath: string; what: string }) {
+  if (!parseInline(source, range.from, range.to)) return <pre>{source.slice(range.from, range.to)}</pre>;
+  return <InlineEditor from={range.from} to={range.to} label={`${what} caption`} groupKey={`${keyPath}.caption`} placeholder="Caption" />;
+}
+
+/** The argument of the first `\caption` in the block. */
+function captionRange(source: string, block: Block): { from: number; to: number } | null {
+  const text = textOf(source, block);
+  const m = /\\caption(?:\[[^\]]*\])?\s*\{/.exec(text);
+  if (!m) return null;
+  let depth = 1;
+  for (let i = m.index + m[0].length; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (text[i] === '{') depth++;
+    else if (text[i] === '}' && --depth === 0) return { from: block.contentFrom + m.index + m[0].length, to: block.contentFrom + i };
+  }
+  return null;
+}
+
+function Table(props: BlockProps) {
+  const { block, source, keyPath, number } = props;
+  const parsed = parseTable(textOf(source, block));
+  const caption = captionRange(source, block);
+  const view = parsed.ok ? splitLongtable(parsed.model) : null;
+  return (
+    <figure className="table-block">
+      {caption && <figcaption><span className="float-number">Table {number}</span><Caption source={source} range={caption} keyPath={keyPath} what="Table" /></figcaption>}
+      {view ? (
+        <div className="table-scroll">
+          <table>
+            <tbody>
+              {view.model.rows.slice(0, 40).map((row, r) => (
+                <tr key={r}>
+                  {row.cells.map((cell, c) => (cell.covered ? null : <td key={c} colSpan={cell.colspan} rowSpan={cell.rowspan}><CellPreview source={cell.content} /></td>))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {view.model.rows.length > 40 && <p className="hint">{view.model.rows.length - 40} more rows</p>}
+        </div>
+      ) : <Raw {...props} reason={parsed.ok ? '' : parsed.reason} />}
+      <EditButton label="Edit table" at={block.contentFrom} />
+    </figure>
+  );
+}
+
+function Picture({ path, source }: { path: string; source: string }) {
+  const tree = useProject((s) => s.tree);
+  const root = useProject((s) => s.info?.config.rootDocument ?? s.info?.rootCandidates[0] ?? null);
+  const dir = rootDir(root);
+  const [dirs, setDirs] = useState<string[]>([]);
+  const preamble = source.split('\\begin{document}')[0]!;
+  useEffect(() => {
+    let alive = true;
+    void documentGraphicsPaths(root ?? '', preamble, dir, async () => null).then((d) => alive && setDirs(d));
+    return () => { alive = false; };
+  }, [root, dir, preamble]);
+  const resolved = resolveImage(path, dir, imagePaths(tree), dirs);
+  const { image, error } = useImage(projectId(), resolved);
+  if (!resolved || error) return <p className="hint">{path}: {error ?? 'not found in the project'}</p>;
+  return image ? <img src={image.url} alt={path} /> : <p className="hint">Loading {path}</p>;
+}
+
+function Figure(props: BlockProps) {
+  const { block, source, keyPath, number } = props;
+  const parsed = parseFigure(textOf(source, block));
+  const caption = captionRange(source, block);
+  const items = parsed.ok ? parsed.model.items : [];
+  return (
+    <figure className="figure-block">
+      {items.length ? (
+        <div className="figure-images">
+          {items.map((item, i) => (
+            <div key={i} className="figure-image" style={{ width: items.length > 1 ? `${Math.floor(94 / Math.min(3, items.length))}%` : '60%' }}>
+              <Picture path={item.path} source={source} />
+              {item.caption && <p className="hint">({String.fromCharCode(97 + i)}) <CellPreview source={item.caption} /></p>}
+            </div>
+          ))}
+        </div>
+      ) : <pre>{textOf(source, block)}</pre>}
+      {caption && <figcaption><span className="float-number">Figure {number}</span><Caption source={source} range={caption} keyPath={keyPath} what="Figure" /></figcaption>}
+      <EditButton label="Edit figure" at={block.contentFrom} />
+    </figure>
+  );
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function Preamble({ source, block }: BlockProps) {
+  const preamble = source.slice(0, block.contentTo);
+  const argument = (name: string) => new RegExp(`^[^%\\n]*\\\\${name}\\{([^{}]*)\\}`, 'm').exec(preamble)?.[1];
+  return (
+    <div className="preamble-card">
+      <span className="preamble-title">{argument('title') ? <CellPreview source={argument('title')!} /> : 'Preamble'}</span>
+      <span className="hint">
+        {[argument('author'), argument('documentclass'), plural(preamble.match(/\\usepackage/g)?.length ?? 0, 'package')].filter(Boolean).join(' \u00b7 ')}
+      </span>
+    </div>
+  );
+}
+
+export function BlockContent(props: BlockProps) {
+  const { block, source, keyPath, depth } = props;
+  switch (block.kind) {
+    case 'preamble': return <Preamble {...props} />;
+    case 'section': return <Heading {...props} />;
+    case 'paragraph': return <Paragraph {...props} />;
+    case 'list': return <Nested source={source} block={block} outer={null} keyPath={keyPath} depth={depth} />;
+    case 'equation': return <Equation {...props} />;
+    case 'table': return <Table {...props} />;
+    case 'figure': return <Figure {...props} />;
+    case 'code': return <pre className="code-block">{textOf(source, block)}</pre>;
+    case 'comment': return <pre className="comment-block">{textOf(source, block)}</pre>;
+    case 'environment': return <Environment {...props} />;
+    case 'raw': return <Raw {...props} reason={block.reason ?? 'it cannot be interpreted'} />;
+  }
+}

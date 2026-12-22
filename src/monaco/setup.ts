@@ -29,6 +29,7 @@ function createMonacoBuffer(text: string, path: string): TextBuffer {
   // The URI is opaque so a rename keeps the model and its undo history.
   const uri = monaco.Uri.parse(`inmemory://document/${++modelCount}`);
   const model = monaco.editor.createModel(text, languageOf(path), uri);
+  let open: { group: string; version: number } | null = null;
   const buffer: TextBuffer = {
     getText: () => model.getValue(),
     version: () => model.getAlternativeVersionId(),
@@ -40,14 +41,19 @@ function createMonacoBuffer(text: string, path: string): TextBuffer {
       model.pushEditOperations(null, [minimalEdit(model, next)], () => null);
       model.pushStackElement();
     },
-    applyEdits(edits) {
+    applyEdits(edits, group) {
       if (!edits.length) return;
-      model.pushStackElement();
+      const joined = !!group && open?.group === group && open.version === model.getAlternativeVersionId();
+      if (!joined) model.pushStackElement();
       model.pushEditOperations(null, edits.map((e) => ({
         range: monaco.Range.fromPositions(model.getPositionAt(e.from), model.getPositionAt(e.to)), text: e.insert,
       })), () => null);
-      model.pushStackElement();
+      // a group stays open until something else is written
+      if (!group) model.pushStackElement();
+      open = group ? { group, version: model.getAlternativeVersionId() } : null;
     },
+    undo: () => void model.undo(),
+    redo: () => void model.redo(),
     onChange(listener) {
       const subscription = model.onDidChangeContent(listener);
       return () => subscription.dispose();

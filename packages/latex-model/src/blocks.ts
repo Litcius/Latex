@@ -136,6 +136,32 @@ function hash(s: string): string {
   return (h >>> 0).toString(36);
 }
 
+/** Turns segments into blocks covering `[from, to)`. */
+function assemble(source: string, segments: Segment[], from: number, to: number): Block[] {
+  const seen = new Map<string, number>();
+  return segments.map((s, i) => {
+    const key = `${s.kind}-${hash(source.slice(s.contentFrom, s.contentTo))}`;
+    const count = seen.get(key) ?? 0;
+    seen.set(key, count + 1);
+    const block: Block = {
+      id: `${key}-${count}`,
+      kind: s.kind,
+      from: i === 0 ? from : s.from,
+      to: segments[i + 1]?.from ?? to,
+      contentFrom: s.contentFrom,
+      contentTo: s.contentTo,
+      meta: s.meta,
+      editable: s.kind !== 'raw' && !s.reason,
+    };
+    if (s.reason) block.reason = s.reason;
+    return block;
+  });
+}
+
+/** The blocks made of sibling nodes, such as the content of an environment or list item. */
+export const blocksOfNodes = (source: string, nodes: SyntaxNode[], from: number, to: number): Block[] =>
+  assemble(source, segment(source, nodes), from, to);
+
 /** Ordered blocks covering the source exactly: preamble, document body, end of document. */
 export function blocks(input: string | SyntaxTree): Block[] {
   const tree = typeof input === 'string' ? parse(input) : input;
@@ -145,7 +171,6 @@ export function blocks(input: string | SyntaxTree): Block[] {
   const bodyFrom = doc ? doc.contentFrom! : 0;
   const bodyTo = doc ? doc.contentTo! : source.length;
   const segments = segment(source, doc ? doc.children!.filter((n) => n.from >= bodyFrom) : tree.root.children!);
-  const seen = new Map<string, number>();
   const out: Block[] = [];
   const firstFrom = segments[0]?.from ?? bodyTo;
   if (doc) {
@@ -159,23 +184,7 @@ export function blocks(input: string | SyntaxTree): Block[] {
       reason: 'blank document',
     }];
   }
-  segments.forEach((s, i) => {
-    const key = `${s.kind}-${hash(source.slice(s.contentFrom, s.contentTo))}`;
-    const count = seen.get(key) ?? 0;
-    seen.set(key, count + 1);
-    const block: Block = {
-      id: `${key}-${count}`,
-      kind: s.kind,
-      from: i === 0 && !doc ? 0 : s.from,
-      to: segments[i + 1]?.from ?? bodyTo,
-      contentFrom: s.contentFrom,
-      contentTo: s.contentTo,
-      meta: s.meta,
-      editable: s.kind !== 'raw' && !s.reason,
-    };
-    if (s.reason) block.reason = s.reason;
-    out.push(block);
-  });
+  out.push(...assemble(source, segments, doc ? firstFrom : 0, bodyTo));
   if (bodyTo < source.length) {
     out.push({
       id: 'end', kind: 'raw', from: bodyTo, to: source.length, contentFrom: bodyTo, contentTo: source.length, meta: {},
@@ -256,13 +265,28 @@ const separatorFor = (source: string, l: Layout, b: Block): string => {
 /** Moves a block so that it ends up at position `toIndex` of the block list. */
 export function moveBlock(source: string, block: string | number, toIndex: number): TextEdit[] {
   const l = layout(source);
-  const at = locate(l, block);
-  const target = Math.max(0, Math.min(l.movable.length - 1, toIndex - l.offset));
+  const at = locate(l, block) + l.offset;
+  return moveBlockRange(source, at, at, toIndex);
+}
+
+/**
+ * Moves the blocks `first`..`last` (indices into `blocks(source)`), such as a section with its
+ * contents, so that the first of them ends up at `toIndex` of the resulting list.
+ */
+export function moveBlockRange(source: string, first: number, last: number, toIndex: number): TextEdit[] {
+  const l = layout(source);
+  const at = locate(l, first);
+  const end = locate(l, last);
+  const count = end - at + 1;
+  const target = Math.max(0, Math.min(l.movable.length - count, toIndex - l.offset));
   if (target === at) return [];
   const b = l.movable[at]!;
-  const rest = l.movable.filter((x) => x !== b);
-  const chunk = source.slice(b.from, b.contentTo);
-  const edits = [removal(source, l, at), insertion(source, l, rest, target, chunk, separatorFor(source, l, b))];
+  const tail = l.movable[end]!;
+  const range: Block = { ...b, to: tail.to, contentTo: tail.contentTo, kind: tail.kind };
+  const joined: Layout = { ...l, movable: [...l.movable.slice(0, at), range, ...l.movable.slice(end + 1)] };
+  const rest = joined.movable.filter((x) => x !== range);
+  const chunk = source.slice(range.from, range.contentTo);
+  const edits = [removal(source, joined, at), insertion(source, l, rest, target, chunk, separatorFor(source, l, tail))];
   return edits.sort((x, y) => x.from - y.from || x.to - y.to);
 }
 

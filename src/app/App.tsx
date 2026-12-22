@@ -15,6 +15,8 @@ const loadProjectView = () => import('./ProjectView');
 const ProjectView = lazy(() => loadProjectView().then((m) => ({ default: m.ProjectView })));
 const ProjectDialogs = lazy(() => loadProjectView().then((m) => ({ default: m.ProjectDialogs })));
 
+const StatsDialog = lazy(() => import('../features/stats').then((m) => ({ default: m.StatsDialog })));
+
 function useShortcuts(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -46,6 +48,7 @@ function Dialogs() {
     case 'shortcuts': return <ShortcutsDialog />;
     case 'palette': return <CommandPalette />;
     case 'quickOpen': return <QuickOpen />;
+    case 'stats': return hasProject ? <Suspense fallback={null}><StatsDialog /></Suspense> : null;
     case 'githubConnect':
     case 'syncConflicts':
       return hasProject ? <Suspense fallback={null}><ProjectDialogs dialog={dialog} /></Suspense> : null;

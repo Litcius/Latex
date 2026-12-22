@@ -52,7 +52,11 @@ export function StatusBar() {
       </span>
       <span className="toolbar-spacer" />
       {active?.kind === 'text' && <span>Ln {cursor.line}, Col {cursor.column}</span>}
-      {words !== null && <span>{words.toLocaleString()} words</span>}
+      {words !== null && (
+        <button type="button" title="Statistics for the whole document" onClick={() => useUi.getState().openDialog('stats')}>
+          {words.toLocaleString()} words
+        </button>
+      )}
       <span>{engine}</span>
       <span className={state.tone ? `status-${state.tone}` : ''} data-testid="save-state" role="status">{state.text}</span>
       <SyncStatusItem />

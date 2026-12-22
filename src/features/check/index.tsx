@@ -1,20 +1,28 @@
-import { checkProject, type Issue } from '@litcius/latex-model';
+import { checkProject, type Issue, type QuickFix, quickFix } from '@litcius/latex-model';
 import { useCallback, useEffect, useState } from 'react';
 import { useDocuments } from '../../state/documents';
 import { revealSource } from '../../state/editor';
 import { useProject } from '../../state/project';
 import { filePaths, sourceTexts } from '../../state/sources';
-import { IconButton } from '../../ui/controls';
+import { editFile } from '../../lib/editFiles';
+import { Button, IconButton } from '../../ui/controls';
 import { Icon } from '../../ui/icons';
 
-interface Located extends Issue { line: number }
+interface Located extends Issue { line: number; fix: QuickFix | null }
 
 async function runChecks(): Promise<Located[]> {
   const texts = await sourceTexts(['tex', 'sty', 'cls', 'bib']);
   return checkProject(texts, { assets: filePaths(useProject.getState().tree) }).map((issue) => ({
     ...issue,
     line: (texts.get(issue.path) ?? '').slice(0, issue.from).split('\n').length,
+    fix: quickFix(issue, texts),
   }));
+}
+
+/** Recomputed against the buffer as it is now, so a stale list cannot damage the file. */
+async function applyFix(issue: Located): Promise<void> {
+  const current = (await runChecks()).find((i) => i.code === issue.code && i.path === issue.path && i.message === issue.message);
+  if (current?.fix) await editFile(current.fix.path, () => current.fix!.edits);
 }
 
 export function CheckPanel() {
@@ -22,7 +30,7 @@ export function CheckPanel() {
   const [issues, setIssues] = useState<Located[] | null>(null);
   const run = useCallback(() => void runChecks().then(setIssues), []);
   // Re-check after saves as well as when files appear or disappear.
-  const revisions = useDocuments((s) => s.docs.map((d) => d.rev ?? '').join());
+  const revisions = useDocuments((s) => s.docs.map((d) => `${d.rev ?? ''}.${d.tick}`).join());
   useEffect(run, [run, tree, revisions]);
 
   return (
@@ -45,6 +53,9 @@ export function CheckPanel() {
                 <span className="list-meta">{issue.path}:{issue.line}</span>
               </span>
             </button>
+            {issue.fix && (
+              <Button className="quick-fix" onClick={() => void applyFix(issue).then(run)}>{issue.fix.title}</Button>
+            )}
           </li>
         ))}
         {issues?.length === 0 && <li className="empty">No problems found.</li>}

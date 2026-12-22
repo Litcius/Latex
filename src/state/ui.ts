@@ -11,18 +11,20 @@ export interface Question {
 }
 export type DialogId =
   | 'newProject' | 'importZip' | 'buildConfig' | 'toolchain' | 'settings' | 'shortcuts' | 'palette' | 'quickOpen'
-  | 'githubConnect' | 'syncConflicts';
-export type SidebarView = 'files' | 'outline' | 'search' | 'check' | 'snapshots' | 'history';
+  | 'githubConnect' | 'syncConflicts' | 'stats';
+export type SidebarView = 'files' | 'outline' | 'search' | 'check' | 'snapshots' | 'history' | 'references' | 'symbols';
 export type BottomView = 'problems' | 'log';
-export type ViewMode = 'source' | 'split';
+export type ViewMode = 'source' | 'visual' | 'split';
+/** Which editor shows the document; `split` puts the PDF beside whichever was last chosen. */
+export type EditorKind = 'source' | 'visual';
 export interface Toast { id: number; text: string; tone: 'info' | 'error' }
 
 export interface Layout {
-  sidebar: boolean; bottom: boolean; mode: ViewMode; sidebarView: SidebarView; bottomView: BottomView;
+  sidebar: boolean; bottom: boolean; mode: ViewMode; editor: EditorKind; sidebarView: SidebarView; bottomView: BottomView;
 }
 
 const LAYOUT_KEY = 'litcius.layout';
-const defaults: Layout = { sidebar: true, bottom: false, mode: 'split', sidebarView: 'files', bottomView: 'problems' };
+const defaults: Layout = { sidebar: true, bottom: false, mode: 'split', editor: 'source', sidebarView: 'files', bottomView: 'problems' };
 
 function loadLayout(): Layout {
   try {
@@ -54,9 +56,9 @@ export const useUi = create<UiState>()((set, get) => ({
   toasts: [],
   openDialog: (dialog) => set({ dialog }),
   setLayout: (patch) => {
-    set(patch);
-    const { sidebar, bottom, mode, sidebarView, bottomView } = get();
-    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sidebar, bottom, mode, sidebarView, bottomView }));
+    set(patch.mode && patch.mode !== 'split' ? { ...patch, editor: patch.mode } : patch);
+    const { sidebar, bottom, mode, editor, sidebarView, bottomView } = get();
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sidebar, bottom, mode, editor, sidebarView, bottomView }));
   },
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
   notify: (text, tone = 'info') => {

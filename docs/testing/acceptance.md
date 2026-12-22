@@ -14,7 +14,7 @@ Status is `pass` only when the named automated test, or a recorded manual run, p
 | 8 | Actionable diagnostics from a failed build | M1 | pass | `e2e/editing.spec.ts` |
 | 9 | Save offline, sync after reconnecting | M3 | pass | `e2e/github.spec.ts` against a mock GitHub; real GitHub not verified |
 | 10 | Resolve a sync conflict, keep both versions | M3 | pass | `e2e/github.spec.ts` against a mock GitHub |
-| 11 | Preserve unsupported commands in visual editing | M4 | pending | |
-| 12 | Reorder blocks, preserve unrelated source | M4 | pending | |
+| 11 | Preserve unsupported commands in visual editing | M4 | pass | `e2e/visual.spec.ts`; property tests in `packages/latex-model` |
+| 12 | Reorder blocks, preserve unrelated source | M4 | pass | `e2e/visual.spec.ts`; property tests in `packages/latex-model` |
 | 13 | Recover unsaved work after a crash | M1 | pass | `e2e` reload; real desktop app killed with SIGKILL in `e2e-desktop` |
 | 14 | Compile an exported project with plain LaTeX | M1 | pass | `e2e/flows.spec.ts` |

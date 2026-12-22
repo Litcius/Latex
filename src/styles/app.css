@@ -45,6 +45,7 @@
 .list-group { display: flex; gap: 8px; align-items: center; padding: 6px 12px 2px; font-weight: 600; }
 .list-group > span:first-child { flex: 1; }
 .list-meta { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.quick-fix { margin: 0 12px 4px 34px; font-size: 12px; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mono { font-family: var(--mono); font-size: 12px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }

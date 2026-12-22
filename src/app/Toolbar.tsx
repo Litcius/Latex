@@ -8,7 +8,9 @@ import { Menu } from '../ui/Menu';
 import { rovingKeys } from '../ui/controls';
 import { IconButton } from '../ui/controls';
 
-const modes: { id: ViewMode; label: string }[] = [{ id: 'source', label: 'Source' }, { id: 'split', label: 'Split' }];
+const modes: { id: ViewMode; label: string }[] = [
+  { id: 'source', label: 'Source' }, { id: 'visual', label: 'Visual' }, { id: 'split', label: 'Split' },
+];
 const INSERT = ['insert.table', 'insert.equation', 'insert.figure', 'edit.visual'];
 
 function InsertMenu() {

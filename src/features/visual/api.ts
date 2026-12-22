@@ -1,0 +1,35 @@
+/** What block components may do. Every change is a list of text edits on the shared buffer. */
+import type { TextEdit } from '@litcius/latex-model';
+import { createContext, useContext } from 'react';
+
+/** Where the caret should go after a change: a source offset, or the end of what starts there. */
+export interface FocusRequest { at: number; end?: boolean; /** the new paragraph that is not in the source yet */ draft?: boolean }
+
+export interface VisualApi {
+  source: () => string;
+  /** `claim` hands the block then found at an offset a chosen key, keeping its components alive. */
+  apply: (edits: TextEdit[], options?: { group?: string; focus?: FocusRequest; claim?: { at: number; key: number } }) => void;
+  undo: () => void;
+  redo: () => void;
+  commit: () => void;
+  focusRequest: () => FocusRequest | null;
+  focused: () => void;
+  /** the caret is at this source offset */
+  caret: (offset: number) => void;
+  openBuilder: (offset: number) => void;
+  openFile: (path: string) => void;
+  moveSelection: (by: 1 | -1) => void;
+  moveBlock: (by: 1 | -1) => void;
+  selectBlock: () => void;
+  slash: (anchor: DOMRect) => void;
+  /** starts a new, still empty paragraph after the current block */
+  draft: () => void;
+  /** writes the first text of that paragraph; returns where it starts */
+  createDraft: (text: string) => number | null;
+}
+
+export const ApiContext = createContext<VisualApi | null>(null);
+/** The text the blocks on screen were derived from. */
+export const SourceContext = createContext('');
+
+export const useApi = (): VisualApi => useContext(ApiContext)!;

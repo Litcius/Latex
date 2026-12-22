@@ -1,9 +1,10 @@
 import { create } from 'zustand';
-import { errorMessage, isAuthRequired } from '../platform/backend';
+import { errorCode, errorMessage, isAuthRequired } from '../platform/backend';
 import { backend } from '../platform/platform';
 import type { OpArgs, OpName, OpResult, Resolution, SyncConfig, SyncStatus } from '../platform/types';
 import { flushAll, onDocumentSaved } from './documents';
 import { loadAuth } from './github';
+import { isWithin } from '../lib/paths';
 import { projectId, useProject } from './project';
 import { useUi } from './ui';
 
@@ -124,11 +125,88 @@ function observeWrites(): () => void {
   };
 }
 
+const EXTERNAL_DELAY_MS = 1000;
+/** Beyond this many changed files, ask for a sync without looking at each. */
+const COMPARE_LIMIT = 20;
+
+/** The text of a file now or in a commit; null when it does not exist there. */
+async function textOf(read: Promise<{ text: string }>): Promise<string | null> {
+  try {
+    return (await read).text;
+  } catch (e) {
+    if (errorCode(e) === 'notFound') return null;
+    throw e;
+  }
+}
+
+/**
+ * Whether any of `paths` differs from the last commit. Our own uploaded writes and the
+ * files a merge wrote are already committed, so they compare equal however late their
+ * events arrive. What cannot be compared (folders, binary files) counts as changed.
+ */
+async function uncommitted(id: string, paths: readonly string[]): Promise<boolean> {
+  if (!paths.length || paths.length > COMPARE_LIMIT) return true;
+  try {
+    const [head] = await backend().call('gitLog', { projectId: id, limit: 1 });
+    if (!head) return true;
+    for (const path of paths) {
+      const [now, then] = await Promise.all([
+        textOf(backend().call('fsReadText', { projectId: id, path })),
+        textOf(backend().call('gitReadFile', { projectId: id, commit: head.id, path })),
+      ]);
+      if (now !== then) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** Changes made by other programs are uploaded like autosaves. */
+function observeExternalChanges(): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let changed = new Set<string>();
+  let everything = false;
+  let project = '';
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void check(), EXTERNAL_DELAY_MS);
+  };
+  const check = async () => {
+    if (project !== projectId()) return;
+    // A running sync may still be writing and has not committed yet: look afterwards.
+    if (useSync.getState().status?.state === 'syncing') return schedule();
+    const paths = everything ? [] : [...changed];
+    changed = new Set();
+    everything = false;
+    if (await uncommitted(project, paths) && project === projectId()) notifySaved(false);
+  };
+  const off = backend().on('fsChanged', ({ projectId: id, paths }) => {
+    if (id !== projectId() || !isConnected()) return;
+    if (id !== project) {
+      project = id;
+      changed = new Set();
+      everything = false;
+    }
+    const internal = ['.git', '.litcius/build', '.litcius/trash', useProject.getState().info?.config.buildDir ?? 'build'];
+    const relevant = paths.filter((p) => !internal.some((dir) => isWithin(p, dir)));
+    if (paths.length && !relevant.length) return;
+    everything ||= !paths.length;
+    relevant.forEach((p) => changed.add(p));
+    schedule();
+  });
+  return () => {
+    clearTimeout(timer);
+    off();
+  };
+}
+
 /** Follows sync events and writes. Call once per platform. */
 export function startSyncSession(): () => void {
   const offs = [
     backend().on('syncChanged', applyStatus),
     observeWrites(),
+    observeExternalChanges(),
     // An explicit save also asks to commit and push at once.
     onDocumentSaved((_path, explicit) => {
       if (explicit) notifySaved(true);
