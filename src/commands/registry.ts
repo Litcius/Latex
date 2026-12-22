@@ -7,6 +7,7 @@ import { cancelBuild, cleanBuild, compile, useBuild } from '../state/build';
 import { requestClose } from '../state/closing';
 import { activeDoc, reopenClosed, saveAll, saveDocument, useDocuments, activate } from '../state/documents';
 import { type EditorAction, runEditorAction } from '../state/editor';
+import { openNewBuilder, openVisualEditor } from '../state/builder';
 import { closeProject, useProject } from '../state/project';
 import { useSettings } from '../state/settings';
 import { syncForward } from '../state/synctex';
@@ -15,7 +16,7 @@ import { type SidebarView, useUi } from '../state/ui';
 export interface Command {
   id: string;
   title: string;
-  category: 'File' | 'Edit' | 'Build' | 'View' | 'Go' | 'Project';
+  category: 'File' | 'Edit' | 'Insert' | 'Build' | 'View' | 'Go' | 'Project';
   key?: string;
   run: () => void;
   enabled?: () => boolean;
@@ -79,6 +80,10 @@ export const commandList: Command[] = [
   edit('bold', 'Bold selection', 'Mod+B'),
   edit('italic', 'Italic selection', 'Mod+I'),
   edit('math', 'Wrap selection in math', 'Mod+M'),
+  { id: 'insert.table', title: 'Insert table (visual builder)', category: 'Insert', key: 'Mod+Alt+T', enabled: hasText, run: () => openNewBuilder('table') },
+  { id: 'insert.equation', title: 'Insert equation (visual builder)', category: 'Insert', key: 'Mod+Alt+E', enabled: hasText, run: () => openNewBuilder('equation') },
+  { id: 'insert.figure', title: 'Insert figure (figure designer)', category: 'Insert', key: 'Mod+Alt+F', enabled: hasText, run: () => openNewBuilder('figure') },
+  { id: 'edit.visual', title: 'Edit visually', category: 'Edit', key: 'Mod+Alt+V', enabled: hasText, run: () => openVisualEditor() },
   { id: 'build.compile', title: 'Compile', category: 'Build', key: 'Mod+Enter', enabled: hasProject, run: () => void compile() },
   { id: 'build.cancel', title: 'Cancel compile', category: 'Build', enabled: () => useBuild.getState().running, run: () => void cancelBuild() },
   { id: 'build.clean', title: 'Clean build files', category: 'Build', enabled: hasProject, run: () => void cleanBuild() },

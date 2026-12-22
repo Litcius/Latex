@@ -24,7 +24,7 @@ function splitRows(source: string, node: SyntaxNode, content: Range, starred: bo
   let numbered = !starred;
   const push = (to: number) => {
     const range = trimmed(source, from, to);
-    rows.push({ latex: source.slice(range.from, range.to), label, numbered });
+    rows.push({ latex: source.slice(range.from, range.to), label, numbered, src: range });
     label = null;
     numbered = !starred;
   };
@@ -84,13 +84,28 @@ export function parseEquation(source: string, range?: Range): ParseResult<Equati
   return { ok: true, model };
 }
 
+/** A row without its `\label` and `\nonumber`/`\notag`. */
+export const equationRowCore = (latex: string): string =>
+  latex.replace(/[ \t]*\\label\{[^{}]*\}/g, '').replace(/[ \t]*\\(?:nonumber|notag)(?![a-zA-Z])/g, '').trim();
+
+const labelsIn = (latex: string) => [...latex.matchAll(/\\label\{([^{}]*)\}/g)].map((m) => m[1]!.trim());
+
+/** The source of a row, rewritten only where it disagrees with the row's label and numbering. */
+function composeRow(row: EquationRow, starred: boolean): string {
+  const labels = labelsIn(row.latex);
+  const unnumbered = /\\(?:nonumber|notag)(?![a-zA-Z])/.test(row.latex);
+  const labelOk = row.label === null ? labels.length === 0 : labels.length === 1 && labels[0] === row.label;
+  if (labelOk && (starred || unnumbered === !row.numbered)) return row.latex;
+  let text = equationRowCore(row.latex);
+  if (row.label !== null) text += ` \\label{${row.label}}`;
+  if (!starred && !row.numbered) text += ' \\nonumber';
+  return endsWithComment(row.latex) ? row.latex : text;
+}
+
+const endsWithComment = (s: string) => /(?:^|[^\\])(?:\\\\)*%[^\r\n]*$/.test(s);
+
 const renderRows = (rows: readonly EquationRow[], eol: string, indent: string, starred: boolean): string =>
-  rows.map((row) => {
-    let text = row.latex;
-    if (row.label !== null && !text.includes(`\\label{${row.label}}`)) text += ` \\label{${row.label}}`;
-    if (!starred && !row.numbered && !/\\(nonumber|notag)/.test(text)) text += ' \\nonumber';
-    return text;
-  }).join(` \\\\${eol}${indent}`);
+  rows.map((row) => composeRow(row, starred)).join(` \\\\${eol}${indent}`);
 
 export function renderEquation(model: EquationModel, opts: RenderOptions = {}): string {
   const eol = opts.eol ?? '\n';
@@ -119,6 +134,10 @@ export function replaceEquation(source: string, original: EquationModel, next: E
   const rowsChanged = JSON.stringify(original.rows) !== JSON.stringify(next.rows)
     && original.body === next.body && MULTILINE.has(original.env);
   const wanted = { ...next };
+  /* With the same rows in the same places, only the rows that differ are rewritten. */
+  const inPlace = rowsChanged && original.delimiters === next.delimiters && original.extra === next.extra
+    && MULTILINE.has(next.env) && original.rows.length === next.rows.length
+    && next.rows.every((r, i) => r.src && r.src.from === original.rows[i]!.src?.from);
   if (rowsChanged) wanted.body = renderRows(next.rows, eol, base + '  ', next.starred);
   if (original.delimiters !== next.delimiters || original.extra !== next.extra
     || (original.env === 'alignat') !== (next.env === 'alignat')) {
@@ -143,13 +162,56 @@ export function replaceEquation(source: string, original: EquationModel, next: E
     else if (next.label === null) edits.push(removeCommand(source, label));
     else edits.push({ from: label.from, to: label.to, insert: newText });
   }
-  if (body !== original.body) {
+  if (inPlace) {
+    next.rows.forEach((row, i) => {
+      const range = original.rows[i]!.src!;
+      const before = original.rows[i]!;
+      if (row.latex === before.latex && row.label === before.label && row.numbered === before.numbered
+        && original.starred === next.starred) return;
+      const insert = composeRow(row, next.starred);
+      if (insert !== source.slice(range.from, range.to)) edits.push({ from: range.from, to: range.to, insert });
+    });
+  } else if (body !== original.body) {
     if (/(?:^|[^\\])(?:\\\\)*%[^\r\n]*$/.test(body) && !/^[\r\n]/.test(source.slice(src.body.to))) body += eol;
     edits.push({ from: src.body.from, to: src.body.to, insert: body });
   }
-  if (labelChanged && !label && next.label !== null && !wanted.body.includes(`\\label{${next.label}}`)) {
+  if (!MULTILINE.has(next.env) && labelChanged && !label && next.label !== null && !wanted.body.includes(`\\label{${next.label}}`)) {
     const at = src.body.to;
     edits.push({ from: at, to: at, insert: `${eol}${indentOf(source, src.body.from) || base + '  '}\\label{${next.label}}` });
   }
   return edits.sort((a, b) => a.from - b.from || a.to - b.to);
+}
+
+/* ---------- equivalence ---------- */
+
+const ALIASES: Record<string, string> = {
+  '\\le': '\\leq', '\\ge': '\\geq', '\\ne': '\\neq', '\\to': '\\rightarrow', '\\gets': '\\leftarrow',
+  '\\dfrac': '\\dfrac', '\\{': '\\lbrace', '\\}': '\\rbrace', '\\|': '\\Vert', '\\lvert': '|', '\\rvert': '|', '\\ast': '*',
+};
+
+/** Tokens of a formula, with comments, spacing and braces around a single token removed. */
+function mathTokens(latex: string): string[] {
+  const tokens: string[] = [];
+  const re = /%[^\r\n]*|\\(?:text[a-z]{0,2}|mbox|operatorname\*?|mathrm|label)\s*\{(?:[^{}]|\{[^{}]*\})*\}|\\[a-zA-Z]+\*?|\\[\s\S]|\s+|[\s\S]/g;
+  for (const m of latex.matchAll(re)) {
+    const t = m[0];
+    if (t[0] === '%' || /^\s+$/.test(t) || t === '\\ ') continue;
+    tokens.push(ALIASES[t] ?? t);
+  }
+  const out: string[] = [];
+  for (const t of tokens) {
+    if (t === '}' && out[out.length - 2] === '{') {
+      const inner = out.pop()!;
+      out.pop();
+      out.push(inner);
+    } else out.push(t);
+  }
+  return out;
+}
+
+/** True when two formulas differ only in spacing, redundant braces and common synonyms. */
+export function mathEquivalent(a: string, b: string): boolean {
+  const x = mathTokens(a);
+  const y = mathTokens(b);
+  return x.length === y.length && x.every((t, i) => t === y[i]);
 }

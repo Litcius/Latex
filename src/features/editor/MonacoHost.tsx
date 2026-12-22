@@ -8,6 +8,7 @@ import { useProject } from '../../state/project';
 import { useSettings } from '../../state/settings';
 import { useTheme } from '../../ui/theme';
 import { attachLatexBehaviour, runAction } from './editing';
+import { registerCodeLens } from './latex/codelens';
 import { registerCompletion } from './latex/completion';
 import { registerNavigation } from './latex/navigation';
 import { applyMarkers } from './markers';
@@ -33,6 +34,7 @@ export function MonacoHost() {
       providersRegistered = true;
       registerCompletion();
       registerNavigation();
+      registerCodeLens();
     }
     const editor = monaco.editor.create(host.current!, {
       model: null, automaticLayout: true, fixedOverflowWidgets: true, linkedEditing: true,

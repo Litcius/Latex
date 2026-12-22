@@ -191,7 +191,13 @@ export interface RenderOptions { indent?: string; eol?: string }
 /* ---------- equations ---------- */
 export type EquationEnv =
   | '' | 'equation' | 'align' | 'gather' | 'multline' | 'alignat' | 'eqnarray' | 'flalign' | 'displaymath' | 'math';
-export interface EquationRow { latex: string; label: string | null; numbered: boolean }
+export interface EquationRow {
+  latex: string;
+  label: string | null;
+  numbered: boolean;
+  /** source range of the row, when parsed */
+  src?: Range;
+}
 export interface EquationModel {
   /** '' for $, $$, \( and \[ */
   env: EquationEnv;
@@ -242,6 +248,12 @@ export interface FigureModel {
   shortCaption: string | null;
   label: string | null;
   captionPosition: 'top' | 'bottom';
+  /** \raggedleft instead of \centering */
+  raggedLeft?: boolean;
+  /** what separates neighbouring items in a row; `\\hfill` when absent */
+  gap?: string;
+  /** optional length of the row break between rows of items, as in `\\\\[6pt]` */
+  rowGap?: string | null;
   source?: {
     from: number; to: number; text: string; begin: Range; placement: Range | null; end: Range;
     centering: Range | null; caption: Range | null; label: Range | null; parsed: string;

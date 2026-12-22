@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { expect, type Page, test as base } from '@playwright/test';
 
 export const ROOT = resolve(import.meta.dirname, '..');
-export const E2E_DIST = join(ROOT, 'node_modules/.cache/litcius-e2e-dist');
+export const E2E_DIST = process.env.LITCIUS_E2E_DIST ?? join(ROOT, 'node_modules/.cache/litcius-e2e-dist');
 
 export interface Server {
   url: string;
@@ -63,6 +63,15 @@ export const test = base.extend<{ app: Server; settings: Record<string, unknown>
     await page.addInitScript((value) => {
       if (!localStorage.getItem('litcius.settings')) localStorage.setItem('litcius.settings', JSON.stringify(value));
     }, settings);
+    await page.addInitScript(() => {
+      window.addEventListener('keydown', (e) => {
+        const info = () => `${document.activeElement?.tagName}.${String(document.activeElement?.className).slice(0, 25)} focused=${!!document.querySelector('.monaco-editor.focused')} suggest=${!!document.querySelector('.suggest-widget.visible')}`;
+        const at = info();
+        setTimeout(() => console.log(`KEY ${e.key} prevented=${e.defaultPrevented} ${at} lines=${[...document.querySelectorAll<HTMLElement>('.view-line')].length}`), 0);
+      }, true);
+    });
+    page.on('console', (m) => m.text().startsWith('KEY') && console.log(m.text()));
+    if (process.env.RATE) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.RATE) });
     await page.goto(server.appUrl);
     await provide(server);
     stop();
@@ -92,6 +101,8 @@ export async function goToLine(page: Page, line: number): Promise<void> {
   await input.fill(`:${line}`);
   await input.press('Enter');
   await expect(input).toBeHidden();
+  // Monaco updates its focus state after the widget closes; an Enter sent before that is dropped.
+  if (process.env.WAIT) await expect(page.locator('.monaco-editor.focused').first()).toBeVisible();
   await page.keyboard.press('End');
 }
 

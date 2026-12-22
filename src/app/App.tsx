@@ -11,6 +11,7 @@ import { useUi } from '../state/ui';
 import { Button } from '../ui/controls';
 import { QuestionHost, Toasts } from '../ui/Overlays';
 import { useTheme } from '../ui/theme';
+import { BuilderHost } from './BuilderHost';
 import { StatusBar } from './StatusBar';
 import { Toolbar } from './Toolbar';
 import { Workspace } from './Workspace';
@@ -74,6 +75,7 @@ export function App() {
         </div>
       ) : <Welcome />}
       <Dialogs />
+      <BuilderHost />
       <RecoveryDialogs />
       <QuestionHost />
       <Toasts />

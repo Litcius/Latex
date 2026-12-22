@@ -40,3 +40,19 @@ export function ensurePackages(source: string, packages: readonly string[]): Tex
   const { at, lead } = afterLine(source, anchor.to);
   return [{ from: at, to: at, insert: lead ? eol + lines : lines + eol }];
 }
+
+const CONTENT_PACKAGES: [RegExp, string][] = [
+  [/\\(?:begin\{(?:[pbBvV]?matrix|smallmatrix|cases|aligned|gathered|split|subarray)\}|text(?![a-zA-Z])|eqref|dfrac|tfrac|binom|operatorname|iint|iiint|boldsymbol|overset|underset|xrightarrow|xleftarrow|substack)/, 'amsmath'],
+  [/\\(?:mathbb|mathfrak|leqslant|geqslant|varnothing|nexists|therefore|because|lesssim|gtrsim|square|blacksquare|triangleq)(?![a-zA-Z])/, 'amssymb'],
+  [/\\bm(?![a-zA-Z])/, 'bm'],
+  [/\\(?:coloneqq|eqqcolon|coloneq|mathclap|prescript|DeclarePairedDelimiter)(?![a-zA-Z])/, 'mathtools'],
+  [/\\(?:SI|qty|num|unit|si)(?![a-zA-Z])\s*[{[]/, 'siunitx'],
+  [/\\includegraphics(?![a-zA-Z])/, 'graphicx'],
+  [/\\(?:textcolor|colorbox)(?![a-zA-Z])/, 'xcolor'],
+  [/\\(?:url|href)(?![a-zA-Z])/, 'hyperref'],
+];
+
+/** Packages needed by commands used inside cell, caption or formula source. */
+export function contentPackages(latex: string): string[] {
+  return CONTENT_PACKAGES.filter(([re]) => re.test(latex)).map(([, name]) => name);
+}

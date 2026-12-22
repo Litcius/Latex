@@ -1,0 +1,28 @@
+.grid-scroll { flex: 1; min-height: 140px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 8px 8px 0; }
+.sheet { border-collapse: collapse; font-size: 13px; }
+.sheet th { position: sticky; background: var(--panel); border: 1px solid var(--border); color: var(--muted); font-weight: 500; font-size: 11px; padding: 2px 8px; cursor: pointer; user-select: none; white-space: nowrap; }
+.sheet thead th { top: 0; z-index: 2; }
+.sheet tbody th { left: 0; z-index: 1; min-width: 34px; }
+.sheet thead th.corner { left: 0; z-index: 3; padding: 0; }
+.sheet .corner button { width: 34px; height: 20px; background: none; border: 0; }
+.sheet th[aria-selected='true'] { background: var(--selected); color: var(--text); }
+.column-type { font-family: var(--mono); opacity: 0.85; }
+.sheet td {
+  min-width: 96px; max-width: 320px; height: 28px; padding: 3px 8px; vertical-align: middle; cursor: cell;
+  border: 1px dotted var(--border); user-select: none; overflow-wrap: anywhere;
+  background: var(--cell-color, transparent);
+}
+.sheet td.is-header { box-shadow: inset 0 -2px 0 var(--selected); }
+.sheet td[aria-selected='true'] { background: color-mix(in srgb, var(--accent-bg) 18%, var(--cell-color, transparent)); }
+.sheet td.is-focus { outline: 2px solid var(--focus); outline-offset: -2px; }
+.sheet td.rule-top { border-top: 1px solid var(--text); }
+.sheet td.rule-top-heavy { border-top: 2px solid var(--text); }
+.sheet td.rule-bottom { border-bottom: 1px solid var(--text); }
+.sheet td.rule-bottom-heavy { border-bottom: 2px solid var(--text); }
+.sheet td.rule-left { border-left: 1px solid var(--text); }
+.sheet td.rule-right { border-right: 1px solid var(--text); }
+.sheet textarea { width: 100%; min-width: 120px; resize: vertical; font: 12px/1.4 var(--mono); user-select: text; }
+.sheet .field-error { display: block; }
+.import-panel { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: 4px; padding: 10px 12px; flex: none; max-height: 100%; overflow: auto; }
+.import-preview { overflow: auto; max-height: 200px; flex: none; }
+.import-preview tr.is-header { font-weight: 600; }

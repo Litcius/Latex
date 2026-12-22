@@ -1,12 +1,38 @@
+import { useState } from 'react';
 import { labelFor } from '../commands/keybindings';
 import { commandList } from '../commands/registry';
 import { BuildControls } from '../features/build';
 import { closeProject, useProject } from '../state/project';
 import { useUi, type ViewMode } from '../state/ui';
+import { Menu } from '../ui/Menu';
 import { rovingKeys } from '../ui/controls';
 import { IconButton } from '../ui/controls';
 
 const modes: { id: ViewMode; label: string }[] = [{ id: 'source', label: 'Source' }, { id: 'split', label: 'Split' }];
+const INSERT = ['insert.table', 'insert.equation', 'insert.figure', 'edit.visual'];
+
+function InsertMenu() {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const items = INSERT.map((id) => {
+    const command = commandList.find((c) => c.id === id)!;
+    return { label: command.title, hint: labelFor(command) || undefined, run: command.run };
+  });
+  return (
+    <>
+      <button
+        type="button" className="btn btn-quiet" aria-haspopup="menu" aria-expanded={at !== null}
+        onClick={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          setAt({ x: box.left, y: box.bottom + 2 });
+        }}
+      >
+        Insert
+      </button>
+      {at && <Menu {...at} label="Insert" items={items} onClose={() => setAt(null)} />}
+    </>
+  );
+}
+
 const hint = (id: string) => {
   const command = commandList.find((c) => c.id === id)!;
   const key = labelFor(command);
@@ -24,6 +50,8 @@ export function Toolbar() {
       <h1 className="project-name ellipsis">{name}</h1>
       {trusted && <span className="badge">trusted</span>}
       <span className="toolbar-spacer" />
+      <InsertMenu />
+      <span className="toolbar-rule" />
       <div className="segmented" role="radiogroup" aria-label="View mode" onKeyDown={(e) => rovingKeys(e, '[role=radio]')}>
         {modes.map((m) => (
           <button

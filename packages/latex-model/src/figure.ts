@@ -31,7 +31,8 @@ function splitOptions(text: string): string[] {
   return out;
 }
 
-const KEYS = ['width', 'height', 'scale', 'angle', 'trim', 'clip', 'keepaspectratio'] as const;
+/* `angle` comes before the sizes so a width given to a rotated image is its width on the page. */
+const KEYS = ['angle', 'width', 'height', 'scale', 'trim', 'clip', 'keepaspectratio'] as const;
 type Key = (typeof KEYS)[number];
 
 const keyOf = (entry: string): { key: Key | null; value: string } => {
@@ -166,9 +167,15 @@ export function parseFigure(source: string, range?: Range): ParseResult<FigureMo
     return fail('a sub-figure holds several images');
   }
   const items = itemNodes.map((n) => parseItem(source, n));
+  let gap: string | null = null;
+  let rowGap: string | null = null;
   items.forEach((item, i) => {
     const next = items[i + 1];
-    if (next) item.breakAfter = BREAK.test(blankComments(source.slice(item.src!.to, next.src!.from)));
+    if (!next) return;
+    const between = blankComments(source.slice(item.src!.to, next.src!.from));
+    item.breakAfter = BREAK.test(between);
+    if (item.breakAfter) rowGap ??= /\\\\\[([^\]]*)\]/.exec(between)?.[1] ?? null;
+    else gap ??= GAP.exec(between)?.[0] ?? null;
   });
   const caption = captions[0];
   const text = caption ? groupArgs(caption)[0] : undefined;
@@ -183,7 +190,10 @@ export function parseFigure(source: string, range?: Range): ParseResult<FigureMo
       env: env.name as FigureModel['env'],
       placement: content(source, placement),
       centering: c !== null,
+      raggedLeft: env.children!.some((n) => named(n, 'raggedleft')),
       items,
+      gap: gap ?? HFILL,
+      rowGap,
       caption: content(source, text),
       shortCaption: content(source, caption ? optionalArgs(caption)[0] : undefined),
       label: l ? argText(source, groupArgs(l)[0]) : null,
@@ -218,6 +228,10 @@ function renderItem(item: FigureItem, indent: string, eol: string): string {
   return lines.join(eol);
 }
 
+const HFILL = '\\hfill';
+const rowBreak = (model: FigureModel) => (model.rowGap ? `\\\\[${model.rowGap}]` : '\\\\');
+const GAP = /\\hfill(?![a-zA-Z])|\\qquad(?![a-zA-Z])|\\quad(?![a-zA-Z])|\\hspace\*?\{[^{}]*\}/;
+
 export function renderFigure(model: FigureModel, opts: RenderOptions = {}): string {
   const indent = opts.indent ?? '  ';
   const eol = opts.eol ?? '\n';
@@ -229,9 +243,9 @@ export function renderFigure(model: FigureModel, opts: RenderOptions = {}): stri
   const items: string[] = [];
   model.items.forEach((item, i) => {
     items.push(renderItem(item, indent, eol));
-    if (i < model.items.length - 1) items.push(item.breakAfter ? '\\\\' : '\\hfill');
+    if (i < model.items.length - 1) items.push(item.breakAfter ? rowBreak(model) : model.gap ?? HFILL);
   });
-  const body = [...(model.centering ? ['\\centering'] : []),
+  const body = [...(model.centering ? ['\\centering'] : model.raggedLeft ? ['\\raggedleft'] : []),
     ...(model.captionPosition === 'top' ? [...about, ...items] : [...items, ...about])];
   const indented = body.map((b) => indent + b.split(eol).join(eol + indent));
   return [`\\begin{${model.env}}${model.placement === null ? '' : `[${model.placement}]`}`, ...indented, `\\end{${model.env}}`]
@@ -319,8 +333,9 @@ export function replaceFigure(source: string, original: FigureModel, next: Figur
   const lineIndent = (at: number) => indentOf(source, at);
   const textOf = (item: FigureItem, at: number): string => {
     const o = originalOf(item);
+    const rewritten = !o || o.kind !== item.kind;
     const text = o ? updateItem(source.slice(o.src!.from, o.src!.to), o, item, eol) : renderItem(item, '  ', eol);
-    return o ? text : text.split(eol).join(eol + lineIndent(at));
+    return rewritten ? text.split(eol).join(eol + lineIndent(at)) : text;
   };
   // Existing items are written back into the existing positions, in their new order.
   slots.forEach((slot, k) => {
@@ -332,6 +347,7 @@ export function replaceFigure(source: string, original: FigureModel, next: Figur
     const following = /^[ \t]*(?:\\hfill|\\quad|\\qquad|\\\\)(?![a-zA-Z])/.exec(source.slice(item.src!.to));
     edits.push(removeCommand(source, { from: item.src!.from, to: item.src!.to + (following?.[0].length ?? 0) }));
   }
+  const gapNow = next.gap ?? HFILL;
   // New items go after the slot of the nearest preceding existing item.
   let slot = -1;
   const additions = new Map<number, FigureItem[]>();
@@ -343,21 +359,35 @@ export function replaceFigure(source: string, original: FigureModel, next: Figur
     const anchor = after >= 0 ? slots[after]!.src!.to : slots[0]?.src!.from ?? Math.min(src.caption?.from ?? src.end.from, src.end.from);
     const indent = slots.length ? lineIndent(slots[0]!.src!.from) : lineIndent(anchor) || lineIndent(src.from) + '  ';
     const texts = list.map((i) => renderItem(i, '  ', eol).split(eol).join(eol + indent));
-    const separated = texts.map((t, i) => t + (i < texts.length - 1 ? `${eol}${indent}${list[i]!.breakAfter ? '\\\\' : '\\hfill'}` : ''));
+    const between = (i: FigureItem) => (i.breakAfter ? rowBreak(next) : gapNow);
+    const separated = texts.map((t, i) => t + (i < texts.length - 1 ? `${eol}${indent}${between(list[i]!)}` : ''));
     const joined = separated.join(eol + indent);
     let insert: string;
     if (after >= 0) {
       const before = next.items[next.items.indexOf(list[0]!) - 1]!;
-      insert = `${eol}${indent}${before.breakAfter ? '\\\\' : '\\hfill'}${eol}${indent}${joined}`;
-    } else if (slots.length) insert = `${joined}${eol}${indent}\\hfill${eol}${indent}`;
+      insert = `${eol}${indent}${between(before)}${eol}${indent}${joined}`;
+    } else if (slots.length) insert = `${joined}${eol}${indent}${between(list[list.length - 1]!)}${eol}${indent}`;
     else insert = `${joined}${eol}${lineIndent(anchor)}`;
     edits.push({ from: anchor, to: anchor, insert });
   }
-  // Row breaks between items that stay neighbours.
+  // Row breaks and gaps between items that stay neighbours.
   for (let k = 0; k + 1 < slots.length; k++) {
     const item = kept[k]!;
-    const was = originalOf(item)!;
-    if (item.breakAfter === was.breakAfter) continue;
+    // the text between two slots stays where it is, so compare with what that place held
+    const was = slots[k]!;
+    if (item.breakAfter === was.breakAfter) {
+      const changed = item.breakAfter
+        ? (next.rowGap ?? null) !== (original.rowGap ?? null)
+        : gapNow !== (original.gap ?? HFILL);
+      if (!changed) continue;
+      const from = slots[k]!.src!.to;
+      const between = source.slice(from, slots[k + 1]!.src!.from);
+      const found = (item.breakAfter ? /\\\\(\[[^\]]*\])?/ : GAP).exec(between);
+      if (found) {
+        edits.push({ from: from + found.index, to: from + found.index + found[0].length, insert: item.breakAfter ? rowBreak(next) : gapNow });
+      } else if (!item.breakAfter) edits.push({ from, to: from, insert: gapNow });
+      continue;
+    }
     const from = slots[k]!.src!.to;
     const to = slots[k + 1]!.src!.from;
     if (edits.some((e) => e.from >= from && e.from <= to && e.to <= to && e.from !== e.to)) continue;
@@ -373,5 +403,14 @@ export function replaceFigure(source: string, original: FigureModel, next: Figur
     ? { from: old[0]!.src!.from, to: old[old.length - 1]!.src!.to }
     : { from: src.end.from, to: src.end.from };
   edits.push(...editFloat(source, src, original, next, body, eol));
+  if (!!original.raggedLeft !== !!next.raggedLeft) {
+    const found = /\\raggedleft(?![a-zA-Z])/.exec(src.text);
+    if (!next.raggedLeft && found) {
+      edits.push(removeCommand(source, { from: src.from + found.index, to: src.from + found.index + found[0].length }));
+    } else if (next.raggedLeft) {
+      const at = src.placement?.to ?? src.begin.to;
+      edits.push({ from: at, to: at, insert: `${eol}${indentOf(source, body.from) || '  '}\\raggedleft` });
+    }
+  }
   return edits.sort((a, b) => a.from - b.from || a.to - b.to);
 }

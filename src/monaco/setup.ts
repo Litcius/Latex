@@ -39,6 +39,14 @@ function createMonacoBuffer(text: string, path: string): TextBuffer {
       model.pushEditOperations(null, [minimalEdit(model, next)], () => null);
       model.pushStackElement();
     },
+    applyEdits(edits) {
+      if (!edits.length) return;
+      model.pushStackElement();
+      model.pushEditOperations(null, edits.map((e) => ({
+        range: monaco.Range.fromPositions(model.getPositionAt(e.from), model.getPositionAt(e.to)), text: e.insert,
+      })), () => null);
+      model.pushStackElement();
+    },
     onChange(listener) {
       const subscription = model.onDidChangeContent(listener);
       return () => subscription.dispose();
