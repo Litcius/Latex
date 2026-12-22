@@ -7,7 +7,7 @@ import { parseTable } from './table';
 import { parseEquation } from './equation';
 import { parseFigure } from './figure';
 
-export type VisualKind = 'table' | 'equation' | 'figure';
+export type VisualKind = 'table' | 'equation' | 'figure' | 'plot' | 'diagram';
 export interface VisualObject {
   kind: VisualKind;
   from: number;
@@ -19,6 +19,32 @@ export interface VisualObject {
 }
 
 const TABULAR = /^(tabular\*?|tabularx|longtable)$/;
+/** the comment lines written above a drawing, directly before it */
+const MARKER = /(?:(?<![^\n])[ \t]*% litcius-[^\n]*\n)+[ \t]*$/;
+
+const markerBefore = (source: string, at: number): RegExpExecArray | null => {
+  const before = source.slice(0, at);
+  const found = MARKER.exec(before);
+  return found && found.index + found[0].length === before.length ? found : null;
+};
+
+/** A plot or diagram, when `node` is a tikzpicture or a figure that only holds drawings. */
+function drawingOf(source: string, node: SyntaxNode): 'plot' | 'diagram' | null {
+  if (node.type !== 'environment') return null;
+  let tikz: SyntaxNode | null = node.name === 'tikzpicture' ? node : null;
+  if (node.name === 'figure' || node.name === 'figure*') {
+    let image = false;
+    walk(node, (n) => {
+      if (n.type === 'command' && n.name === 'includegraphics') image = true;
+      if (n.type === 'environment' && n.name === 'tikzpicture') tikz ??= n;
+      return true;
+    });
+    if (image) return null;
+  }
+  const found = tikz as SyntaxNode | null;
+  if (!found) return null;
+  return markerBefore(source, found.from)?.[0].includes('% litcius-plot') ? 'plot' : 'diagram';
+}
 
 function kindOf(node: SyntaxNode): VisualKind | null {
   if (node.type === 'math') return 'equation';
@@ -39,17 +65,26 @@ function kindOf(node: SyntaxNode): VisualKind | null {
 }
 
 const PARSERS = { table: parseTable, equation: parseEquation, figure: parseFigure };
+/** drawings are read by their builders */
+const drawn = (_: string) => ({ ok: true as const });
 
 /** Outermost tables, figures and formulas, in source order. */
 export function visualObjects(source: string): VisualObject[] {
   const out: VisualObject[] = [];
   walk(parse(source).root, (node) => {
-    const kind = kindOf(node);
+    const drawing = drawingOf(source, node);
+    const kind = drawing ?? kindOf(node);
     if (!kind) return true;
-    const result = PARSERS[kind](source.slice(node.from, node.to));
+    let from = node.from;
+    if (drawing && node.name === 'tikzpicture') {
+      const marker = markerBefore(source, from);
+      if (marker) from = marker.index + /^[ \t]*/.exec(marker[0])![0].length;
+    }
+    const parser = kind === 'plot' || kind === 'diagram' ? drawn : PARSERS[kind];
+    const result: { ok: boolean; reason?: string } = parser(source.slice(from, node.to));
     const display = node.type === 'environment' ? node.name !== 'math' : node.delim === '$$' || node.delim === '\\[';
     out.push({
-      kind, from: node.from, to: node.to, display, supported: result.ok,
+      kind, from, to: node.to, display, supported: result.ok,
       ...(!result.ok && { reason: result.reason }),
     });
     return false;

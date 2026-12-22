@@ -84,7 +84,7 @@ export async function preambleSource(path: string, text: string): Promise<{ path
 export function missingPackages(preamble: string | null, packages: string[]): string[] {
   if (preamble === null) return packages;
   return ensurePackages(preamble, packages)
-    .flatMap((e) => [...e.insert.matchAll(/\\usepackage\{([^}]*)\}/g)].map((m) => m[1]!));
+    .flatMap((e) => [...e.insert.matchAll(/\\(?:usepackage|usetikzlibrary)\{([^}]*)\}|\\(pgfplotsset)/g)].map((m) => m[1] ?? m[2]!));
 }
 
 export async function applyBuild(request: BuilderRequest, output: BuildOutput): Promise<ApplyResult> {
@@ -124,7 +124,7 @@ export async function applyBuild(request: BuilderRequest, output: BuildOutput): 
     }
   }
   if (edits.length) {
-    const main = edits.filter((e) => !e.insert.startsWith('\\usepackage')).sort((a, b) => a.from - b.from)[0] ?? edits[0]!;
+    const main = edits.filter((e) => !/^\s*\\(usepackage|usetikzlibrary|pgfplotsset)/.test(e.insert)).sort((a, b) => a.from - b.from)[0] ?? edits[0]!;
     const shift = edits.filter((e) => e.from < main.from).reduce((n, e) => n + e.insert.length - (e.to - e.from), 0);
     const at = main.from + shift + (/^\s*/.exec(main.insert)![0].length);
     const before = buffer.getText().slice(0, at).split('\n');

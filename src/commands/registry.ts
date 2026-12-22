@@ -97,6 +97,8 @@ export const commandList: Command[] = [
   { id: 'insert.table', title: 'Insert table (visual builder)', category: 'Insert', key: 'Mod+Alt+T', enabled: hasText, run: () => openNewBuilder('table') },
   { id: 'insert.equation', title: 'Insert equation (visual builder)', category: 'Insert', key: 'Mod+Alt+E', enabled: hasText, run: () => openNewBuilder('equation') },
   { id: 'insert.figure', title: 'Insert figure (figure designer)', category: 'Insert', key: 'Mod+Alt+F', enabled: hasText, run: () => openNewBuilder('figure') },
+  { id: 'insert.plot', title: 'Insert plot (plot builder)', category: 'Insert', enabled: hasText, run: () => openNewBuilder('plot') },
+  { id: 'insert.diagram', title: 'Insert diagram (diagram builder)', category: 'Insert', enabled: hasText, run: () => openNewBuilder('diagram') },
   { id: 'edit.visual', title: 'Edit visually', category: 'Edit', key: 'Mod+Alt+V', enabled: hasText, run: () => openVisualEditor() },
   { id: 'build.compile', title: 'Compile', category: 'Build', key: 'Mod+Enter', enabled: hasProject, run: () => void compile() },
   { id: 'build.cancel', title: 'Cancel compile', category: 'Build', enabled: () => useBuild.getState().running, run: () => void cancelBuild() },

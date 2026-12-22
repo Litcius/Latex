@@ -11,7 +11,7 @@ import { IconButton } from '../ui/controls';
 const modes: { id: ViewMode; label: string }[] = [
   { id: 'source', label: 'Source' }, { id: 'visual', label: 'Visual' }, { id: 'split', label: 'Split' },
 ];
-const INSERT = ['insert.table', 'insert.equation', 'insert.figure', 'edit.visual'];
+const INSERT = ['insert.table', 'insert.equation', 'insert.figure', 'insert.plot', 'insert.diagram', 'edit.visual'];
 
 function InsertMenu() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);

@@ -62,7 +62,7 @@ export function openVisualEditor(offset?: number): void {
   const cursor = offset ?? offsetOf(found.text, line, column);
   const object = objectAt(found.text, cursor);
   if (!object) {
-    useUi.getState().notify('Put the cursor inside a table, equation or figure to edit it visually.');
+    useUi.getState().notify('Put the cursor inside a table, equation, figure, plot or diagram to edit it visually.');
     return;
   }
   useBuilder.setState({

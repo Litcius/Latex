@@ -4,7 +4,9 @@ import { useBuilder } from '../state/builder';
 const TableBuilder = lazy(() => import('../features/table'));
 const EquationBuilder = lazy(() => import('../features/equation'));
 const FigureBuilder = lazy(() => import('../features/figure'));
-const builders = { table: TableBuilder, equation: EquationBuilder, figure: FigureBuilder };
+const PlotBuilder = lazy(() => import('../features/plot'));
+const DiagramBuilder = lazy(() => import('../features/diagram'));
+const builders = { table: TableBuilder, equation: EquationBuilder, figure: FigureBuilder, plot: PlotBuilder, diagram: DiagramBuilder };
 
 export function BuilderHost() {
   const request = useBuilder((s) => s.request);

@@ -1,0 +1,9 @@
+/* the canvas is a sheet of paper in both themes */
+.diagram-stage { flex: none; height: 44vh; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: #fff; }
+.diagram-stage svg { display: block; margin: 0 auto; touch-action: none; user-select: none; }
+.diagram-node { cursor: move; }
+.diagram-node:focus { outline: none; }
+.diagram-node:focus-visible .shape { stroke: #2563c9; stroke-width: 3; }
+.connector.selected { stroke: #2563c9; stroke-width: 2.5; }
+.diagram-edges { flex: none; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.diagram-edges li { display: flex; align-items: center; }
