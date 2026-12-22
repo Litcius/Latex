@@ -8,24 +8,25 @@ The coordinator owns architecture, contracts, docs, review and commits. All codi
 is delegated to Sonnet agents with exclusive directory ownership. The coordinator
 reruns every suite before committing.
 
-## Done and committed
+## State
 
-- `crates/core`, `crates/devserver`, `src-tauri`, `templates`: full offline backend.
-- `crates/github`: GitHub sync service, tested against a mock and local remotes.
-- `packages/latex-model`: lossless parser, blocks, tables, equations, figures, checks.
-- `src`, `e2e`: M1 editor.
+Implemented, committed and tested on Linux: M0-M2, M4, the M5 builders and
+managers, and GitHub sync against a mock. All 14 acceptance scenarios have a passing
+automated test; see docs/testing/acceptance.md. The Installers workflow (manual
+dispatch) builds unsigned Windows, macOS and Linux packages as artifacts.
 
-## In progress (uncommitted until reviewed)
+## In progress
 
-1. Wiring `crates/github` into both transports, with a mock GitHub in the dev server.
-2. GitHub UI, SyncTeX inverse-search flake, more end-to-end coverage.
-3. M2 builders in `src/features/{table,equation,figure}`.
+1. Rust: intermittent Windows sync failure with libgit2's "no error", LaTeX tests on
+   Windows, Hangul and spaces in paths, `buildStandalone`.
+2. Visual mode: large-document typing latency, external changes right after a save.
 
 ## Next
 
-- Drive the real Tauri window (WebKitWebDriver); check CSP, dialogs, closing, killing the process.
-- Verify sign-in and push with a real GitHub account on the owner's computer.
-- M4 visual mode on `blocks()`, then M5. Google Drive and OneDrive are deferred.
+- The owner tests the Windows installer with a real GitHub account.
+- User guide, development guide, M6 (accessibility, performance and security review).
+- PDF export of plots and diagrams through `buildStandalone`.
+- M7 (AI, extensions, research workflows) is not started. Google Drive and OneDrive are deferred.
 
 ## Checks
 
