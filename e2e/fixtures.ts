@@ -18,14 +18,14 @@ export interface Server {
 }
 
 /** A devserver of its own per test: separate port, data directory and workspace. */
-async function startServer(): Promise<{ server: Server; stop: () => void }> {
+async function startServer(flags: string[]): Promise<{ server: Server; stop: () => void }> {
   const dir = mkdtempSync(join(tmpdir(), 'litcius-e2e-'));
   const workspace = join(dir, 'projects');
   mkdirSync(workspace);
   const token = randomUUID();
   const child: ChildProcess = spawn(
     join(process.env.CARGO_TARGET_DIR ?? join(ROOT, 'target'), 'debug/litcius-devserver'),
-    ['--port', '0', '--token', token, '--static', E2E_DIST, '--data-dir', join(dir, 'data')],
+    ['--port', '0', '--token', token, '--static', E2E_DIST, '--data-dir', join(dir, 'data'), ...flags],
     { env: { ...process.env, LITCIUS_NO_OS_TRASH: '1' }, stdio: ['ignore', 'pipe', 'inherit'] },
   );
   const url = await new Promise<string>((done, fail) => {
@@ -56,22 +56,14 @@ async function startServer(): Promise<{ server: Server; stop: () => void }> {
   return { server, stop };
 }
 
-export const test = base.extend<{ app: Server; settings: Record<string, unknown> }>({
+export const test = base.extend<{ app: Server; settings: Record<string, unknown>; serverFlags: string[] }>({
   settings: [{}, { option: true }],
-  app: async ({ page, settings }, provide) => {
-    const { server, stop } = await startServer();
+  serverFlags: [[], { option: true }],
+  app: async ({ page, settings, serverFlags }, provide) => {
+    const { server, stop } = await startServer(serverFlags);
     await page.addInitScript((value) => {
       if (!localStorage.getItem('litcius.settings')) localStorage.setItem('litcius.settings', JSON.stringify(value));
     }, settings);
-    await page.addInitScript(() => {
-      window.addEventListener('keydown', (e) => {
-        const info = () => `${document.activeElement?.tagName}.${String(document.activeElement?.className).slice(0, 25)} focused=${!!document.querySelector('.monaco-editor.focused')} suggest=${!!document.querySelector('.suggest-widget.visible')}`;
-        const at = info();
-        setTimeout(() => console.log(`KEY ${e.key} prevented=${e.defaultPrevented} ${at} lines=${[...document.querySelectorAll<HTMLElement>('.view-line')].length}`), 0);
-      }, true);
-    });
-    page.on('console', (m) => m.text().startsWith('KEY') && console.log(m.text()));
-    if (process.env.RATE) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.RATE) });
     await page.goto(server.appUrl);
     await provide(server);
     stop();
@@ -101,8 +93,6 @@ export async function goToLine(page: Page, line: number): Promise<void> {
   await input.fill(`:${line}`);
   await input.press('Enter');
   await expect(input).toBeHidden();
-  // Monaco updates its focus state after the widget closes; an Enter sent before that is dropped.
-  if (process.env.WAIT) await expect(page.locator('.monaco-editor.focused').first()).toBeVisible();
   await page.keyboard.press('End');
 }
 

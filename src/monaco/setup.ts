@@ -4,6 +4,7 @@ import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import type { TextBuffer } from '../state/buffers';
 import { setBufferFactory } from '../state/documents';
 import { languageOf, registerLanguages } from './language';
+import { protectTyping } from './typing';
 
 let modelCount = 0;
 const models = new WeakMap<TextBuffer, monaco.editor.ITextModel>();
@@ -97,6 +98,7 @@ export function setupMonaco(): void {
   ready = true;
   self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
   registerLanguages();
+  protectTyping();
   defineThemes();
   setBufferFactory(createMonacoBuffer);
 }

@@ -32,7 +32,8 @@ async function entries(
       const { files } = await projectIndex();
       const names = new Set([...environments, ...files.flatMap((f) => f.newenvironments.map((e) => e.name))]);
       return [...names].map((name): Entry => {
-        if (context.closing || after.startsWith('}')) return { label: name, kind: Kind.Module };
+        // Text after the (auto-closed) brace means an existing environment is being renamed.
+        if (context.closing || after.replace(/^\}/, '').trim() !== '') return { label: name, kind: Kind.Module };
         const body = environmentBodies[name] ?? '\t$0';
         const head = body.startsWith('{') ? body.slice(0, body.indexOf('\n')) : '';
         const rest = body.slice(head.length).replace(/^\n/, '');

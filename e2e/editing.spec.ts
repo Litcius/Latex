@@ -59,6 +59,8 @@ test('navigates between source and PDF with SyncTeX in both directions', async (
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('Alpha paragraph near the top.\n\n\\vspace{8cm}\n\nZulu paragraph further down.');
   await compile(page);
+  // Precondition of the line numbers below; compile has saved the buffer.
+  expect(app.read('sync/main.tex').split('\n')[line + 4]).toBe('Zulu paragraph further down.');
   await expect(pdfText(page).first()).toContainText('Zulu');
   await goToLine(page, line + 5);
   await page.keyboard.press('Control+Alt+J');
