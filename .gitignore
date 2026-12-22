@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+coverage/
+test-results/
+playwright-report/
+*.log
+.env*
+.DS_Store
+*.tsbuildinfo
+src-tauri/gen/schemas/
