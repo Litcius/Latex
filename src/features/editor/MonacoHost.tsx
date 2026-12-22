@@ -1,0 +1,120 @@
+import * as monaco from 'monaco-editor/editor/editor.api.js';
+import { useEffect, useRef } from 'react';
+import { modelOf } from '../../monaco/setup';
+import { useBuild } from '../../state/build';
+import { getBuffer, useDocuments } from '../../state/documents';
+import { useEditor } from '../../state/editor';
+import { useProject } from '../../state/project';
+import { useSettings } from '../../state/settings';
+import { useTheme } from '../../ui/theme';
+import { attachLatexBehaviour, runAction } from './editing';
+import { registerCompletion } from './latex/completion';
+import { registerNavigation } from './latex/navigation';
+import { applyMarkers } from './markers';
+
+/** View state by path, so reopening a closed tab returns to the same place. */
+const viewStates = new Map<string, monaco.editor.ICodeEditorViewState>();
+let providersRegistered = false;
+
+export function MonacoHost() {
+  const host = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const shown = useRef<{ id: number; path: string } | null>(null);
+  const theme = useTheme();
+  const activeId = useDocuments((s) => s.activeId);
+  const paths = useDocuments((s) => s.docs.map((d) => d.path).join('\n'));
+  const reveal = useEditor((s) => s.reveal);
+  const diagnostics = useBuild((s) => s.diagnostics);
+  const root = useProject((s) => s.info?.root);
+  const { fontSize, wordWrap, minimap, lineNumbers } = useSettings();
+
+  useEffect(() => {
+    if (!providersRegistered) {
+      providersRegistered = true;
+      registerCompletion();
+      registerNavigation();
+    }
+    const editor = monaco.editor.create(host.current!, {
+      model: null, automaticLayout: true, fixedOverflowWidgets: true, linkedEditing: true,
+      scrollBeyondLastLine: false, tabSize: 2, renderWhitespace: 'selection', smoothScrolling: false,
+      unicodeHighlight: { ambiguousCharacters: false }, occurrencesHighlight: 'singleFile',
+      bracketPairColorization: { enabled: false }, padding: { top: 6 }, ariaLabel: 'LaTeX source editor',
+      quickSuggestions: { other: true, comments: false, strings: false }, wordBasedSuggestions: 'off',
+      stickyScroll: { enabled: false },
+    });
+    editorRef.current = editor;
+    // Remembered continuously: a closed tab's model is gone before this component hears of it.
+    const remember = () => {
+      const state = editor.saveViewState();
+      if (shown.current && state && editor.getModel()) viewStates.set(shown.current.path, state);
+    };
+    const subscriptions = [
+      ...attachLatexBehaviour(editor),
+      editor.onDidScrollChange(remember),
+      editor.onDidChangeCursorPosition((e) => {
+        useEditor.setState({ cursor: { line: e.position.lineNumber, column: e.position.column } });
+        remember();
+      }),
+    ];
+    useEditor.setState({ run: (action) => runAction(editor, action) });
+    return () => {
+      const current = shown.current;
+      const state = editor.saveViewState();
+      if (current && state) viewStates.set(current.path, state);
+      shown.current = null;
+      useEditor.setState({ run: null });
+      subscriptions.forEach((s) => s.dispose());
+      editor.dispose();
+      editorRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const docs = useDocuments.getState().docs;
+    const doc = docs.find((d) => d.id === activeId);
+    if (!doc) return;
+    if (shown.current?.id === doc.id) {
+      shown.current.path = doc.path;
+      return;
+    }
+    const buffer = getBuffer(doc.id);
+    const model = buffer && modelOf(buffer);
+    if (!model) return;
+    shown.current = null; // setModel emits events that must not overwrite stored state
+    const state = viewStates.get(doc.path);
+    editor.setModel(model);
+    if (state) editor.restoreViewState(state);
+    shown.current = { id: doc.id, path: doc.path };
+    const position = editor.getPosition();
+    if (position) useEditor.setState({ cursor: { line: position.lineNumber, column: position.column } });
+    editor.focus();
+  }, [activeId, paths]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !reveal || reveal.docId !== shown.current?.id) return;
+    const position = { lineNumber: reveal.line, column: reveal.column };
+    editor.setPosition(position);
+    editor.revealPositionInCenterIfOutsideViewport(position);
+    editor.focus();
+    useEditor.setState({ reveal: null });
+  }, [reveal, activeId]);
+
+  useEffect(() => applyMarkers(diagnostics), [diagnostics, paths, root]);
+
+  useEffect(() => {
+    monaco.editor.setTheme(`litcius-${theme}`);
+  }, [theme]);
+
+  useEffect(() => {
+    editorRef.current?.updateOptions({
+      fontSize, wordWrap: wordWrap ? 'on' : 'off', minimap: { enabled: minimap },
+      lineNumbers: lineNumbers ? 'on' : 'off',
+      fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono'),
+    });
+  }, [fontSize, wordWrap, minimap, lineNumbers]);
+
+  return <div className="monaco-host" ref={host} data-testid="source-editor" />;
+}

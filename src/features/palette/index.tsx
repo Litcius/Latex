@@ -1,0 +1,30 @@
+import { labelFor } from '../../commands/keybindings';
+import { commandList } from '../../commands/registry';
+import { basename } from '../../lib/paths';
+import { errorMessage } from '../../platform/backend';
+import { openDocument } from '../../state/documents';
+import { useProject } from '../../state/project';
+import { filePaths } from '../../state/sources';
+import { useUi } from '../../state/ui';
+import { Picker } from './Picker';
+
+const close = () => useUi.getState().openDialog(null);
+
+export function CommandPalette() {
+  const items = commandList
+    .filter((c) => c.id !== 'go.palette' && c.enabled?.() !== false)
+    .map((c) => ({ id: c.id, label: `${c.category}: ${c.title}`, detail: labelFor(c), run: c.run }));
+  return <Picker title="Command palette" placeholder="Type a command" items={items} onClose={close} />;
+}
+
+export function QuickOpen() {
+  const tree = useProject((s) => s.tree);
+  const items = filePaths(tree).map((path) => ({
+    id: path,
+    label: path,
+    detail: basename(path),
+    run: () => void openDocument(path).catch((e: unknown) =>
+      useUi.getState().notify(`Cannot open ${path}: ${errorMessage(e)}`, 'error')),
+  }));
+  return <Picker title="Open file" placeholder="File name" items={items} onClose={close} />;
+}

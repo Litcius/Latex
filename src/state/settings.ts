@@ -1,0 +1,38 @@
+import { create } from 'zustand';
+
+export type ThemePreference = 'system' | 'light' | 'dark';
+export interface Settings {
+  theme: ThemePreference;
+  fontSize: number;
+  wordWrap: boolean;
+  minimap: boolean;
+  lineNumbers: boolean;
+  autosave: boolean;
+  autosaveDelayMs: number;
+  /** Command id to chord; overrides the default binding. Empty string unbinds. */
+  keybindings: Record<string, string>;
+}
+
+export const defaultSettings: Settings = {
+  theme: 'system', fontSize: 14, wordWrap: true, minimap: false, lineNumbers: true,
+  autosave: true, autosaveDelayMs: 1200, keybindings: {},
+};
+
+const KEY = 'litcius.settings';
+
+function load(): Settings {
+  try {
+    return { ...defaultSettings, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>) };
+  } catch {
+    return defaultSettings;
+  }
+}
+
+export const useSettings = create<Settings & { update: (patch: Partial<Settings>) => void }>()((set, get) => ({
+  ...load(),
+  update: (patch) => {
+    set(patch);
+    const { update: _update, ...values } = get();
+    localStorage.setItem(KEY, JSON.stringify(values));
+  },
+}));

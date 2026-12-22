@@ -1,0 +1,46 @@
+import { labelFor } from '../commands/keybindings';
+import { commandList } from '../commands/registry';
+import { BuildControls } from '../features/build';
+import { closeProject, useProject } from '../state/project';
+import { useUi, type ViewMode } from '../state/ui';
+import { rovingKeys } from '../ui/controls';
+import { IconButton } from '../ui/controls';
+
+const modes: { id: ViewMode; label: string }[] = [{ id: 'source', label: 'Source' }, { id: 'split', label: 'Split' }];
+const hint = (id: string) => {
+  const command = commandList.find((c) => c.id === id)!;
+  const key = labelFor(command);
+  return key ? `${command.title} (${key})` : command.title;
+};
+
+export function Toolbar() {
+  const name = useProject((s) => s.info?.name);
+  const trusted = useProject((s) => s.info?.trusted);
+  const { sidebar, bottom, mode, setLayout, toggleFocusMode, openDialog } = useUi();
+  return (
+    <header className="toolbar">
+      <IconButton icon="home" label="Close project and return to the start screen" onClick={() => void closeProject()} />
+      <IconButton icon="sidebar" label={hint('view.sidebar')} pressed={sidebar} onClick={() => setLayout({ sidebar: !sidebar })} />
+      <h1 className="project-name ellipsis">{name}</h1>
+      {trusted && <span className="badge">trusted</span>}
+      <span className="toolbar-spacer" />
+      <div className="segmented" role="radiogroup" aria-label="View mode" onKeyDown={(e) => rovingKeys(e, '[role=radio]')}>
+        {modes.map((m) => (
+          <button
+            key={m.id} type="button" role="radio" aria-checked={mode === m.id} tabIndex={mode === m.id ? 0 : -1}
+            onClick={() => setLayout({ mode: m.id })}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <IconButton icon="focus" label={hint('view.focus')} onClick={toggleFocusMode} />
+      <span className="toolbar-rule" />
+      <BuildControls />
+      <span className="toolbar-rule" />
+      <IconButton icon="panelBottom" label={hint('view.panel')} pressed={bottom} onClick={() => setLayout({ bottom: !bottom })} />
+      <IconButton icon="search" label={hint('go.quickOpen')} onClick={() => openDialog('quickOpen')} />
+      <IconButton icon="gear" label={hint('view.settings')} onClick={() => openDialog('settings')} />
+    </header>
+  );
+}
