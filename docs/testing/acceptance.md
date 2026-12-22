@@ -1,0 +1,20 @@
+# Acceptance scenarios
+
+Status is `pass` only when the named automated test, or a recorded manual run, passed.
+
+| # | Scenario | Milestone | Status | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Import multi-file Overleaf project and compile | M1 | pending | |
+| 2 | Edit and compile offline | M1 | pending | |
+| 3 | Create a complex table visually | M2 | pending | |
+| 4 | Reopen and modify that table | M2 | pending | |
+| 5 | Create and modify an equation | M2 | pending | |
+| 6 | Subfigure layouts | M2 | pending | |
+| 7 | SyncTeX both directions | M1 | pending | |
+| 8 | Actionable diagnostics from a failed build | M1 | pending | |
+| 9 | Save offline, sync after reconnecting | M3 | pending | |
+| 10 | Resolve a sync conflict, keep both versions | M3 | pending | |
+| 11 | Preserve unsupported commands in visual editing | M4 | pending | |
+| 12 | Reorder blocks, preserve unrelated source | M4 | pending | |
+| 13 | Recover unsaved work after a crash | M1 | pending | |
+| 14 | Compile an exported project with plain LaTeX | M1 | pending | |
