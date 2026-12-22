@@ -2,17 +2,20 @@
  * Inline text of one block in ProseMirror. ProseMirror only holds what is on screen: after every
  * change the difference is written to the LaTeX source, which stays the document.
  */
-import { type InlineToken, type InlineUnit, type MarkType, parseInline, writeInline } from '@litcius/latex-model';
+import { applyEdits, type InlineToken, type InlineUnit, type MarkType, parseInline, writeInline } from '@litcius/latex-model';
 import { toggleMark } from 'prosemirror-commands';
 import { keymap } from 'prosemirror-keymap';
 import { Schema, type Node as PMNode } from 'prosemirror-model';
 import { type Command, EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { useContext, useLayoutEffect, useRef } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { mathMarkup } from '../../lib/mathMarkup';
 import { useUi } from '../../state/ui';
 import { SourceContext, useApi, type VisualApi } from './api';
 import { chipFor } from './chips';
+import { INSERTABLE, type InsertKind } from './insert';
+import { t } from '../../i18n';
 
 const schema = new Schema({
   nodes: {
@@ -54,6 +57,9 @@ export interface InlineHandlers {
 
 interface Anchor { from: number; text: string }
 
+/** The insert list shown while typing: it takes no focus, so that writing just carries on. */
+interface Slash { x: number; y: number; at: number; index: number }
+
 const docFor = (units: readonly InlineUnit[]): PMNode => schema.node('doc', null, [schema.node('paragraph', null, units.map((u) => {
   const marks = u.marks.map((m) => schema.mark(m));
   return u.atom ? schema.node('atom', { src: u.text }, undefined, marks) : schema.text(u.text, marks);
@@ -89,6 +95,33 @@ export function InlineEditor(props: InlineEditorProps) {
   const anchor = useRef<Anchor>({ from: props.from, text: '' });
   const live = useRef<{ api: VisualApi; props: InlineEditorProps }>({ api, props });
   const run = useRef({ count: 0, at: 0 });
+  /** the document the anchor was last seen in: what the user is typing against */
+  const base = useRef('');
+  /** something was typed that the source does not have yet */
+  const unwritten = useRef(false);
+  /** writes what was typed; set while the source is behind what is on screen */
+  const pending = useRef<(() => void) | null>(null);
+  const flushPending = () => pending.current?.();
+  const [slash, setSlash] = useState<Slash | null>(null);
+  const slashRef = useRef(slash);
+  const showSlash = (next: Slash | null) => {
+    slashRef.current = next;
+    setSlash(next);
+  };
+  const choose = (kind: InsertKind) => {
+    const v = view.current;
+    const open = slashRef.current;
+    if (!v || !open) return;
+    showSlash(null);
+    const end = v.state.doc.content.size - 1;
+    if (v.state.doc.textBetween(open.at, Math.min(open.at + 1, end)) === '/') {
+      // with the space before it, which would otherwise trail the paragraph
+      const space = open.at > 1 && open.at + 1 === end && v.state.doc.textBetween(open.at - 1, open.at) === ' ';
+      v.dispatch(v.state.tr.delete(space ? open.at - 1 : open.at, open.at + 1));
+    }
+    flushSync(flushPending);
+    live.current.api.insert(kind);
+  };
   live.current = { api, props };
 
   /** The source offset of a position in the editor. */
@@ -103,8 +136,10 @@ export function InlineEditor(props: InlineEditorProps) {
   const flush = (v: EditorView) => {
     const { api: current, props: p } = live.current;
     const source = current.source();
-    const { from, text } = anchor.current;
+    const { text } = anchor.current;
+    let { from } = anchor.current;
     const tokens = tokensOf(v.state.doc);
+    unwritten.current = false;
     if (p.handlers?.create) {
       const empty = parseInline('', 0, 0)!;
       const edits = writeInline('', empty, tokens);
@@ -112,12 +147,19 @@ export function InlineEditor(props: InlineEditorProps) {
       if (!written) return;
       const at = p.handlers.create(written);
       if (at !== null) anchor.current = { from: at, text: written };
+      base.current = current.source();
       return;
+    }
+    // the file may have been replaced since this text was shown: never write by old positions
+    if (source !== base.current && !(text && source.startsWith(text, from))) {
+      const found = text ? source.indexOf(text) : -1;
+      if (found < 0 || found !== source.lastIndexOf(text)) return keep(v, tokens);
+      from = found;
     }
     const inline = parseInline(source, from, from + text.length);
     const edits = inline && writeInline(source, inline, tokens);
     if (!edits) {
-      useUi.getState().notify('That change cannot be written to the source safely. Use "Edit source" for this block.', 'error');
+      useUi.getState().notify(t('That change cannot be written to the source safely. Use "Edit source" for this block.'), 'error');
       load(v, from, from + text.length);
       return;
     }
@@ -129,12 +171,55 @@ export function InlineEditor(props: InlineEditorProps) {
     run.current.at = now;
     current.apply(edits, { group: `${p.groupKey}:${run.current.count}` });
     anchor.current = { from, text: current.source().slice(from, from + text.length + delta) };
+    base.current = current.source();
+  };
+
+  /** The paragraph being typed in was changed outside: the input goes to the conflict dialog. */
+  const keep = (v: EditorView, tokens: InlineToken[]) => {
+    const { from, text } = anchor.current;
+    const old = base.current;
+    const inline = parseInline(old, from, from + text.length);
+    const edits = (inline && writeInline(old, inline, tokens))
+      // what cannot be written properly is still kept as it was typed
+      ?? [{ from, to: from + text.length, insert: tokens.map((x) => x.text).join('') }];
+    if (!edits.length) return load(v, live.current.props.from, live.current.props.to);
+    const mine = applyEdits(old, edits);
+    const delta = mine.length - old.length;
+    anchor.current = { from, text: mine.slice(from, from + text.length + delta) };
+    base.current = mine;
+    live.current.api.conflict(mine);
+  };
+
+  const report = (v: EditorView) => {
+    if (v.hasFocus() && !live.current.props.handlers?.create) live.current.api.caret(offsetOf(v, v.state.selection.head));
+  };
+
+  /**
+   * The character is painted first and written to the source right after that frame, so that typing
+   * does not wait for work that grows with the document. Anything that could act on the source
+   * flushes first.
+   */
+  const schedule = (v: EditorView) => {
+    if (pending.current) return;
+    const write = () => {
+      if (pending.current !== write) return;
+      pending.current = null;
+      if (view.current !== v || v.composing) return;
+      flush(v);
+      report(v);
+    };
+    pending.current = write;
+    requestAnimationFrame(() => setTimeout(write, 0));
+    // frames stop in a hidden window
+    setTimeout(write, 100);
   };
 
   const load = (v: EditorView, from: number, to: number) => {
     const source = live.current.api.source();
     const inline = parseInline(source, from, to);
     anchor.current = { from, text: source.slice(from, to) };
+    base.current = source;
+    unwritten.current = false;
     if (!inline) return;
     const doc = docFor(inline.units);
     if (doc.eq(v.state.doc)) return;
@@ -178,16 +263,38 @@ export function InlineEditor(props: InlineEditorProps) {
       attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': live.current.props.label, spellcheck: 'true' },
       dispatchTransaction(tr) {
         v.updateState(v.state.apply(tr));
+        if (tr.docChanged) unwritten.current = true;
         // nothing is written while an input method is composing
-        if (tr.docChanged && !v.composing) flush(v);
-        if ((tr.selectionSet || tr.docChanged) && v.hasFocus() && !v.composing && !live.current.props.handlers?.create) {
-          live.current.api.caret(offsetOf(v, v.state.selection.head));
+        if (v.composing) return;
+        if (tr.docChanged) schedule(v);
+        else if (tr.selectionSet && !pending.current) report(v);
+      },
+      // keys that are not just characters act on the source, which must be up to date for them
+      handleKeyDown(_v, event) {
+        const open = slashRef.current;
+        if (open && event.key !== 'Shift') {
+          const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+          if (step) showSlash({ ...open, index: (open.index + step + INSERTABLE.length) % INSERTABLE.length });
+          else if (event.key === 'Enter') choose(INSERTABLE[open.index]!.id);
+          else showSlash(null);
+          if (step || event.key === 'Enter' || event.key === 'Escape') return true;
         }
+        // rendered too: the key handlers work with the block positions of the current render
+        if (pending.current && (event.key.length > 1 || event.ctrlKey || event.metaKey || event.altKey)) flushSync(flushPending);
+        return false;
       },
       handleTextInput(_v, from, to, text) {
         if (text === '/' && v.state.doc.firstChild!.content.size === 0 && live.current.props.handlers?.create) {
           live.current.api.slash(v.dom.getBoundingClientRect());
           return true;
+        }
+        // at the start of a line or after a space: `/` is typed as usual and offers what can be inserted
+        if (text === '/' && !v.composing) {
+          const before = v.state.doc.textBetween(Math.max(1, from - 1), from);
+          if (before === '' || before === ' ') {
+            const box = v.coordsAtPos(from);
+            showSlash({ x: box.left, y: box.bottom + 2, at: from, index: 0 });
+          }
         }
         if (text !== '$' || v.composing) return false;
         // closing a second `$` turns what is between into a formula
@@ -207,11 +314,18 @@ export function InlineEditor(props: InlineEditorProps) {
       live.current.api.commit();
     }, 40);
     const blur = () => {
-      if (!v.composing) live.current.api.commit();
+      showSlash(null);
+      if (v.composing) return;
+      flushPending();
+      live.current.api.commit();
     };
+    v.dom.addEventListener('compositionstart', flushPending);
     v.dom.addEventListener('compositionend', composed);
     v.dom.addEventListener('blur', blur);
     return () => {
+      // also what is still being composed: the block may be going away because of an outside change
+      pending.current = null;
+      if (unwritten.current) flush(v);
       view.current = null;
       v.destroy();
     };
@@ -222,15 +336,23 @@ export function InlineEditor(props: InlineEditorProps) {
   // follow the source: keep what is shown while our own text is still where we left it
   useLayoutEffect(() => {
     const v = view.current;
+    if (!v || v.composing) return;
+    // before anything is reloaded over it
+    if (unwritten.current) {
+      pending.current = null;
+      flush(v);
+    }
     const source = live.current.api.source();
     // positions from an older text say nothing about the current one
-    if (!v || v.composing || rendered !== source) return;
+    if (rendered !== source) return;
     const { from, to } = props;
     const known = anchor.current;
     if (source.startsWith(known.text, known.from) && from >= known.from && from <= known.from + known.text.length
-      && to <= known.from + known.text.length) return;
-    if (known.text && source.startsWith(known.text, from) && to <= from + known.text.length) anchor.current = { from, text: known.text };
-    else load(v, from, to);
+      && to <= known.from + known.text.length && (known.text || source === base.current)) base.current = source;
+    else if (known.text && source.startsWith(known.text, from) && to <= from + known.text.length) {
+      anchor.current = { from, text: known.text };
+      base.current = source;
+    } else load(v, from, to);
   });
 
   useLayoutEffect(() => {
@@ -259,5 +381,21 @@ export function InlineEditor(props: InlineEditorProps) {
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, pos)).scrollIntoView());
   });
 
-  return <div className="inline" ref={host} data-placeholder={props.from === props.to ? props.placeholder : undefined} />;
+  return (
+    <>
+      <div className="inline" ref={host} data-placeholder={props.from === props.to ? props.placeholder : undefined} />
+      {slash && (
+        <div className="menu slash-menu" role="menu" aria-label={t('Insert block')} style={{ left: slash.x, top: Math.min(slash.y, window.innerHeight - 340) }}>
+          {INSERTABLE.map((item, i) => (
+            <button
+              key={item.id} type="button" role="menuitem" tabIndex={-1} aria-current={i === slash.index || undefined}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => choose(item.id)}
+            >
+              <span>{t(item.label)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
 }

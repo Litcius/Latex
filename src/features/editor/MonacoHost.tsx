@@ -12,6 +12,7 @@ import { registerCodeLens } from './latex/codelens';
 import { registerCompletion } from './latex/completion';
 import { registerNavigation } from './latex/navigation';
 import { applyMarkers } from './markers';
+import { t } from '../../i18n';
 
 /** View state by path, so reopening a closed tab returns to the same place. */
 const viewStates = new Map<string, monaco.editor.ICodeEditorViewState>();
@@ -27,7 +28,7 @@ export function MonacoHost() {
   const reveal = useEditor((s) => s.reveal);
   const diagnostics = useBuild((s) => s.diagnostics);
   const root = useProject((s) => s.info?.root);
-  const { fontSize, wordWrap, minimap, lineNumbers } = useSettings();
+  const { fontSize, wordWrap, minimap, lineNumbers, language } = useSettings();
 
   useEffect(() => {
     if (!providersRegistered) {
@@ -40,7 +41,7 @@ export function MonacoHost() {
       model: null, automaticLayout: true, fixedOverflowWidgets: true, linkedEditing: true,
       scrollBeyondLastLine: false, tabSize: 2, renderWhitespace: 'selection', smoothScrolling: false,
       unicodeHighlight: { ambiguousCharacters: false }, occurrencesHighlight: 'singleFile',
-      bracketPairColorization: { enabled: false }, padding: { top: 6 }, ariaLabel: 'LaTeX source editor',
+      bracketPairColorization: { enabled: false }, padding: { top: 6 }, ariaLabel: t('LaTeX source editor. Ctrl+M lets Tab move focus out of the editor.'),
       quickSuggestions: { other: true, comments: false, strings: false }, wordBasedSuggestions: 'off',
       stickyScroll: { enabled: false },
     });
@@ -112,11 +113,12 @@ export function MonacoHost() {
 
   useEffect(() => {
     editorRef.current?.updateOptions({
+      ariaLabel: t('LaTeX source editor. Ctrl+M lets Tab move focus out of the editor.'),
       fontSize, wordWrap: wordWrap ? 'on' : 'off', minimap: { enabled: minimap },
       lineNumbers: lineNumbers ? 'on' : 'off',
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono'),
     });
-  }, [fontSize, wordWrap, minimap, lineNumbers]);
+  }, [fontSize, wordWrap, minimap, lineNumbers, language]);
 
   return <div className="monaco-host" ref={host} data-testid="source-editor" />;
 }

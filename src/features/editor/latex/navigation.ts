@@ -11,6 +11,7 @@ import { targetAt } from './context';
 import { commands } from './data';
 import { LATEX } from '../../../monaco/language';
 import { foldingRanges, matchingEnvironment } from './structure';
+import { t, tMessage } from '../../../i18n';
 
 export function lineColumn(text: string, offset: number): { line: number; column: number } {
   const before = text.slice(0, offset).split('\n');
@@ -68,11 +69,11 @@ function target(model: monaco.editor.ITextModel, position: monaco.IPosition) {
 }
 
 export async function goToDefinition(model: monaco.editor.ITextModel, position: monaco.IPosition): Promise<void> {
-  const t = target(model, position);
-  if (!t) return;
-  const found = await locate(t.command, t.value);
+  const at_ = target(model, position);
+  if (!at_) return;
+  const found = await locate(at_.command, at_.value);
   if (!found) {
-    useUi.getState().notify(`No definition found for ${t.value || `\\${t.command}`}.`);
+    useUi.getState().notify(t('No definition found for {name}.', { name: at_.value || `\\${at_.command}` }));
     return;
   }
   const texts = await sourceTexts(['tex', 'sty', 'cls', 'bib']);
@@ -95,50 +96,50 @@ function usages(file: FileIndex, command: string, value: string): { from: number
 }
 
 export async function findReferences(model: monaco.editor.ITextModel, position: monaco.IPosition): Promise<void> {
-  const t = target(model, position);
-  if (!t) return;
-  const name = t.value || `\\${t.command}`;
+  const at_ = target(model, position);
+  if (!at_) return;
+  const name = at_.value || `\\${at_.command}`;
   const index = await projectIndex();
   const texts = await sourceTexts(['tex', 'sty', 'cls']);
-  const custom = index.files.some((f) => f.newcommands.some((n) => n.name.replace(/^\\/, '') === t.command));
+  const custom = index.files.some((f) => f.newcommands.some((n) => n.name.replace(/^\\/, '') === at_.command));
   const hits = index.files.flatMap((file) => {
     const text = texts.get(file.path) ?? '';
-    const ranges = custom && !t.value
-      ? [...text.matchAll(new RegExp(`\\\\${t.command}(?![a-zA-Z])`, 'g'))]
+    const ranges = custom && !at_.value
+      ? [...text.matchAll(new RegExp(`\\\\${at_.command}(?![a-zA-Z])`, 'g'))]
         .map((m) => ({ from: m.index, to: m.index + m[0].length }))
-      : usages(file, t.command, t.value);
+      : usages(file, at_.command, at_.value);
     const lines = text.split('\n');
     return ranges.map((r) => {
       const { line, column } = lineColumn(text, r.from);
       return { path: file.path, line, column, length: r.to - r.from, preview: lines[line - 1]!.trim() };
     });
   });
-  showResults(`References to ${name}`, hits);
+  showResults(t('References to {name}', { name }), hits);
 }
 
 export async function hoverText(line: string, column: number): Promise<{ text: string; from: number; to: number } | null> {
-  const t = targetAt(line, column);
-  if (!t) return null;
-  if (!t.value) {
-    const info = commands.find((c) => c.name === t.command);
-    return info ? { ...t, text: `\`\\${info.name}\` — ${info.doc}` } : null;
+  const at_ = targetAt(line, column);
+  if (!at_) return null;
+  if (!at_.value) {
+    const info = commands.find((c) => c.name === at_.command);
+    return info ? { ...at_, text: `\`\\${info.name}\` — ${tMessage(info.doc)}` } : null;
   }
   const index = await projectIndex();
-  if (REF.test(t.command)) {
-    const found = labelLocation(index, t.value);
-    if (!found) return { ...t, text: `Label \`${t.value}\` is not defined in this project.` };
+  if (REF.test(at_.command)) {
+    const found = labelLocation(index, at_.value);
+    if (!found) return { ...at_, text: t('Label `{name}` is not defined in this project.', { name: at_.value }) };
     const text = (await sourceTexts(['tex', 'sty', 'cls'])).get(found.path) ?? '';
     const at = lineColumn(text, found.offset).line;
     const excerpt = text.split('\n').slice(Math.max(0, at - 4), at + 1).join('\n');
-    return { ...t, text: `**${found.path}**, line ${at}\n\n\`\`\`latex\n${excerpt}\n\`\`\`` };
+    return { ...at_, text: `**${found.path}**, line ${at}\n\n\`\`\`latex\n${excerpt}\n\`\`\`` };
   }
-  if (CITE.test(t.command)) {
-    const entry = index.bibliography.flatMap((b) => b.bib.entries).find((e) => e.key === t.value);
-    if (!entry) return { ...t, text: `Citation key \`${t.value}\` is not in the bibliography.` };
+  if (CITE.test(at_.command)) {
+    const entry = index.bibliography.flatMap((b) => b.bib.entries).find((e) => e.key === at_.value);
+    if (!entry) return { ...at_, text: t('Citation key `{name}` is not in the bibliography.', { name: at_.value }) };
     const { title, author, year, journal, booktitle } = entry.fields;
     const plain = [title, author, [journal ?? booktitle, year].filter(Boolean).join(', ')]
       .filter(Boolean).map((v) => v!.replace(/[{}]/g, '').replace(/[*_`[\]<>]/g, '\\$&'));
-    return { ...t, text: plain.join('\n\n') || t.value };
+    return { ...at_, text: plain.join('\n\n') || at_.value };
   }
   return null;
 }

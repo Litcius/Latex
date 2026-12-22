@@ -5,6 +5,7 @@ import { errorMessage } from '../../platform/backend';
 import { loadPdfDocument } from '../pdf';
 import { readImage } from './files';
 import { bpSize, type Crop, moveSide, readJpeg, readPng, type Size } from './image';
+import { t, tMessage } from '../../i18n';
 
 export interface Loaded { url: string; size: Size; pixels: string }
 
@@ -30,7 +31,7 @@ async function load(projectId: string, path: string): Promise<Loaded> {
   const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'png' ? 'image/png' : 'image/jpeg';
   const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
   const info = ext === 'png' ? readPng(bytes) : readJpeg(bytes);
-  if (info) return { url, size: bpSize(info), pixels: `${info.width} × ${info.height} px at ${info.dpiX} dpi` };
+  if (info) return { url, size: bpSize(info), pixels: t('{width} × {height} px at {dpi} dpi', { width: info.width, height: info.height, dpi: info.dpiX }) };
   const image = new Image();
   image.src = url;
   await image.decode();
@@ -95,12 +96,12 @@ export function CropView({ image, crop, angle, onCrop }: {
         ref={frame} className="crop-frame"
         style={{ aspectRatio: `${image.size.width} / ${image.size.height}`, width: `min(100%, ${(220 * image.size.width) / image.size.height}px)`, transform: angle ? `rotate(${-angle}deg)` : undefined }}
       >
-        <img src={image.url} alt="Selected figure" draggable={false} />
+        <img src={image.url} alt={t('Selected figure')} draggable={false} />
         <div className="crop-window" style={{ left: percent(shown.left), right: percent(shown.right), top: percent(shown.top), bottom: percent(shown.bottom) }} />
         {crop && SIDES.map((side) => (
           <div
-            key={side} role="slider" tabIndex={0} className={`crop-handle crop-${side}`} aria-label={`Crop ${side}`}
-            aria-valuemin={0} aria-valuemax={95} aria-valuenow={Math.round(shown[side] * 100)} aria-valuetext={`${Math.round(shown[side] * 100)} % cut from the ${side}`}
+            key={side} role="slider" tabIndex={0} className={`crop-handle crop-${side}`} aria-label={t('Crop {side}', { side: tMessage(side) })}
+            aria-valuemin={0} aria-valuemax={95} aria-valuenow={Math.round(shown[side] * 100)} aria-valuetext={t('{n} % cut from the {side}', { n: Math.round(shown[side] * 100), side: tMessage(side) })}
             style={side === 'left' || side === 'right'
               ? { [side]: percent(shown[side]), top: percent((shown.top + 1 - shown.bottom) / 2) }
               : { [side]: percent(shown[side]), left: percent((shown.left + 1 - shown.right) / 2) }}

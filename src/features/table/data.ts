@@ -3,6 +3,7 @@ import {
   cellAt, type CellRange, escapeLatex, mergeCells, parseDelimited, tableFromHtml, tableFromMatrix, type TableModel,
 } from '@litcius/latex-model';
 import { ImportError, LIMITS, type Merge } from './xlsx';
+import { t } from '../../i18n';
 
 /** Our own clipboard flavour: the cells are already LaTeX and must not be escaped again. */
 export const LATEX_TSV = 'application/x-litcius-tsv';
@@ -10,7 +11,7 @@ export const LATEX_TSV = 'application/x-litcius-tsv';
 export function checkSize(matrix: readonly (readonly string[])[]): void {
   const columns = matrix.reduce((n, r) => Math.max(n, r.length), 0);
   if (matrix.length > LIMITS.rows || columns > LIMITS.columns || matrix.length * columns > LIMITS.cells) {
-    throw new ImportError(`Too much data for a LaTeX table (at most ${LIMITS.rows} rows, ${LIMITS.columns} columns and ${LIMITS.cells} cells).`);
+    throw new ImportError(t('Too much data for a LaTeX table (at most {rows} rows, {columns} columns and {cells} cells).', { rows: LIMITS.rows, columns: LIMITS.columns, cells: LIMITS.cells }));
   }
 }
 
@@ -27,7 +28,7 @@ export function clipboardTable(data: Pick<DataTransfer, 'getData'>): TableModel 
   if (own) return matrixTable(parseDelimited(own, '\t'), { headerRows: 0, escape: false });
   const html = data.getData('text/html');
   if (html && /<table[\s>]/i.test(html)) {
-    if (html.length > 2_000_000) throw new ImportError('The clipboard holds too much data.');
+    if (html.length > 2_000_000) throw new ImportError(t('The clipboard holds too much data.'));
     const model = tableFromHtml(html);
     if (model) {
       checkSize(model.rows.map((r) => r.cells.map(() => '')));
@@ -36,7 +37,7 @@ export function clipboardTable(data: Pick<DataTransfer, 'getData'>): TableModel 
   }
   const text = data.getData('text/plain').replace(/(\r\n|\r|\n)$/, '');
   if (!text) return null;
-  if (text.length > 1_000_000) throw new ImportError('The clipboard holds too much data.');
+  if (text.length > 1_000_000) throw new ImportError(t('The clipboard holds too much data.'));
   const matrix = /[\t\r\n]/.test(text) ? parseDelimited(text, '\t') : [[text]];
   // a single pasted value with TeX syntax in it is meant as LaTeX
   const latex = matrix.length === 1 && matrix[0]!.length === 1 && /[\\$]/.test(text);

@@ -30,8 +30,14 @@ function createMonacoBuffer(text: string, path: string): TextBuffer {
   const uri = monaco.Uri.parse(`inmemory://document/${++modelCount}`);
   const model = monaco.editor.createModel(text, languageOf(path), uri);
   let open: { group: string; version: number } | null = null;
+  // building the string is costly for large files and views ask for it many times per change
+  let cache = { version: -1, value: '' };
   const buffer: TextBuffer = {
-    getText: () => model.getValue(),
+    getText: () => {
+      const version = model.getVersionId();
+      if (version !== cache.version) cache = { version, value: model.getValue() };
+      return cache.value;
+    },
     version: () => model.getAlternativeVersionId(),
     replaceAll(next) {
       if (next === model.getValue()) return;

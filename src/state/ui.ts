@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { t } from '../i18n';
 
 export interface Choice { id: string; label: string; tone?: 'primary' | 'danger' }
 export interface Question {
@@ -85,7 +86,7 @@ export function ask(q: Omit<Question, 'resolve'>): Promise<{ choice: string; val
 export async function confirmAction(title: string, message: string, label: string, danger = false): Promise<boolean> {
   const answer = await ask({
     title, message,
-    choices: [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label, tone: danger ? 'danger' : 'primary' }],
+    choices: [{ id: 'cancel', label: t('Cancel') }, { id: 'ok', label, tone: danger ? 'danger' : 'primary' }],
   });
   return answer?.choice === 'ok';
 }
@@ -95,7 +96,7 @@ export async function promptText(
 ): Promise<string | null> {
   const answer = await ask({
     title, message, input: { label, value, validate },
-    choices: [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'OK', tone: 'primary' }],
+    choices: [{ id: 'cancel', label: t('Cancel') }, { id: 'ok', label: 'OK', tone: 'primary' }],
   });
   return answer?.choice === 'ok' ? answer.value : null;
 }

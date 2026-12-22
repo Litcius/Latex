@@ -1,13 +1,14 @@
 import { platform } from '../../platform/platform';
 import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
+import { t } from '../../i18n';
 
 async function copy(text: string, what: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    useUi.getState().notify(`${what} copied.`);
+    useUi.getState().notify(t('{what} copied.', { what }));
   } catch {
-    useUi.getState().notify(`Cannot copy. ${what}: ${text}`, 'error');
+    useUi.getState().notify(t('Cannot copy. {what}: {text}', { what, text }), 'error');
   }
 }
 
@@ -23,7 +24,7 @@ export function GithubLink({ url, label }: { url: string; label: string }) {
       <span className="mono github-url">{url}</span>
       <span className="row-actions">
         {open && <Button onClick={() => open(url)}>{label}</Button>}
-        <CopyButton text={url} label="Copy link" what="Link" />
+        <CopyButton text={url} label={t('Copy link')} what={t('Link')} />
       </span>
     </div>
   );

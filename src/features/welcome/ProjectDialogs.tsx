@@ -9,15 +9,16 @@ import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
 import { RepositoryFields, repositoryName } from '../github';
+import { t, msg } from '../../i18n';
 
 export const templates = [
-  { id: 'blank', name: 'Blank', detail: 'An empty document' },
-  { id: 'article', name: 'Article', detail: 'Sections, abstract and bibliography' },
-  { id: 'report', name: 'Report', detail: 'Chapters and a table of contents' },
-  { id: 'thesis', name: 'Thesis', detail: 'Multi-file book with front matter' },
-  { id: 'lecture-notes', name: 'Lecture notes', detail: 'Theorems and examples' },
-  { id: 'lab-report', name: 'Lab report', detail: 'Methods, data tables, figures' },
-  { id: 'beamer', name: 'Beamer', detail: 'Presentation slides' },
+  { id: 'blank', name: msg('Blank'), detail: msg('An empty document') },
+  { id: 'article', name: msg('Article'), detail: msg('Sections, abstract and bibliography') },
+  { id: 'report', name: msg('Report'), detail: msg('Chapters and a table of contents') },
+  { id: 'thesis', name: msg('Thesis'), detail: msg('Multi-file book with front matter') },
+  { id: 'lecture-notes', name: msg('Lecture notes'), detail: msg('Theorems and examples') },
+  { id: 'lab-report', name: msg('Lab report'), detail: msg('Methods, data tables, figures') },
+  { id: 'beamer', name: msg('Beamer'), detail: msg('Presentation slides') },
 ] as const;
 
 const PARENT_KEY = 'litcius.parentDir';
@@ -34,7 +35,7 @@ function PathField({ label, value, onChange, pick }: {
         <span>{label}</span>
         <input value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />
       </label>
-      {native && <Button onClick={() => void pick().then((p) => p && onChange(p))}>Browse…</Button>}
+      {native && <Button onClick={() => void pick().then((p) => p && onChange(p))}>{t('Browse…')}</Button>}
     </div>
   );
 }
@@ -59,7 +60,7 @@ function ProjectDialog({ title, action, ready, create, children }: {
       title={title} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>Cancel</Button>
+          <Button onClick={close}>{t('Cancel')}</Button>
           <Button tone="primary" disabled={!ready || busy} onClick={() => void submit()}>{action}</Button>
         </>
       )}
@@ -101,21 +102,21 @@ export function NewProjectDialog() {
     return created;
   };
   return (
-    <ProjectDialog title="New project" action="Create project" ready={isValidName(name) && parent.trim() !== '' && (!wantsRepo || repoName !== '')} create={create}>
+    <ProjectDialog title={t('New project')} action={t('Create project')} ready={isValidName(name) && parent.trim() !== '' && (!wantsRepo || repoName !== '')} create={create}>
       <label className="field">
-        <span>Project name</span>
+        <span>{t('Project name')}</span>
         <input data-autofocus value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <PathField
-        label="Create inside folder" value={parent} onChange={setParent}
-        pick={() => platform().dialogs.pickDirectory('Choose where to create the project')}
+        label={t('Create inside folder')} value={parent} onChange={setParent}
+        pick={() => platform().dialogs.pickDirectory(t('Choose where to create the project'))}
       />
       <fieldset className="templates">
-        <legend>Template</legend>
-        {templates.map((t) => (
-          <label key={t.id} className={template === t.id ? 'is-selected' : ''}>
-            <input type="radio" name="template" value={t.id} checked={template === t.id} onChange={() => setTemplate(t.id)} />
-            <span><strong>{t.name}</strong><span className="hint">{t.detail}</span></span>
+        <legend>{t('Template')}</legend>
+        {templates.map((item) => (
+          <label key={item.id} className={template === item.id ? 'is-selected' : ''}>
+            <input type="radio" name="template" value={item.id} checked={template === item.id} onChange={() => setTemplate(item.id)} />
+            <span><strong>{t(item.name)}</strong><span className="hint">{t(item.detail)}</span></span>
           </label>
         ))}
       </fieldset>
@@ -123,7 +124,7 @@ export function NewProjectDialog() {
         <>
           <label className="check">
             <input type="checkbox" checked={github} onChange={(e) => setGithub(e.target.checked)} />
-            Create GitHub repository
+            {t('Create GitHub repository')}
           </label>
           {github && <RepositoryFields name={repoName} onName={setRepo} isPrivate={isPrivate} onPrivate={setPrivate} />}
         </>
@@ -146,19 +147,19 @@ export function ImportZipDialog() {
   };
   return (
     <ProjectDialog
-      title="Import Overleaf ZIP" action="Import" create={create}
+      title={t('Import Overleaf ZIP')} action={t('Import')} create={create}
       ready={zipPath.trim() !== '' && parent.trim() !== '' && isValidName(name)}
     >
       <PathField
-        label="ZIP file" value={zipPath} onChange={setZip}
-        pick={() => platform().dialogs.pickFile('Choose the ZIP file', [{ name: 'ZIP archive', extensions: ['zip'] }])}
+        label={t('ZIP file')} value={zipPath} onChange={setZip}
+        pick={() => platform().dialogs.pickFile(t('Choose the ZIP file'), [{ name: t('ZIP archive'), extensions: ['zip'] }])}
       />
       <PathField
-        label="Create inside folder" value={parent} onChange={setParent}
-        pick={() => platform().dialogs.pickDirectory('Choose where to create the project')}
+        label={t('Create inside folder')} value={parent} onChange={setParent}
+        pick={() => platform().dialogs.pickDirectory(t('Choose where to create the project'))}
       />
       <label className="field">
-        <span>Project name</span>
+        <span>{t('Project name')}</span>
         <input value={name} onChange={(e) => setName(e.target.value)} />
       </label>
     </ProjectDialog>

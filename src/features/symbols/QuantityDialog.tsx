@@ -5,6 +5,7 @@ import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
 import { NUMBER, PREFIXES, quantity, unitCommands, type UnitPart, UNITS } from './units';
+import { t } from '../../i18n';
 
 export async function insertLatex(insert: string, packages: string[]): Promise<boolean> {
   const target = cursorTarget();
@@ -28,48 +29,48 @@ export function QuantityDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog
-      title="Insert quantity or unit" onClose={onClose}
+      title={t('Insert quantity or unit')} onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button
             tone="primary" disabled={!valid || !parts.length}
             onClick={() => void insertLatex(latex, ['siunitx']).then((ok) => ok && onClose())}
           >
-            Insert
+            {t('Insert')}
           </Button>
         </>
       )}
     >
       <label className="field">
-        <span>Value (leave empty to insert only the unit)</span>
+        <span>{t('Value (leave empty to insert only the unit)')}</span>
         <input data-autofocus value={value} onChange={(e) => setValue(e.target.value)} />
       </label>
-      {!valid && <p className="field-error" role="alert">Enter a number such as 9.81 or 1.5e-3.</p>}
+      {!valid && <p className="field-error" role="alert">{t('Enter a number such as 9.81 or 1.5e-3.')}</p>}
       {parts.map((p, i) => (
         <div key={i} className="field-row">
           <label className="field">
-            <span>Prefix</span>
+            <span>{t('Prefix')}</span>
             <select value={p.prefix} onChange={(e) => change(i, { prefix: e.target.value })}>
               {PREFIXES.map((x) => <option key={x} value={x}>{x || 'none'}</option>)}
             </select>
           </label>
           <label className="field">
-            <span>Unit</span>
+            <span>{t('Unit')}</span>
             <select value={p.unit} onChange={(e) => change(i, { unit: e.target.value })}>
               {UNITS.map((x) => <option key={x}>{x}</option>)}
             </select>
           </label>
           <label className="field">
-            <span>Power</span>
+            <span>{t('Power')}</span>
             <select value={p.power} onChange={(e) => change(i, { power: Number(e.target.value) })}>
               {[1, 2, 3, -1, -2, -3].map((x) => <option key={x}>{x}</option>)}
             </select>
           </label>
-          <Button disabled={parts.length === 1} onClick={() => setParts((all) => all.filter((_, j) => j !== i))}>Remove</Button>
+          <Button disabled={parts.length === 1} onClick={() => setParts((all) => all.filter((_, j) => j !== i))}>{t('Remove')}</Button>
         </div>
       ))}
-      <div><Button onClick={() => setParts((all) => [...all, { prefix: '', unit: 'second', power: -1 }])}>Add unit</Button></div>
+      <div><Button onClick={() => setParts((all) => [...all, { prefix: '', unit: 'second', power: -1 }])}>{t('Add unit')}</Button></div>
       <p className="mono" data-testid="quantity-preview">{latex}</p>
     </Dialog>
   );

@@ -6,6 +6,9 @@
 .builder-note { font-size: 12px; color: var(--warning); }
 .builder-main { flex: 1; display: flex; gap: 12px; min-height: 0; }
 .builder-work { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; overflow: auto; }
+/* what is above stays in view while the options below scroll */
+.builder-options { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 140px; overflow: auto; }
+.builder-options > * { flex: none; }
 .builder-source { width: 320px; flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; border-left: 1px solid var(--border); padding-left: 12px; align-items: flex-start; }
 .builder-source pre { flex: 1; align-self: stretch; margin: 0; overflow: auto; padding: 8px; font: 12px/1.45 var(--mono); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; white-space: pre; tab-size: 2; }
 .tool-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; flex: none; }

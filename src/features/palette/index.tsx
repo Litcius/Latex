@@ -7,14 +7,15 @@ import { useProject } from '../../state/project';
 import { filePaths } from '../../state/sources';
 import { useUi } from '../../state/ui';
 import { Picker } from './Picker';
+import { t } from '../../i18n';
 
 const close = () => useUi.getState().openDialog(null);
 
 export function CommandPalette() {
   const items = commandList
     .filter((c) => c.id !== 'go.palette' && c.enabled?.() !== false)
-    .map((c) => ({ id: c.id, label: `${c.category}: ${c.title}`, detail: labelFor(c), run: c.run }));
-  return <Picker title="Command palette" placeholder="Type a command" items={items} onClose={close} />;
+    .map((c) => ({ id: c.id, label: `${t(c.category)}: ${t(c.title)}`, search: `${c.category} ${c.title}`, detail: labelFor(c), run: c.run }));
+  return <Picker title={t('Command palette')} placeholder={t('Type a command')} items={items} onClose={close} />;
 }
 
 export function QuickOpen() {
@@ -24,7 +25,7 @@ export function QuickOpen() {
     label: path,
     detail: basename(path),
     run: () => void openDocument(path).catch((e: unknown) =>
-      useUi.getState().notify(`Cannot open ${path}: ${errorMessage(e)}`, 'error')),
+      useUi.getState().notify(t('Cannot open {path}: {error}', { path, error: errorMessage(e) }), 'error')),
   }));
-  return <Picker title="Open file" placeholder="File name" items={items} onClose={close} />;
+  return <Picker title={t('Open file')} placeholder={t('File name')} items={items} onClose={close} />;
 }

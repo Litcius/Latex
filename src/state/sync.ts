@@ -7,6 +7,7 @@ import { loadAuth } from './github';
 import { isWithin } from '../lib/paths';
 import { projectId, useProject } from './project';
 import { useUi } from './ui';
+import { t } from '../i18n';
 
 interface SyncStore {
   status: SyncStatus | null;
@@ -40,14 +41,14 @@ export async function loadSync(): Promise<void> {
     ]);
     if (id === projectId()) useSync.setState({ status, config });
   } catch (e) {
-    notify('Cannot read the GitHub status', e);
+    notify(t('Cannot read the GitHub status'), e);
   }
 }
 
 /** Tells the backend something was written; `manual` asks to commit and push at once. */
 export function notifySaved(manual: boolean): void {
   if (!isConnected()) return;
-  backend().call('syncNotifySaved', { projectId: projectId(), manual }).catch((e: unknown) => notify('GitHub sync', e));
+  backend().call('syncNotifySaved', { projectId: projectId(), manual }).catch((e: unknown) => notify(t('GitHub sync'), e));
 }
 
 /** Creates the repository and pushes. The local project is unaffected by failure. */
@@ -55,7 +56,7 @@ export async function connectRepository(repoName: string, isPrivate: boolean): P
   const id = projectId();
   useSync.setState({ connecting: true, connectError: null });
   try {
-    if (!(await flushAll())) throw new Error('Some files could not be saved.');
+    if (!(await flushAll())) throw new Error(t('Some files could not be saved.'));
     const status = await backend().call('syncConnect', { projectId: id, repoName, private: isPrivate });
     if (id !== projectId()) return true;
     useSync.setState({ status, config: await backend().call('syncGetConfig', { projectId: id }) });
@@ -75,7 +76,7 @@ export async function syncNow(): Promise<void> {
     applyStatus(await backend().call('syncNow', { projectId: projectId() }));
   } catch (e) {
     if (isAuthRequired(e)) await loadAuth();
-    notify('Sync failed', e);
+    notify(t('Sync failed'), e);
   }
 }
 
@@ -88,7 +89,7 @@ export async function setSyncConfig(patch: Partial<SyncConfig>): Promise<void> {
     useSync.setState({ config: next });
     applyStatus(await backend().call('syncStatus', { projectId: id }));
   } catch (e) {
-    notify('Cannot change the sync settings', e);
+    notify(t('Cannot change the sync settings'), e);
   }
 }
 
@@ -98,7 +99,7 @@ export async function resolveSyncConflicts(resolutions: Resolution[]): Promise<b
     applyStatus(await backend().call('syncConflictResolve', { projectId: projectId(), resolutions }));
     return true;
   } catch (e) {
-    notify('Cannot resolve the conflict', e);
+    notify(t('Cannot resolve the conflict'), e);
     return false;
   }
 }

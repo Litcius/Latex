@@ -3,7 +3,7 @@ import { BackendError } from '../../src/platform/backend';
 import type { MemoryBackend } from '../../src/platform/memory';
 import {
   deletePath, findDoc, flushAll, getBuffer, handleFsChanged, loadRecovery, openDocument, renamePath,
-  reopenClosed, closeDocument, resolveConflict, resolveRecovery, saveDocument, useDocuments,
+  raiseConflict, reopenClosed, closeDocument, resolveConflict, resolveRecovery, saveDocument, useDocuments,
 } from '../../src/state/documents';
 import { useSettings } from '../../src/state/settings';
 import { deferred, setupProject } from './helpers';
@@ -167,5 +167,83 @@ describe('tabs and files', () => {
     closeDocument(a!.id);
     await reopenClosed();
     expect(findDoc('ch/a.tex')).toBeDefined();
+  });
+});
+
+describe('external changes around our own save', () => {
+  const autosaved = async (text: string) => {
+    edit('main.tex', text);
+    await vi.advanceTimersByTimeAsync(useSettings.getState().autosaveDelayMs);
+    expect(backend.files.get('main.tex')).toBe(text);
+  };
+  const external = (path: string, text: string) => {
+    backend.put(path, text);
+    return handleFsChanged([path]);
+  };
+
+  it.each([0, 50, 500, 2000])('reloads a clean buffer %i ms after an autosave', async (delay) => {
+    await autosaved('ours');
+    await vi.advanceTimersByTimeAsync(delay);
+    await external('main.tex', 'theirs');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(getBuffer(doc('main.tex').id)!.getText()).toBe('theirs');
+    expect(backend.files.get('main.tex')).toBe('theirs');
+    expect(doc('main.tex')).toMatchObject({ dirty: false, conflict: null });
+  });
+
+  it.each([0, 50, 500, 2000])('asks about a dirty buffer %i ms after an autosave and writes nothing', async (delay) => {
+    await autosaved('ours');
+    await vi.advanceTimersByTimeAsync(delay);
+    edit('main.tex', 'ours, typing');
+    await external('main.tex', 'theirs');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(doc('main.tex').conflict?.diskText).toBe('theirs');
+    expect(backend.files.get('main.tex')).toBe('theirs');
+  });
+
+  it('notices a change that lands before our save has returned', async () => {
+    const call = backend.call.bind(backend);
+    const gate = deferred();
+    vi.spyOn(backend, 'call').mockImplementationOnce(async (name, args) => {
+      const result = await call(name, args);
+      await gate.promise;
+      return result;
+    });
+    edit('main.tex', 'ours');
+    const saving = saveDocument(doc('main.tex').id);
+    await vi.advanceTimersByTimeAsync(0);
+    const seen = external('main.tex', 'theirs');
+    gate.resolve();
+    await Promise.all([saving, seen]);
+    expect(getBuffer(doc('main.tex').id)!.getText()).toBe('theirs');
+    expect(backend.files.get('main.tex')).toBe('theirs');
+  });
+
+  it.each([false, true])('turns input made against replaced text into a conflict (buffer dirty: %s)', async (dirty) => {
+    backend.put('main.tex', 'theirs');
+    await handleFsChanged(['main.tex']);
+    if (dirty) edit('main.tex', 'theirs, edited');
+    await raiseConflict(doc('main.tex').id, 'mine');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(getBuffer(doc('main.tex').id)!.getText()).toBe('mine');
+    expect(doc('main.tex').conflict?.diskText).toBe('theirs');
+    expect(backend.files.get('main.tex')).toBe('theirs');
+    expect(backend.recovery.get('main.tex')?.text).toBe('mine');
+  });
+
+  it('notices a change to a file that is still being opened', async () => {
+    const call = backend.call.bind(backend);
+    const gate = deferred();
+    vi.spyOn(backend, 'call').mockImplementationOnce(async (name, args) => {
+      const result = await call(name, args);
+      await gate.promise; // the old content is on its way
+      return result;
+    });
+    const opening = openDocument('ch/a.tex');
+    await vi.advanceTimersByTimeAsync(0);
+    const seen = external('ch/a.tex', 'newer');
+    gate.resolve();
+    await Promise.all([opening, seen]);
+    expect(getBuffer(doc('ch/a.tex').id)!.getText()).toBe('newer');
   });
 });

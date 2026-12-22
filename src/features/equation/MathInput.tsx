@@ -6,6 +6,7 @@ import { mathEquivalent } from '@litcius/latex-model';
 import { MathfieldElement, validateLatex } from 'mathlive';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { isRenderableMath } from '../../lib/mathMarkup';
+import { t } from '../../i18n';
 
 // Fonts come from the bundled stylesheet; no sounds, nothing fetched elsewhere.
 MathfieldElement.fontsDirectory = null;
@@ -91,7 +92,7 @@ export function MathInput({ latex, wrap, onChange, onFocus, handle, label }: {
       <div ref={host} className={blocked ? 'math-host is-blocked' : 'math-host'} />
       {blocked && (
         <p className="builder-note" role="status">
-          The visual field cannot represent this formula without changing it. Edit the LaTeX field; your text is kept as written.
+          {t('The visual field cannot represent this formula without changing it. Edit the LaTeX field; your text is kept as written.')}
         </p>
       )}
     </div>

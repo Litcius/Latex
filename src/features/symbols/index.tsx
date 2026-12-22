@@ -12,10 +12,11 @@ import { type ListKind, listPackages, type SymbolEntry, symbolProblem, updateLis
 import { insertLatex, QuantityDialog } from './QuantityDialog';
 import { loadSymbols, saveSymbols, type SymbolFile } from './store';
 import './symbols.css';
+import { t, msg } from '../../i18n';
 
 const blank = (): SymbolEntry => ({ id: crypto.randomUUID(), kind: 'symbol', symbol: '', name: '', meaning: '', unit: '' });
 const fields = [
-  ['symbol', 'Symbol or abbreviation'], ['name', 'Name'], ['meaning', 'Meaning'], ['unit', 'Unit (text, or siunitx commands)'],
+  ['symbol', msg('Symbol or abbreviation')], ['name', msg('Name')], ['meaning', msg('Meaning')], ['unit', msg('Unit (text, or siunitx commands)')],
 ] as const;
 
 function EntryForm({ entry, onSave, onClose }: { entry: SymbolEntry; onSave: (e: SymbolEntry) => Promise<void>; onClose: () => void }) {
@@ -23,24 +24,24 @@ function EntryForm({ entry, onSave, onClose }: { entry: SymbolEntry; onSave: (e:
   const problem = symbolProblem(draft);
   return (
     <Dialog
-      title={entry.symbol ? `Edit ${entry.symbol}` : 'New symbol or abbreviation'} size="small" onClose={onClose}
+      title={entry.symbol ? t('Edit {name}', { name: entry.symbol }) : t('New symbol or abbreviation')} size="small" onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={problem !== null} onClick={() => void onSave(draft)}>Save</Button>
+          <Button onClick={onClose}>{t('Cancel')}</Button>
+          <Button tone="primary" disabled={problem !== null} onClick={() => void onSave(draft)}>{t('Save')}</Button>
         </>
       )}
     >
       <label className="field">
-        <span>Kind</span>
+        <span>{t('Kind')}</span>
         <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as SymbolEntry['kind'] })}>
-          <option value="symbol">Symbol</option>
-          <option value="abbreviation">Abbreviation</option>
+          <option value="symbol">{t('Symbol')}</option>
+          <option value="abbreviation">{t('Abbreviation')}</option>
         </select>
       </label>
       {fields.map(([key, label]) => (
         <label key={key} className="field">
-          <span>{label}</span>
+          <span>{t(label)}</span>
           <input value={draft[key]} spellCheck={false} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
         </label>
       ))}
@@ -63,7 +64,7 @@ async function generate(entries: SymbolEntry[], kind: ListKind): Promise<void> {
   if (!now) return;
   const fresh = updateList(now.text, now.cursor + (now.text.length - target.text.length), entries, kind);
   if (Array.isArray(fresh)) editTarget(now, fresh);
-  notify(edits.length ? 'The list is up to date.' : 'Nothing changed: the list was already up to date.');
+  notify(edits.length ? t('The list is up to date.') : t('Nothing changed: the list was already up to date.'));
 }
 
 export function SymbolsPanel() {
@@ -77,7 +78,7 @@ export function SymbolsPanel() {
       setFile(await saveSymbols(projectId(), file!, entries));
       setEditing(null);
     } catch (e) {
-      useUi.getState().notify(`Cannot save the symbols: ${errorMessage(e)}`, 'error');
+      useUi.getState().notify(t('Cannot save the symbols: {error}', { error: errorMessage(e) }), 'error');
       // Someone else changed the file: show what is there now.
       setFile(await loadSymbols(projectId()));
     }
@@ -87,34 +88,34 @@ export function SymbolsPanel() {
   return (
     <div className="panel">
       <div className="panel-header">
-        <h3>Symbols</h3>
-        <IconButton icon="filePlus" label="New symbol" disabled={!file || file.problem !== null} onClick={() => setEditing(blank())} />
+        <h2>{t('Symbols')}</h2>
+        <IconButton icon="filePlus" label={t('New symbol')} disabled={!file || file.problem !== null} onClick={() => setEditing(blank())} />
       </div>
       {file?.problem && <p className="field-error panel-note" role="alert">{file.problem}</p>}
       <div className="symbol-actions">
-        <Button onClick={() => setQuantity(true)}>Quantity or unit…</Button>
-        <Button disabled={!entries.some((e) => e.kind === 'symbol')} onClick={() => void generate(entries, 'symbol')}>Update nomenclature</Button>
-        <Button disabled={!entries.some((e) => e.kind === 'abbreviation')} onClick={() => void generate(entries, 'abbreviation')}>Update abbreviations</Button>
+        <Button onClick={() => setQuantity(true)}>{t('Quantity or unit…')}</Button>
+        <Button disabled={!entries.some((e) => e.kind === 'symbol')} onClick={() => void generate(entries, 'symbol')}>{t('Update nomenclature')}</Button>
+        <Button disabled={!entries.some((e) => e.kind === 'abbreviation')} onClick={() => void generate(entries, 'abbreviation')}>{t('Update abbreviations')}</Button>
       </div>
-      <p className="hint panel-note">Lists are written at the cursor the first time, then updated between their marker comments.</p>
-      <ul className="list" aria-label="Symbols">
+      <p className="hint panel-note">{t('Lists are written at the cursor the first time, then updated between their marker comments.')}</p>
+      <ul className="list" aria-label={t('Symbols')}>
         {entries.map((s) => (
           <li key={s.id} className="symbol-row">
             <span><strong className="mono">{s.symbol}</strong> {s.name}</span>
             <span className="list-meta">{[s.meaning, s.unit].filter(Boolean).join(' · ')}</span>
             <span className="row-actions">
-              <Button onClick={() => void insertLatex(s.kind === 'symbol' ? `$${s.symbol}$` : s.symbol, [])}>Insert</Button>
-              <Button onClick={() => setEditing(s)}>Edit</Button>
+              <Button onClick={() => void insertLatex(s.kind === 'symbol' ? `$${s.symbol}$` : s.symbol, [])}>{t('Insert')}</Button>
+              <Button onClick={() => setEditing(s)}>{t('Edit')}</Button>
               <Button
-                onClick={() => void confirmAction('Delete entry?', `Delete “${s.symbol}” from the list?`, 'Delete', true)
+                onClick={() => void confirmAction(t('Delete entry?'), t('Delete “{name}” from the list?', { name: s.symbol }), 'Delete', true)
                   .then((ok) => (ok ? store(entries.filter((e) => e.id !== s.id)) : undefined))}
               >
-                Delete
+                {t('Delete')}
               </Button>
             </span>
           </li>
         ))}
-        {file && entries.length === 0 && <li className="empty">No symbols yet. They are kept in .litcius/symbols.json.</li>}
+        {file && entries.length === 0 && <li className="empty">{t('No symbols yet. They are kept in .litcius/symbols.json.')}</li>}
       </ul>
       {editing && (
         <EntryForm

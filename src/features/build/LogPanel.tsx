@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useBuild } from '../../state/build';
+import { t } from '../../i18n';
 
 export function LogPanel() {
   const log = useBuild((s) => s.log);
@@ -14,14 +15,14 @@ export function LogPanel() {
 
   return (
     <pre
-      ref={ref} className="log" tabIndex={0} aria-label="Compiler log" data-testid="compiler-log"
+      ref={ref} className="log" tabIndex={0} aria-label={t('Compiler log')} data-testid="compiler-log"
       onScroll={(e) => {
         const node = e.currentTarget;
         pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24;
       }}
     >
       {command && !running && `$ ${command}\n\n`}
-      {log || (running ? 'Waiting for the compiler…' : 'No compiler output yet.')}
+      {log || (running ? t('Waiting for the compiler…') : t('No compiler output yet.'))}
     </pre>
   );
 }

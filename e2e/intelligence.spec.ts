@@ -41,7 +41,7 @@ test('views images, searches the PDF, rebinds a shortcut and enters writing mode
   await page.keyboard.press('Control+Shift+P');
   await page.getByRole('combobox').fill('keyboard shortcuts');
   await page.keyboard.press('Enter');
-  const change = page.getByRole('button', { name: 'Change shortcut for Toggle writing mode' });
+  const change = page.getByRole('button', { name: /change shortcut for Toggle writing mode/i });
   await change.click();
   await page.keyboard.press('Control+S');
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('already used');

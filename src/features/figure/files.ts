@@ -6,6 +6,7 @@ import { basename, dirname, extension, joinPath } from '../../lib/paths';
 import { errorCode } from '../../platform/backend';
 import { backend } from '../../platform/platform';
 import type { FileNode } from '../../platform/types';
+import { t } from '../../i18n';
 
 export const IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'pdf', 'svg'];
 export const MAX_IMAGE = 30 * 1024 * 1024;
@@ -84,8 +85,8 @@ export function safeName(name: string): string {
 
 /** Copies a file into `figures/` beside the root document without overwriting anything. */
 export async function addImage(projectId: string, file: File, rootDir: string): Promise<string> {
-  if (!IMAGE_TYPES.includes(extension(file.name))) throw new Error(`${file.name}: only PNG, JPEG, PDF and SVG images can be added.`);
-  if (file.size > MAX_IMAGE) throw new Error(`${file.name} is larger than 30 MB.`);
+  if (!IMAGE_TYPES.includes(extension(file.name))) throw new Error(t('{name}: only PNG, JPEG, PDF and SVG images can be added.', { name: file.name }));
+  if (file.size > MAX_IMAGE) throw new Error(t('{name} is larger than 30 MB.', { name: file.name }));
   const base64 = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
   const name = safeName(file.name);
   const ext = extension(name);
@@ -100,7 +101,7 @@ export async function addImage(projectId: string, file: File, rootDir: string): 
       if (errorCode(e) !== 'exists') throw e;
     }
   }
-  throw new Error(`There are already too many files named ${name}.`);
+  throw new Error(t('There are already too many files named {name}.', { name }));
 }
 
 export const rootDir = (root: string | null): string => (root ? dirname(root) : '');

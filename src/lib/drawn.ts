@@ -1,5 +1,6 @@
 /** What plots and diagrams share: the figure around a tikzpicture, markers and checks. */
 import { parse, walk, type SyntaxNode, type TextEdit } from '@litcius/latex-model';
+import { t } from '../i18n';
 
 export interface Wrapper {
   /** the marker comment (if any) through \end{tikzpicture}, as offsets into the object */
@@ -28,9 +29,9 @@ export function locateDrawing(source: string): Wrapper | { reason: string } {
     return true;
   });
   const [tikz, extra] = found.tikz!;
-  if (!tikz || !tikz.closed) return { reason: 'there is no complete tikzpicture' };
-  if (extra) return { reason: 'the figure holds several drawings' };
-  if (found.caption!.length > 1 || found.label!.length > 1) return { reason: 'the figure has several captions or labels' };
+  if (!tikz || !tikz.closed) return { reason: t('there is no complete tikzpicture') };
+  if (extra) return { reason: t('the figure holds several drawings') };
+  if (found.caption!.length > 1 || found.label!.length > 1) return { reason: t('the figure has several captions or labels') };
   const before = source.slice(0, tikz.from);
   const marker = MARKER.exec(before);
   const from = marker && marker.index + marker[0].length === before.length ? marker.index : tikz.from;
@@ -88,15 +89,15 @@ export function texProblem(source: string): string | null {
   let math = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '\\') { i++; if (i >= text.length) return 'ends with a lone backslash'; }
+    if (c === '\\') { i++; if (i >= text.length) return t('ends with a lone backslash'); }
     else if (c === '{') depth++;
-    else if (c === '}') { if (--depth < 0) return 'has an unmatched }'; }
+    else if (c === '}') { if (--depth < 0) return t('has an unmatched }'); }
     else if (c === '$') math = !math;
-    else if (!math && (c === '_' || c === '^' || c === '#' || c === '&')) return `has a ${c} outside math (write \\${c === '^' ? '^{}' : c} or use $…$)`;
-    else if (c === '%') return 'has a % that would comment out the rest (write \\%)';
+    else if (!math && (c === '_' || c === '^' || c === '#' || c === '&')) return t('has a {char} outside math (write \\{escaped} or use $…$)', { char: c!, escaped: c === '^' ? '^{}' : c! });
+    else if (c === '%') return t('has a % that would comment out the rest (write \\%)');
   }
-  if (depth) return 'has an unmatched {';
-  return math ? 'has an unclosed $' : null;
+  if (depth) return t('has an unmatched {');
+  return math ? t('has an unclosed $') : null;
 }
 
 /** FNV-1a of the code, ignoring indentation and line ends, to notice edits made by hand. */

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { type Question, useUi } from '../state/ui';
 import { Button, IconButton } from './controls';
 import { Dialog } from './Dialog';
+import { t } from '../i18n';
 
 function QuestionDialog({ question }: { question: Question }) {
   const [value, setValue] = useState(question.input?.value ?? '');
@@ -49,10 +50,10 @@ export function Toasts() {
   const dismiss = useUi((s) => s.dismiss);
   return (
     <div className="toasts" role="status" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={`toast toast-${t.tone}`}>
-          <span>{t.text}</span>
-          <IconButton icon="close" label="Dismiss message" onClick={() => dismiss(t.id)} />
+      {toasts.map((toast) => (
+        <div key={toast.id} className={`toast toast-${toast.tone}`}>
+          <span>{toast.text}</span>
+          <IconButton icon="close" label={t('Dismiss message')} onClick={() => dismiss(toast.id)} />
         </div>
       ))}
     </div>

@@ -36,9 +36,13 @@ function selfContained(nodes: SyntaxNode, slice: string): boolean {
 /** The changed stretch: `[from, oldTo)` of `a` became `[from, newTo)` of `b`. */
 export function changedRange(a: string, b: string): { from: number; oldTo: number; newTo: number } {
   const limit = Math.min(a.length, b.length);
+  // whole chunks first: comparing strings natively is far faster than character by character
+  const CHUNK = 4096;
   let from = 0;
+  while (from + CHUNK <= limit && a.slice(from, from + CHUNK) === b.slice(from, from + CHUNK)) from += CHUNK;
   while (from < limit && a.charCodeAt(from) === b.charCodeAt(from)) from++;
   let tail = 0;
+  while (tail + CHUNK <= limit - from && a.slice(a.length - tail - CHUNK, a.length - tail) === b.slice(b.length - tail - CHUNK, b.length - tail)) tail += CHUNK;
   while (tail < limit - from && a.charCodeAt(a.length - 1 - tail) === b.charCodeAt(b.length - 1 - tail)) tail++;
   return { from, oldTo: a.length - tail, newTo: b.length - tail };
 }

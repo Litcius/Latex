@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { fuzzyFilter } from '../../lib/fuzzy';
 import { Dialog } from '../../ui/Dialog';
+import { t } from '../../i18n';
 
-export interface PickItem { id: string; label: string; detail?: string; run: () => void }
+export interface PickItem { id: string; label: string; search?: string; detail?: string; run: () => void }
 
 export function Picker({ title, placeholder, items, onClose }: {
   title: string; placeholder: string; items: PickItem[]; onClose: () => void;
@@ -10,7 +11,7 @@ export function Picker({ title, placeholder, items, onClose }: {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
   const list = useRef<HTMLUListElement>(null);
-  const shown = fuzzyFilter(items, query, (i) => i.label).slice(0, 100);
+  const shown = fuzzyFilter(items, query, (i) => (i.search ? `${i.label} ${i.search}` : i.label)).slice(0, 100);
   const index = Math.min(selected, shown.length - 1);
 
   useEffect(() => {
@@ -54,7 +55,7 @@ export function Picker({ title, placeholder, items, onClose }: {
             {item.detail && <span className="list-meta">{item.detail}</span>}
           </li>
         ))}
-        {shown.length === 0 && <li className="empty" role="presentation">Nothing matches.</li>}
+        {shown.length === 0 && <li className="empty" role="presentation">{t('Nothing matches.')}</li>}
       </ul>
     </Dialog>
   );

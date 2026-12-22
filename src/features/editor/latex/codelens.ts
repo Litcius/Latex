@@ -3,6 +3,7 @@ import { visualObjects } from '@litcius/latex-model';
 import * as monaco from 'monaco-editor/editor/editor.api.js';
 import { LATEX } from '../../../monaco/language';
 import { openVisualEditor } from '../../../state/builder';
+import { t, tMessage } from '../../../i18n';
 
 const COMMAND = 'litcius.editVisually';
 
@@ -18,7 +19,7 @@ export function registerCodeLens(): void {
           const { lineNumber } = model.getPositionAt(o.from);
           return {
             range: new monaco.Range(lineNumber, 1, lineNumber, 1),
-            command: { id: COMMAND, title: `Edit ${o.kind} visually`, arguments: [o.from] },
+            command: { id: COMMAND, title: t('Edit {kind} visually', { kind: tMessage(o.kind) }), arguments: [o.from] },
           };
         });
       return { lenses, dispose: () => undefined };

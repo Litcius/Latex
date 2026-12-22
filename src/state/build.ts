@@ -1,10 +1,12 @@
 import { create } from 'zustand';
 import { base64ToBytes } from '../lib/base64';
-import { errorCode, errorMessage } from '../platform/backend';
+import { errorCode, errorMessage, isTrustRefusal } from '../platform/backend';
 import { backend } from '../platform/platform';
 import type { BuildResult, Diagnostic } from '../platform/types';
 import { onDocumentSaved, saveAll } from './documents';
+import { offerTrust } from './trust';
 import { useUi } from './ui';
+import { t } from '../i18n';
 
 export interface Pdf { data: Uint8Array<ArrayBuffer>; rev: string }
 
@@ -47,7 +49,7 @@ export async function loadPdf(): Promise<boolean> {
     if (useBuild.getState().pdf?.rev !== rev) useBuild.setState({ pdf: { data: base64ToBytes(base64), rev } });
     return true;
   } catch (e) {
-    if (errorCode(e) !== 'notFound') useUi.getState().notify(`Cannot read the PDF: ${errorMessage(e)}`, 'error');
+    if (errorCode(e) !== 'notFound') useUi.getState().notify(t('Cannot read the PDF: {error}', { error: errorMessage(e) }), 'error');
     return false;
   }
 }
@@ -62,7 +64,7 @@ export async function compile(): Promise<BuildResult | null> {
     const saved = await saveAll();
     savingForBuild = false;
     if (!saved) {
-      ui.notify('Compile stopped: some files could not be saved.', 'error');
+      ui.notify(t('Compile stopped: some files could not be saved.'), 'error');
       return null;
     }
     const result = await backend().call('buildRun', { projectId });
@@ -79,8 +81,13 @@ export async function compile(): Promise<BuildResult | null> {
   } catch (e) {
     const code = errorCode(e);
     if (code === 'toolMissing') ui.openDialog('toolchain');
+    if (isTrustRefusal(e)) {
+      // not awaited: this run is over, and agreeing starts a new one
+      void offerTrust().then((trusted) => (trusted ? compile() : null));
+      return null;
+    }
     if (code === 'notTrusted') ui.openDialog('buildConfig');
-    if (code !== 'cancelled') ui.notify(`Compile failed: ${errorMessage(e)}`, 'error');
+    if (code !== 'cancelled') ui.notify(t('Compile failed: {error}', { error: errorMessage(e) }), 'error');
     return null;
   } finally {
     savingForBuild = false;
@@ -92,16 +99,16 @@ export async function cancelBuild(): Promise<void> {
   try {
     await backend().call('buildCancel', { projectId });
   } catch (e) {
-    useUi.getState().notify(`Cannot cancel: ${errorMessage(e)}`, 'error');
+    useUi.getState().notify(t('Cannot cancel: {error}', { error: errorMessage(e) }), 'error');
   }
 }
 
 export async function cleanBuild(): Promise<void> {
   try {
     await backend().call('buildClean', { projectId });
-    useUi.getState().notify('Build files removed.');
+    useUi.getState().notify(t('Build files removed.'));
   } catch (e) {
-    useUi.getState().notify(`Cannot clean: ${errorMessage(e)}`, 'error');
+    useUi.getState().notify(t('Cannot clean: {error}', { error: errorMessage(e) }), 'error');
   }
 }
 

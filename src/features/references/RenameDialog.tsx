@@ -4,6 +4,7 @@ import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
 import { applyRename, planRename } from './library';
+import { t } from '../../i18n';
 
 interface Change { path: string; line: number; before: string; after: string }
 
@@ -31,23 +32,23 @@ export function RenameDialog({ citationKey, onClose }: { citationKey: string; on
   });
   const apply = () => run(async () => {
     if (!(await applyRename(citationKey, next))) return;
-    useUi.getState().notify(`Renamed ${citationKey} to ${next}. Undo works file by file.`);
+    useUi.getState().notify(t('Renamed {from} to {to}. Undo works file by file.', { from: citationKey, to: next }));
     onClose();
   });
 
   return (
     <Dialog
-      title={`Rename ${citationKey}`} onClose={onClose}
+      title={t('Rename {name}', { name: citationKey })} onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button onClick={look} disabled={next === citationKey}>Preview changes</Button>
-          <Button tone="primary" disabled={!plan?.length} onClick={apply}>Rename everywhere</Button>
+          <Button onClick={onClose}>{t('Cancel')}</Button>
+          <Button onClick={look} disabled={next === citationKey}>{t('Preview changes')}</Button>
+          <Button tone="primary" disabled={!plan?.length} onClick={apply}>{t('Rename everywhere')}</Button>
         </>
       )}
     >
       <label className="field">
-        <span>New citation key</span>
+        <span>{t('New citation key')}</span>
         <input
           data-autofocus value={next} spellCheck={false}
           onChange={(e) => {
@@ -59,7 +60,7 @@ export function RenameDialog({ citationKey, onClose }: { citationKey: string; on
       </label>
       {problem && <p className="field-error" role="alert">{problem}</p>}
       {plan && (
-        <ul className="list preview" aria-label="Changes">
+        <ul className="list preview" aria-label={t('Changes')}>
           {plan.map((c, i) => (
             <li key={i}>
               <span className="list-meta">{c.path}:{c.line}</span>

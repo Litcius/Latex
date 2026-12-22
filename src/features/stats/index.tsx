@@ -9,10 +9,11 @@ import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
 import './stats.css';
+import { t, msg, type MessageKey } from '../../i18n';
 
-const columns: [keyof ProjectStats['total'], string][] = [
-  ['words', 'Words'], ['characters', 'Characters'], ['equations', 'Equations'],
-  ['figures', 'Figures'], ['tables', 'Tables'], ['citations', 'Citations'],
+const columns: [keyof ProjectStats['total'], MessageKey][] = [
+  ['words', msg('Words')], ['characters', msg('Characters')], ['equations', msg('Equations')],
+  ['figures', msg('Figures')], ['tables', msg('Tables')], ['citations', msg('Citations')],
 ];
 
 export function StatsDialog() {
@@ -31,9 +32,9 @@ export function StatsDialog() {
   const roots = [...(texts?.keys() ?? [])].filter((p) => /\.(tex|ltx)$/i.test(p)).sort();
 
   return (
-    <Dialog title="Document statistics" onClose={close} footer={<Button tone="primary" onClick={close}>Done</Button>}>
+    <Dialog title={t('Document statistics')} onClose={close} footer={<Button tone="primary" onClick={close}>{t('Done')}</Button>}>
       <label className="field">
-        <span>Document (with everything it includes)</span>
+        <span>{t('Document (with everything it includes)')}</span>
         <select value={root} onChange={(e) => setChosen(e.target.value)}>
           {roots.map((p) => <option key={p}>{p}</option>)}
         </select>
@@ -42,19 +43,19 @@ export function StatsDialog() {
         <>
           <dl className="stats-totals">
             {columns.map(([key, label]) => (
-              <div key={key}><dt>{label}</dt><dd data-testid={`stat-${key}`}>{stats.total[key].toLocaleString()}</dd></div>
+              <div key={key}><dt>{t(label)}</dt><dd data-testid={`stat-${key}`}>{stats.total[key].toLocaleString()}</dd></div>
             ))}
-            <div><dt>Warnings</dt><dd data-testid="stat-warnings">{warnings}</dd></div>
+            <div><dt>{t('Warnings')}</dt><dd data-testid="stat-warnings">{warnings}</dd></div>
           </dl>
           <table className="table">
-            <thead><tr><th>File</th>{columns.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
+            <thead><tr><th>{t('File')}</th>{columns.map(([key, label]) => <th key={key}>{t(label)}</th>)}</tr></thead>
             <tbody>
               {stats.files.map((f) => <tr key={f.path}><td>{f.path}</td>{columns.map(([key]) => <td key={key}>{f[key].toLocaleString()}</td>)}</tr>)}
             </tbody>
           </table>
-          <p className="hint">Counts are estimates from the source: generated text and macros of your own are not expanded.</p>
+          <p className="hint">{t('Counts are estimates from the source: generated text and macros of your own are not expanded.')}</p>
         </>
-      ) : <p className="empty">Counting…</p>}
+      ) : <p className="empty">{t('Counting…')}</p>}
     </Dialog>
   );
 }

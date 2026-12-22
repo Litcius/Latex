@@ -1,5 +1,5 @@
 /* the canvas is a sheet of paper in both themes */
-.diagram-stage { flex: none; height: 44vh; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: #fff; }
+.diagram-stage { flex: 0 1 44vh; min-height: 180px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: #fff; }
 .diagram-stage svg { display: block; margin: 0 auto; touch-action: none; user-select: none; }
 .diagram-node { cursor: move; }
 .diagram-node:focus { outline: none; }

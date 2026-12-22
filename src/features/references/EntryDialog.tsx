@@ -5,6 +5,7 @@ import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
 import { addEntries, editEntry, keyPattern, type Reference, setKeyPattern, takenKeys } from './library';
+import { t } from '../../i18n';
 
 const LONG = new Set(['title', 'booktitle', 'abstract', 'note', 'author', 'editor', 'keywords', 'annotation']);
 
@@ -34,8 +35,8 @@ export function EntryDialog({ reference, file, onClose }: { reference: Reference
 
   const save = async () => {
     try {
-      if (!validKey(key)) throw new BibError('Enter a citation key without spaces, commas or braces.');
-      if (key !== original?.key && (await takenKeys()).includes(key)) throw new BibError(`The key “${key}” is already used.`);
+      if (!validKey(key)) throw new BibError(t('Enter a citation key without spaces, commas or braces.'));
+      if (key !== original?.key && (await takenKeys()).includes(key)) throw new BibError(t('The key “{key}” is already used.', { key }));
       if (!reference) {
         if (await addEntries(file, [{ type, key, fields: Object.entries(fields) }])) onClose();
         return;
@@ -56,12 +57,12 @@ export function EntryDialog({ reference, file, onClose }: { reference: Reference
 
   return (
     <Dialog
-      title={reference ? `Edit ${original!.key}` : 'New reference'} onClose={onClose}
+      title={reference ? t('Edit {name}', { name: original!.key }) : t('New reference')} onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button tone="primary" onClick={() => void save().catch((e: unknown) => useUi.getState().notify(errorMessage(e), 'error'))}>
-            {reference ? 'Save changes' : 'Add reference'}
+            {reference ? t('Save changes') : t('Add reference')}
           </Button>
         </>
       )}
@@ -69,24 +70,24 @@ export function EntryDialog({ reference, file, onClose }: { reference: Reference
       {problem && <p className="field-error" role="alert">{problem}</p>}
       <div className="field-row">
         <label className="field">
-          <span>Entry type</span>
+          <span>{t('Entry type')}</span>
           <select value={type} onChange={(e) => setTypeName(e.target.value)}>
             {[...new Set([type, ...Object.keys(BIB_TYPES)])].map((t) => <option key={t}>{t}</option>)}
           </select>
         </label>
         <label className="field">
-          <span>Citation key</span>
+          <span>{t('Citation key')}</span>
           <input value={key} onChange={(e) => setKeyName(e.target.value)} spellCheck={false} disabled={reference !== null} />
         </label>
-        {!reference && <Button onClick={() => void generate()}>Generate key</Button>}
+        {!reference && <Button onClick={() => void generate()}>{t('Generate key')}</Button>}
       </div>
       {!reference && (
         <label className="field">
-          <span>Key pattern: {'{author} {year} {title} {journal}'}</span>
+          <span>{t('Key pattern:')}{' '}{'{author} {year} {title} {journal}'}</span>
           <input value={pattern} onChange={(e) => setPattern(e.target.value)} spellCheck={false} />
         </label>
       )}
-      {reference && <p className="hint">Use “Rename key” in the list to change the key together with its citations.</p>}
+      {reference && <p className="hint">{t('Use “Rename key” in the list to change the key together with its citations.')}</p>}
       {validateEntry(draft).length > 0 && <p className="hint" role="status">{validateEntry(draft).join('. ')}.</p>}
       {names.map((name) => {
         const Input = LONG.has(name) ? 'textarea' : 'input';
@@ -102,7 +103,7 @@ export function EntryDialog({ reference, file, onClose }: { reference: Reference
       })}
       <div className="field-row">
         <label className="field">
-          <span>Other field name</span>
+          <span>{t('Other field name')}</span>
           <input value={extra} onChange={(e) => setExtra(e.target.value)} spellCheck={false} />
         </label>
         <Button
@@ -112,7 +113,7 @@ export function EntryDialog({ reference, file, onClose }: { reference: Reference
             setExtra('');
           }}
         >
-          Add field
+          {t('Add field')}
         </Button>
       </div>
     </Dialog>

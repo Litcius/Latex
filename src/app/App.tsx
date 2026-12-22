@@ -9,6 +9,7 @@ import { useSettings } from '../state/settings';
 import { useUi } from '../state/ui';
 import { QuestionHost, Toasts } from '../ui/Overlays';
 import { useTheme } from '../ui/theme';
+import { language, t } from '../i18n';
 
 // The editor and the PDF viewer are large; the welcome screen does without them.
 const loadProjectView = () => import('./ProjectView');
@@ -56,14 +57,24 @@ function Dialogs() {
   }
 }
 
+/** Re-renders everything when the language setting changes. */
+function useLanguage(): void {
+  useSettings((s) => s.language);
+  const current = language();
+  useEffect(() => {
+    document.documentElement.lang = current;
+  }, [current]);
+}
+
 export function App() {
+  useLanguage();
   useTheme();
   useShortcuts();
   const hasProject = useProject((s) => s.info !== null);
   return (
     <>
       {hasProject ? (
-        <Suspense fallback={<p className="empty" role="status">Opening the project…</p>}>
+        <Suspense fallback={<p className="empty" role="status">{t('Opening the project…')}</p>}>
           <ProjectView />
         </Suspense>
       ) : <Welcome />}

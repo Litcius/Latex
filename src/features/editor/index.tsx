@@ -5,6 +5,7 @@ import { IconButton } from '../../ui/controls';
 import { AssetViewer } from './AssetViewer';
 import { EditorTabs } from './EditorTabs';
 import { MonacoHost } from './MonacoHost';
+import { t } from '../../i18n';
 
 export { RecoveryDialogs } from './RecoveryDialogs';
 
@@ -16,34 +17,31 @@ export function EditorArea() {
   const { mode, editor, setLayout } = useUi();
   const visual = mode !== 'source' && editor === 'visual' && doc?.kind === 'text';
   return (
-    <section className="editor-area" aria-label="Editor">
-      <EditorTabs />
-      {mode === 'split' && doc?.kind === 'text' && (
-        <div className="editor-kind">
-          <IconButton
-            icon={visual ? 'source' : 'outline'} label={visual ? 'Edit the source beside the PDF' : 'Edit visually beside the PDF'}
-            onClick={() => setLayout({ editor: visual ? 'source' : 'visual' })}
-          />
-        </div>
-      )}
-      {doc?.error && <p className="banner banner-error" role="alert">{doc.error} Your changes are kept in the editor.</p>}
+    <section className="editor-area" aria-label={t('Editor')}>
+      <EditorTabs end={mode === 'split' && doc?.kind === 'text' && (
+        <IconButton
+          icon={visual ? 'source' : 'outline'} label={visual ? t('Edit the source beside the PDF') : t('Edit visually beside the PDF')}
+          onClick={() => setLayout({ editor: visual ? 'source' : 'visual' })}
+        />
+      )} />
+      {doc?.error && <p className="banner banner-error" role="alert">{doc.error} {t('Your changes are kept in the editor.')}</p>}
       {doc?.deleted && (
-        <p className="banner">This file was deleted outside the editor. Save it to create it again.</p>
+        <p className="banner">{t('This file was deleted outside the editor. Save it to create it again.')}</p>
       )}
       <div className="editor-content">
         {hasText && (
           <div className="editor-layer" hidden={doc?.kind !== 'text' || visual}><MonacoHost /></div>
         )}
         {visual && doc && (
-          <Suspense fallback={<p className="empty" role="status">Loading the visual editor…</p>}>
+          <Suspense fallback={<p className="empty" role="status">{t('Loading the visual editor…')}</p>}>
             <VisualEditor key={doc.id} doc={doc} />
           </Suspense>
         )}
         {doc && (doc.kind === 'image' || doc.kind === 'pdf') && <AssetViewer key={doc.id} doc={doc} />}
         {doc?.kind === 'binary' && (
-          <p className="empty">{doc.path} is a binary file. It is kept in the project but cannot be displayed.</p>
+          <p className="empty">{t('{path} is a binary file. It is kept in the project but cannot be displayed.', { path: doc.path })}</p>
         )}
-        {!doc && <p className="empty">Select a file in the sidebar, or press Ctrl+P to open one by name.</p>}
+        {!doc && <p className="empty">{t('Select a file in the sidebar, or press Ctrl+P to open one by name.')}</p>}
       </div>
     </section>
   );

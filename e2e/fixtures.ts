@@ -61,9 +61,10 @@ export const test = base.extend<{ app: Server; settings: Record<string, unknown>
   serverFlags: [[], { option: true }],
   app: async ({ page, settings, serverFlags }, provide) => {
     const { server, stop } = await startServer(serverFlags);
+    // the language is pinned: assertions must not depend on the machine's locale
     await page.addInitScript((value) => {
       if (!localStorage.getItem('litcius.settings')) localStorage.setItem('litcius.settings', JSON.stringify(value));
-    }, settings);
+    }, { language: 'en', ...settings });
     await page.goto(server.appUrl);
     await provide(server);
     stop();

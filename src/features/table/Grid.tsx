@@ -4,6 +4,7 @@ import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, useEffect, us
 import { CellPreview } from './CellPreview';
 import { LATEX_TSV, tsvOf } from './data';
 import { clamp, columnName, type Point, rangeOf, type Selection } from './selection';
+import { t } from '../../i18n';
 
 export interface GridActions {
   select: (s: Selection) => void;
@@ -167,7 +168,7 @@ export function Grid({ model, selection, header, actions }: {
   return (
     <div className="grid-scroll">
       <table
-        ref={table} className="sheet" role="grid" aria-label="Table cells" aria-multiselectable="true"
+        ref={table} className="sheet" role="grid" aria-label={t('Table cells')} aria-multiselectable="true"
         aria-rowcount={model.rows.length + 1} aria-colcount={model.columns.length + 1}
         onKeyDown={onKeyDown} onCopy={(e) => onCopy(e, false)} onCut={(e) => onCopy(e, true)}
         onPaste={(e) => {
@@ -180,7 +181,7 @@ export function Grid({ model, selection, header, actions }: {
           <tr>
             <th className="corner">
               <button
-                type="button" tabIndex={-1} aria-label="Select all cells"
+                type="button" tabIndex={-1} aria-label={t('Select all cells')}
                 onClick={() => actions.select({ anchor: { r: 0, c: 0 }, focus: { r: lastRow, c: model.columns.length - 1 } })}
               />
             </th>
@@ -218,7 +219,7 @@ export function Grid({ model, selection, header, actions }: {
                   return (
                     <td
                       key={c} role="gridcell" data-cell={`${r}:${c}`} colSpan={cell.colspan} rowSpan={cell.rowspan}
-                      aria-selected={selected} aria-label={`${columnName(c)}${r + 1}${cell.content ? `: ${cell.content}` : ', empty'}`}
+                      aria-selected={selected} aria-label={`${columnName(c)}${r + 1}${cell.content ? `: ${cell.content}` : t(', empty')}`}
                       tabIndex={isFocus && !isEditing ? 0 : -1} data-autofocus={isFocus || undefined} className={classes}
                       style={{
                         textAlign: alignOf(model, cell, c), fontWeight: cell.bold ? 700 : undefined,
@@ -239,7 +240,7 @@ export function Grid({ model, selection, header, actions }: {
                       {isEditing ? (
                         <>
                           <textarea
-                            autoFocus aria-label={`Content of ${columnName(c)}${r + 1}`} aria-invalid={!!editing.error}
+                            autoFocus aria-label={t('Content of {cell}', { cell: `${columnName(c)}${r + 1}` })} aria-invalid={!!editing.error}
                             rows={Math.max(1, editing.value.split('\n').length)} value={editing.value} spellCheck={false}
                             onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
                             onChange={(e) => setEditing({ ...editing, value: e.target.value, error: undefined })}

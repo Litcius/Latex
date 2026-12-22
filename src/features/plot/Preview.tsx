@@ -5,6 +5,7 @@ import { columnValues, histogram, numbers, type Table } from './data';
 import { axisLabel, categorical } from './pgf';
 import { scale, tickLabel } from './scale';
 import { type MarkStyle, PALETTE, type PlotConfig } from './types';
+import { t, tMessage } from '../../i18n';
 
 const PX = 40; // per cm
 const INK = '#1a1a1a';
@@ -58,7 +59,7 @@ export const PlotPreview = forwardRef<SVGSVGElement, { config: PlotConfig; table
   return (
     <svg
       ref={ref} className="plot-preview" viewBox={`0 0 ${total} ${height}`} width={total} height={height}
-      xmlns="http://www.w3.org/2000/svg" role="img" aria-label={`Preview: ${config.type} plot of ${config.series.map((s) => s.label).join(', ')}`}
+      xmlns="http://www.w3.org/2000/svg" role="img" aria-label={t('Preview: {type} plot of {series}', { type: tMessage(config.type), series: config.series.map((s) => s.label).join(', ') })}
       fontFamily="'Latin Modern Roman', 'Computer Modern', Georgia, serif" fontSize="12" fill={INK}
     >
       <rect width={total} height={height} fill="#ffffff" />

@@ -8,6 +8,7 @@ import { BuilderHost } from './BuilderHost';
 import { StatusBar } from './StatusBar';
 import { Toolbar } from './Toolbar';
 import { Workspace } from './Workspace';
+import { t } from '../i18n';
 
 // Loaded before the first document opens: buffers are Monaco models.
 setupMonaco();
@@ -31,7 +32,7 @@ export function ProjectView() {
         <Workspace />
         {!focusMode && <StatusBar />}
         {focusMode && (
-          <Button className="focus-exit" onClick={() => useUi.getState().toggleFocusMode()}>Exit writing mode</Button>
+          <Button className="focus-exit" onClick={() => useUi.getState().toggleFocusMode()}>{t('Exit writing mode')}</Button>
         )}
       </div>
       <BuilderHost />

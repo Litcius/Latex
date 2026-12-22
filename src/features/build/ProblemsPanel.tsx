@@ -3,9 +3,10 @@ import type { Diagnostic } from '../../platform/types';
 import { useBuild } from '../../state/build';
 import { revealSource } from '../../state/editor';
 import { Icon } from '../../ui/icons';
+import { t, msg, tMessage } from '../../i18n';
 
 const severities = ['error', 'warning', 'info'] as const;
-const label = { error: 'Errors', warning: 'Warnings', info: 'Notes' };
+const label = { error: msg('Errors'), warning: msg('Warnings'), info: msg('Notes') };
 
 export function ProblemsPanel() {
   const diagnostics = useBuild((s) => s.diagnostics);
@@ -24,11 +25,11 @@ export function ProblemsPanel() {
       <div className="problem-filters">
         {severities.map((s) => (
           <button key={s} type="button" className="chip" aria-pressed={!hidden.has(s)} onClick={() => toggle(s)}>
-            <Icon name={s} size={13} /> {label[s]} {diagnostics.filter((d) => d.severity === s).length}
+            <Icon name={s} size={13} /> {t(label[s])} {diagnostics.filter((d) => d.severity === s).length}
           </button>
         ))}
       </div>
-      <ul className="list" aria-label="Build problems">
+      <ul className="list" aria-label={t('Build problems')}>
         {shown.map((d, i) => (
           <li key={i}>
             <button
@@ -47,8 +48,8 @@ export function ProblemsPanel() {
         ))}
         {shown.length === 0 && (
           <li className="empty">
-            {!result ? 'Compile to see problems.' : diagnostics.length ? 'All problems are filtered out.'
-              : result.status === 'success' ? 'No problems.' : `The build ${result.status}. See the compiler log.`}
+            {!result ? t('Compile to see problems.') : diagnostics.length ? t('All problems are filtered out.')
+              : result.status === 'success' ? t('No problems.') : t('The build {status}. See the compiler log.', { status: tMessage(result.status) })}
           </li>
         )}
       </ul>

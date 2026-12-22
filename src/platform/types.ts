@@ -90,6 +90,7 @@ export interface Operations {
   buildReadPdf: [P, { base64: string; rev: Rev }];
   buildExportPdf: [P & { dest: string }, null];
   buildClean: [P, null];
+  buildStandalone: [P & { source: string; name: string }, { base64: string; log: string }];
   synctexForward: [PP & { line: number; column: number }, SyncRect[]];
   synctexInverse: [P & { page: number; x: number; y: number }, SourceLocation | null];
   referenceLookupDoi: [{ doi: string }, { bibtex: string }];

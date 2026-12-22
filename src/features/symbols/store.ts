@@ -2,6 +2,7 @@ import { errorCode, errorMessage } from '../../platform/backend';
 import { backend } from '../../platform/platform';
 import type { Rev } from '../../platform/types';
 import type { SymbolEntry } from './nomenclature';
+import { t } from '../../i18n';
 
 export const SYMBOLS_PATH = '.litcius/symbols.json';
 
@@ -18,7 +19,7 @@ const field = (value: unknown): string => (typeof value === 'string' ? value : '
 
 export function parseSymbols(text: string): Pick<SymbolFile, 'entries' | 'rest'> {
   const { symbols, ...rest } = JSON.parse(text) as Record<string, unknown>;
-  if (!Array.isArray(symbols)) throw new Error('no symbol list');
+  if (!Array.isArray(symbols)) throw new Error(t('no symbol list'));
   const entries = symbols.filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null).map((s, i): SymbolEntry => ({
     ...s,
     id: field(s.id) || `entry-${i}`,
@@ -34,12 +35,12 @@ export async function loadSymbols(projectId: string): Promise<SymbolFile> {
   try {
     file = await backend().call('fsReadText', { projectId, path: SYMBOLS_PATH });
   } catch (e) {
-    return errorCode(e) === 'notFound' ? empty : { ...empty, problem: `Cannot read ${SYMBOLS_PATH}: ${errorMessage(e)}` };
+    return errorCode(e) === 'notFound' ? empty : { ...empty, problem: t('Cannot read {path}: {error}', { path: SYMBOLS_PATH, error: errorMessage(e) }) };
   }
   try {
     return { ...empty, ...parseSymbols(file.text), rev: file.rev };
   } catch {
-    return { ...empty, rev: file.rev, problem: `${SYMBOLS_PATH} is not a valid symbol list and was left untouched.` };
+    return { ...empty, rev: file.rev, problem: t('{path} is not a valid symbol list and was left untouched.', { path: SYMBOLS_PATH }) };
   }
 }
 

@@ -9,6 +9,7 @@ import { ImportDialog } from './ImportDialog';
 import { bibPaths, editEntry, insertCitation, type Reference, references } from './library';
 import { RenameDialog } from './RenameDialog';
 import './references.css';
+import { t } from '../../i18n';
 
 type Sort = 'key' | 'author' | 'year' | 'title';
 type Open = { kind: 'edit'; reference: Reference | null } | { kind: 'import' } | { kind: 'rename'; key: string } | null;
@@ -40,10 +41,10 @@ export function ReferencesPanel() {
   const duplicates = useMemo(() => {
     const out = new Map<number, string>();
     for (const group of findDuplicates(all.map((r) => r.entry))) {
-      for (const i of group.items) out.set(i, `Same ${group.reason === 'doi' ? 'DOI' : 'title and year'} as ${group.items.filter((j) => j !== i).map((j) => all[j]!.entry.key).join(', ')}`);
+      for (const i of group.items) out.set(i, t('Same {what} as {keys}', { what: group.reason === 'doi' ? 'DOI' : t('title and year'), keys: group.items.filter((j) => j !== i).map((j) => all[j]!.entry.key).join(', ') }));
     }
     for (const [i, r] of all.entries()) {
-      if (all.some((other, j) => j !== i && other.entry.key === r.entry.key)) out.set(i, 'The key is used twice');
+      if (all.some((other, j) => j !== i && other.entry.key === r.entry.key)) out.set(i, t('The key is used twice'));
     }
     return out;
   }, [all]);
@@ -60,8 +61,8 @@ export function ReferencesPanel() {
 
   const remove = async (ref: Reference) => {
     const cited = used.get(ref.entry.key)?.length ?? 0;
-    const warning = cited ? ` It is cited ${cited} time${cited === 1 ? '' : 's'}.` : '';
-    if (await confirmAction('Delete reference?', `Delete “${ref.entry.key}” from ${ref.path}?${warning} Undo in that file brings it back.`, 'Delete', true)) {
+    const warning = cited ? t(cited === 1 ? ' It is cited {n} time.' : ' It is cited {n} times.', { n: cited }) : '';
+    if (await confirmAction(t('Delete reference?'), t('Delete “{key}” from {path}?{warning} Undo in that file brings it back.', { key: ref.entry.key, path: ref.path, warning }), 'Delete', true)) {
       await editEntry(ref, deleteEntry);
     }
   };
@@ -69,25 +70,25 @@ export function ReferencesPanel() {
   return (
     <div className="panel">
       <div className="panel-header">
-        <h3>References</h3>
-        <IconButton icon="filePlus" label="New reference" onClick={() => setOpen({ kind: 'edit', reference: null })} />
-        <IconButton icon="download" label="Import references" onClick={() => setOpen({ kind: 'import' })} />
+        <h2>{t('References')}</h2>
+        <IconButton icon="filePlus" label={t('New reference')} onClick={() => setOpen({ kind: 'edit', reference: null })} />
+        <IconButton icon="download" label={t('Import references')} onClick={() => setOpen({ kind: 'import' })} />
       </div>
       <div className="ref-tools">
-        <input type="search" aria-label="Search references" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-          <option value="key">Key</option>
-          <option value="author">Author</option>
-          <option value="year">Year</option>
-          <option value="title">Title</option>
+        <input type="search" aria-label={t('Search references')} placeholder={t('Search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <select aria-label={t('Sort by')} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+          <option value="key">{t('Key')}</option>
+          <option value="author">{t('Author')}</option>
+          <option value="year">{t('Year')}</option>
+          <option value="title">{t('Title')}</option>
         </select>
         {files.length > 1 && (
-          <select aria-label="Add new references to" value={target ?? ''} onChange={(e) => setFile(e.target.value)}>
+          <select aria-label={t('Add new references to')} value={target ?? ''} onChange={(e) => setFile(e.target.value)}>
             {files.map((f) => <option key={f}>{f}</option>)}
           </select>
         )}
       </div>
-      <ul className="list" aria-label="Bibliography">
+      <ul className="list" aria-label={t('Bibliography')}>
         {shown.map(({ entry, path, i, id }) => {
           const places = used.get(entry.key) ?? [];
           const problems = validateEntry(entry);
@@ -99,9 +100,9 @@ export function ReferencesPanel() {
                 <span className="list-meta ellipsis">{entry.fields.author ?? entry.fields.editor ?? entry.type} {entry.fields.year ?? entry.fields.date ?? ''}</span>
                 <span className="ellipsis">{entry.fields.title}</span>
                 <span className="list-meta">
-                  {places.length ? `Cited ${places.length}×` : 'Not cited'}
-                  {problems.length > 0 && <span className="status-warning"> · {problems.length} to check</span>}
-                  {duplicates.has(i) && <span className="status-warning"> · duplicate</span>}
+                  {places.length ? t('Cited {n}×', { n: places.length }) : t('Not cited')}
+                  {problems.length > 0 && <span className="status-warning"> {t('· {n} to check', { n: problems.length })}</span>}
+                  {duplicates.has(i) && <span className="status-warning">{' '}{t('· duplicate')}</span>}
                 </span>
               </button>
               {selected === id && (
@@ -109,12 +110,12 @@ export function ReferencesPanel() {
                   {duplicates.has(i) && <p className="status-warning">{duplicates.get(i)}.</p>}
                   {problems.map((p) => <p key={p} className="status-warning">{p}.</p>)}
                   <div className="ref-actions">
-                    <Button onClick={() => void insertCitation(entry.key)}>Cite</Button>
-                    <Button onClick={() => setOpen({ kind: 'edit', reference })}>Edit</Button>
-                    <Button onClick={() => setOpen({ kind: 'rename', key: entry.key })}>Rename key</Button>
-                    <Button onClick={() => void editEntry(reference, (text, e) => duplicateEntry(text, e, generateKey(e.key.replace(/[{}]/g, ''), {}, all.map((r) => r.entry.key))))}>Duplicate</Button>
-                    <Button onClick={() => void revealSource(path, lineAt(texts!.get(path)!, entry.from))}>Show source</Button>
-                    <Button tone="danger" onClick={() => void remove(reference)}>Delete</Button>
+                    <Button onClick={() => void insertCitation(entry.key)}>{t('Cite')}</Button>
+                    <Button onClick={() => setOpen({ kind: 'edit', reference })}>{t('Edit')}</Button>
+                    <Button onClick={() => setOpen({ kind: 'rename', key: entry.key })}>{t('Rename key')}</Button>
+                    <Button onClick={() => void editEntry(reference, (text, e) => duplicateEntry(text, e, generateKey(e.key.replace(/[{}]/g, ''), {}, all.map((r) => r.entry.key))))}>{t('Duplicate')}</Button>
+                    <Button onClick={() => void revealSource(path, lineAt(texts!.get(path)!, entry.from))}>{t('Show source')}</Button>
+                    <Button tone="danger" onClick={() => void remove(reference)}>{t('Delete')}</Button>
                   </div>
                   {places.map((u, n) => (
                     <button key={n} type="button" className="list-row list-meta" onClick={() => void revealSource(u.path, u.line)}>
@@ -127,7 +128,7 @@ export function ReferencesPanel() {
           );
         })}
         {texts && shown.length === 0 && (
-          <li className="empty">{all.length ? 'No reference matches.' : 'No references yet. Add one, or import from a DOI or BibTeX.'}</li>
+          <li className="empty">{all.length ? t('No reference matches.') : t('No references yet. Add one, or import from a DOI or BibTeX.')}</li>
         )}
       </ul>
       {open?.kind === 'edit' && <EntryDialog reference={open.reference} file={target} onClose={() => setOpen(null)} />}

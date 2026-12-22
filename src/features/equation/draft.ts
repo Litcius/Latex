@@ -4,6 +4,7 @@ import {
 } from '@litcius/latex-model';
 import type { BuildOutput } from '../../lib/builderApply';
 import type { BuilderRequest } from '../../state/builder';
+import { t } from '../../i18n';
 
 export type Kind = 'inline' | 'display' | 'equation' | 'align' | 'gather' | 'multline' | 'alignat' | 'flalign' | 'eqnarray';
 
@@ -102,7 +103,7 @@ export function build(request: BuilderRequest, base: Base, draft: Draft): Result
   const blank = (d: Draft) => /\n[ \t]*\n/.test(hasRows(d.kind) ? d.rows.map((r) => r.core).join('\n') : d.body);
   // one that was there already (inside a macro's code) is not the edit's doing
   if (blank(draft) && !(base.original && blank(base.draft))) {
-    return { output: null, source: '', problem: 'A blank line is not allowed inside a formula.' };
+    return { output: null, source: '', problem: t('A blank line is not allowed inside a formula.') };
   }
   try {
     const packages = packagesFor(draft);

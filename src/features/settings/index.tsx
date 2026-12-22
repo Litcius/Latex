@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Account } from '../github';
 import { bindingFor, chordLabel, chordOf, conflictFor } from '../../commands/keybindings';
 import { commandList } from '../../commands/registry';
-import { type ThemePreference, useSettings } from '../../state/settings';
+import { type LanguagePreference, type ThemePreference, useSettings } from '../../state/settings';
 import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
+import { t, msg, type MessageKey } from '../../i18n';
 
 const close = () => useUi.getState().openDialog(null);
 
@@ -30,48 +31,56 @@ function NumberField({ label, value, min, max, step, disabled, onCommit }: {
   );
 }
 
-const checks: { key: 'wordWrap' | 'minimap' | 'lineNumbers' | 'autosave'; label: string }[] = [
-  { key: 'wordWrap', label: 'Wrap long lines' },
-  { key: 'lineNumbers', label: 'Show line numbers' },
-  { key: 'minimap', label: 'Show minimap' },
-  { key: 'autosave', label: 'Save automatically' },
+const checks: { key: 'wordWrap' | 'minimap' | 'lineNumbers' | 'autosave'; label: MessageKey }[] = [
+  { key: 'wordWrap', label: msg('Wrap long lines') },
+  { key: 'lineNumbers', label: msg('Show line numbers') },
+  { key: 'minimap', label: msg('Show minimap') },
+  { key: 'autosave', label: msg('Save automatically') },
 ];
 
 export function SettingsDialog() {
   const settings = useSettings();
   return (
     <Dialog
-      title="Settings" size="small" onClose={close}
+      title={t('Settings')} size="small" onClose={close}
       footer={(
         <>
-          <Button onClick={() => useUi.getState().openDialog('shortcuts')}>Keyboard shortcuts</Button>
+          <Button onClick={() => useUi.getState().openDialog('shortcuts')}>{t('Keyboard shortcuts')}</Button>
           <span className="toolbar-spacer" />
-          <Button tone="primary" onClick={close}>Done</Button>
+          <Button tone="primary" onClick={close}>{t('Done')}</Button>
         </>
       )}
     >
       <label className="field">
-        <span>Theme</span>
+        <span>{t('Theme')}</span>
         <select value={settings.theme} onChange={(e) => settings.update({ theme: e.target.value as ThemePreference })}>
-          <option value="system">Follow system</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
+          <option value="system">{t('Follow system')}</option>
+          <option value="light">{t('Light')}</option>
+          <option value="dark">{t('Dark')}</option>
         </select>
       </label>
-      <NumberField label="Editor font size" min={9} max={32} value={settings.fontSize} onCommit={(fontSize) => settings.update({ fontSize })} />
+      <label className="field">
+        <span>{t('Language')}</span>
+        <select value={settings.language} onChange={(e) => settings.update({ language: e.target.value as LanguagePreference })}>
+          <option value="system">{t('Follow system')}</option>
+          <option value="en" lang="en">English</option>
+          <option value="ko" lang="ko">한국어</option>
+        </select>
+      </label>
+      <NumberField label={t('Editor font size')} min={9} max={32} value={settings.fontSize} onCommit={(fontSize) => settings.update({ fontSize })} />
       {checks.map((c) => (
         <label key={c.key} className="check">
           <input type="checkbox" checked={settings[c.key]} onChange={(e) => settings.update({ [c.key]: e.target.checked })} />
-          {c.label}
+          {t(c.label)}
         </label>
       ))}
       <NumberField
-        label="Autosave delay (milliseconds)" min={200} max={60000} step={100} disabled={!settings.autosave}
+        label={t('Autosave delay (milliseconds)')} min={200} max={60000} step={100} disabled={!settings.autosave}
         value={settings.autosaveDelayMs} onCommit={(autosaveDelayMs) => settings.update({ autosaveDelayMs })}
       />
-      <section className="settings-section" aria-label="GitHub account">
+      <section className="settings-section" aria-label={t('GitHub account')}>
         <h3>GitHub</h3>
-        <p className="hint">Optional. Keeps a copy of a project in your own GitHub repository.</p>
+        <p className="hint">{t('Optional. Keeps a copy of a project in your own GitHub repository.')}</p>
         <Account />
       </section>
     </Dialog>
@@ -87,7 +96,7 @@ export function ShortcutsDialog() {
   const assign = (id: string, chord: string) => {
     const other = conflictFor(chord, id, overrides);
     if (other) {
-      setProblem(`${chordLabel(chord)} is already used by “${other.title}”. Remove that shortcut first.`);
+      setProblem(t('{chord} is already used by “{title}”. Remove that shortcut first.', { chord: chordLabel(chord), title: t(other.title) }));
     } else {
       update({ keybindings: { ...overrides, [id]: chord } });
       setProblem('');
@@ -97,27 +106,27 @@ export function ShortcutsDialog() {
 
   return (
     <Dialog
-      title="Keyboard shortcuts" onClose={close}
+      title={t('Keyboard shortcuts')} onClose={close}
       footer={(
         <>
-          <Button onClick={() => (update({ keybindings: {} }), setProblem(''))}>Reset all</Button>
+          <Button onClick={() => (update({ keybindings: {} }), setProblem(''))}>{t('Reset all')}</Button>
           <span className="toolbar-spacer" />
-          <Button tone="primary" onClick={close}>Done</Button>
+          <Button tone="primary" onClick={close}>{t('Done')}</Button>
         </>
       )}
     >
       {problem && <p className="field-error" role="alert">{problem}</p>}
       <table className="table">
-        <thead><tr><th>Command</th><th>Shortcut</th><th><span className="sr-only">Actions</span></th></tr></thead>
+        <thead><tr><th>{t('Command')}</th><th>{t('Shortcut')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
         <tbody>
           {commandList.map((c) => {
             const chord = bindingFor(c, overrides);
             return (
               <tr key={c.id}>
-                <td>{c.title}</td>
+                <td>{t(c.title)}</td>
                 <td>
                   <button
-                    type="button" className="chip" aria-label={`Change shortcut for ${c.title}`}
+                    type="button" className="chip" aria-label={t('{chord}: change shortcut for {title}', { chord: chord ? chordLabel(chord) : t('None'), title: t(c.title) })}
                     data-recording={recording === c.id || undefined}
                     onClick={() => setRecording(c.id)} onBlur={() => setRecording(null)}
                     onKeyDown={(e) => {
@@ -130,12 +139,12 @@ export function ShortcutsDialog() {
                       if (next && (next.includes('+') || /^F\d+$/.test(next))) assign(c.id, next);
                     }}
                   >
-                    {recording === c.id ? 'Press keys…' : chord ? chordLabel(chord) : 'None'}
+                    {recording === c.id ? t('Press keys…') : chord ? chordLabel(chord) : t('None')}
                   </button>
                 </td>
                 <td>
-                  <Button tone="quiet" disabled={!chord} aria-label={`Remove shortcut for ${c.title}`} onClick={() => update({ keybindings: { ...overrides, [c.id]: '' } })}>
-                    Remove
+                  <Button tone="quiet" disabled={!chord} aria-label={t('Remove shortcut for {title}', { title: t(c.title) })} onClick={() => update({ keybindings: { ...overrides, [c.id]: '' } })}>
+                    {t('Remove')}
                   </Button>
                 </td>
               </tr>

@@ -7,9 +7,10 @@ import { useUi, type ViewMode } from '../state/ui';
 import { Menu } from '../ui/Menu';
 import { rovingKeys } from '../ui/controls';
 import { IconButton } from '../ui/controls';
+import { t, msg, type MessageKey } from '../i18n';
 
-const modes: { id: ViewMode; label: string }[] = [
-  { id: 'source', label: 'Source' }, { id: 'visual', label: 'Visual' }, { id: 'split', label: 'Split' },
+const modes: { id: ViewMode; label: MessageKey }[] = [
+  { id: 'source', label: msg('Source') }, { id: 'visual', label: msg('Visual') }, { id: 'split', label: msg('Split') },
 ];
 const INSERT = ['insert.table', 'insert.equation', 'insert.figure', 'insert.plot', 'insert.diagram', 'edit.visual'];
 
@@ -17,7 +18,7 @@ function InsertMenu() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const items = INSERT.map((id) => {
     const command = commandList.find((c) => c.id === id)!;
-    return { label: command.title, hint: labelFor(command) || undefined, run: command.run };
+    return { label: t(command.title), hint: labelFor(command) || undefined, run: command.run };
   });
   return (
     <>
@@ -28,9 +29,9 @@ function InsertMenu() {
           setAt({ x: box.left, y: box.bottom + 2 });
         }}
       >
-        Insert
+        {t('Insert')}
       </button>
-      {at && <Menu {...at} label="Insert" items={items} onClose={() => setAt(null)} />}
+      {at && <Menu {...at} label={t('Insert')} items={items} onClose={() => setAt(null)} />}
     </>
   );
 }
@@ -38,7 +39,7 @@ function InsertMenu() {
 const hint = (id: string) => {
   const command = commandList.find((c) => c.id === id)!;
   const key = labelFor(command);
-  return key ? `${command.title} (${key})` : command.title;
+  return key ? `${t(command.title)} (${key})` : t(command.title);
 };
 
 export function Toolbar() {
@@ -47,20 +48,20 @@ export function Toolbar() {
   const { sidebar, bottom, mode, setLayout, toggleFocusMode, openDialog } = useUi();
   return (
     <header className="toolbar">
-      <IconButton icon="home" label="Close project and return to the start screen" onClick={() => void closeProject()} />
+      <IconButton icon="home" label={t('Close project and return to the start screen')} onClick={() => void closeProject()} />
       <IconButton icon="sidebar" label={hint('view.sidebar')} pressed={sidebar} onClick={() => setLayout({ sidebar: !sidebar })} />
       <h1 className="project-name ellipsis">{name}</h1>
-      {trusted && <span className="badge">trusted</span>}
+      {trusted && <span className="badge">{t('trusted')}</span>}
       <span className="toolbar-spacer" />
       <InsertMenu />
       <span className="toolbar-rule" />
-      <div className="segmented" role="radiogroup" aria-label="View mode" onKeyDown={(e) => rovingKeys(e, '[role=radio]')}>
+      <div className="segmented" role="radiogroup" aria-label={t('View mode')} onKeyDown={(e) => rovingKeys(e, '[role=radio]')}>
         {modes.map((m) => (
           <button
             key={m.id} type="button" role="radio" aria-checked={mode === m.id} tabIndex={mode === m.id ? 0 : -1}
             onClick={() => setLayout({ mode: m.id })}
           >
-            {m.label}
+            {t(m.label)}
           </button>
         ))}
       </div>

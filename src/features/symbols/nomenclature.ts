@@ -1,5 +1,6 @@
 /** The generated nomenclature and abbreviation sections, kept between marker comments. */
 import { balancedBraces, escapeLatex, insertionPoint, type TextEdit } from '@litcius/latex-model';
+import { t } from '../../i18n';
 
 export interface SymbolEntry {
   id: string;
@@ -22,9 +23,9 @@ const unitText = (unit: string): string =>
   unit.startsWith('\\') && balancedBraces(unit) && !/[%$]/.test(unit) ? `\\unit{${unit}}` : escapeLatex(unit);
 
 export function symbolProblem(entry: SymbolEntry): string | null {
-  if (!entry.symbol.trim()) return 'Enter the symbol or abbreviation.';
+  if (!entry.symbol.trim()) return t('Enter the symbol or abbreviation.');
   if (entry.kind === 'symbol' && (!balancedBraces(entry.symbol) || /(^|[^\\])[$%#]/.test(entry.symbol))) {
-    return 'Write the symbol as math without $, % or #, with matching braces.';
+    return t('Write the symbol as math without $, % or #, with matching braces.');
   }
   return null;
 }
@@ -55,7 +56,7 @@ export function findRegion(source: string, kind: ListKind): { from: number; to: 
   const end = marks('END');
   if (!begin.length && !end.length) return null;
   if (begin.length !== 1 || end.length !== 1 || end[0]!.index < begin[0]!.index) {
-    return { problem: `The ${names[kind].marker} markers are incomplete or repeated. Fix them by hand; nothing was changed.` };
+    return { problem: t('The {name} markers are incomplete or repeated. Fix them by hand; nothing was changed.', { name: names[kind].marker }) };
   }
   return { from: begin[0]!.index, to: end[0]!.index + end[0]![0].length };
 }

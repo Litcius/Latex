@@ -1,29 +1,32 @@
-import { documentStats } from '@litcius/latex-model';
 import { useEffect, useState } from 'react';
 import { useElapsed } from '../features/build';
 import { SyncStatusItem } from '../features/github/project';
+import { countWords } from '../lib/wordCount';
 import { useBuild } from '../state/build';
 import { type Doc, getBuffer, useDocuments } from '../state/documents';
 import { useEditor } from '../state/editor';
 import { useProject } from '../state/project';
 import { useUi } from '../state/ui';
+import { t, tMessage } from '../i18n';
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function saveState(docs: Doc[]): { text: string; tone: '' | 'warning' | 'error' } {
-  if (docs.some((d) => d.conflict)) return { text: 'Conflict with disk', tone: 'error' };
-  if (docs.some((d) => d.error)) return { text: 'Save failed', tone: 'error' };
-  if (docs.some((d) => d.saving)) return { text: 'Saving…', tone: '' };
+  if (docs.some((d) => d.conflict)) return { text: t('Conflict with disk'), tone: 'error' };
+  if (docs.some((d) => d.error)) return { text: t('Save failed'), tone: 'error' };
+  if (docs.some((d) => d.saving)) return { text: t('Saving…'), tone: '' };
   const unsaved = docs.filter((d) => d.dirty).length;
-  if (unsaved) return { text: `${unsaved} unsaved file${unsaved > 1 ? 's' : ''}`, tone: 'warning' };
-  return { text: 'All changes saved', tone: '' };
+  if (unsaved) return { text: t(unsaved === 1 ? '{n} unsaved file' : '{n} unsaved files', { n: unsaved }), tone: 'warning' };
+  return { text: t('All changes saved'), tone: '' };
 }
 
 function useWordCount(doc: Doc | undefined): number | null {
   const [words, setWords] = useState<number | null>(null);
   useEffect(() => {
     const buffer = doc?.path.endsWith('.tex') ? getBuffer(doc.id) : undefined;
-    setWords(buffer ? documentStats(buffer.getText()).words : null);
+    if (!buffer) return setWords(null);
+    let current = true;
+    void countWords(buffer.getText()).then((n) => current && setWords(n));
+    return () => { current = false; };
   }, [doc?.id, doc?.tick, doc?.rev, doc?.path]);
   return words;
 }
@@ -41,20 +44,21 @@ export function StatusBar() {
   return (
     <footer className="status-bar">
       <button
-        type="button" title="Show problems"
+        type="button" title={t('Show problems')}
         onClick={() => useUi.getState().setLayout({ bottom: true, bottomView: 'problems' })}
       >
-        {plural(count('error'), 'error')}, {plural(count('warning'), 'warning')}
+        {count('error') === 1 ? t('1 error') : t('{n} errors', { n: count('error') })},{' '}
+        {count('warning') === 1 ? t('1 warning') : t('{n} warnings', { n: count('warning') })}
       </button>
       <span data-testid="build-status" role="status">
-        {running ? `Compiling ${elapsed.toFixed(1)}s`
-          : result ? `Build ${result.status} in ${(result.durationMs / 1000).toFixed(1)}s` : 'Not compiled'}
+        {running ? t('Compiling {seconds}s', { seconds: elapsed.toFixed(1) })
+          : result ? t('Build {status} in {seconds}s', { status: tMessage(result.status), seconds: (result.durationMs / 1000).toFixed(1) }) : t('Not compiled')}
       </span>
       <span className="toolbar-spacer" />
-      {active?.kind === 'text' && <span>Ln {cursor.line}, Col {cursor.column}</span>}
+      {active?.kind === 'text' && <span>{t('Ln {line}, Col {column}', { line: cursor.line, column: cursor.column })}</span>}
       {words !== null && (
-        <button type="button" title="Statistics for the whole document" onClick={() => useUi.getState().openDialog('stats')}>
-          {words.toLocaleString()} words
+        <button type="button" title={t('Statistics for the whole document')} onClick={() => useUi.getState().openDialog('stats')}>
+          {t('{n} words', { n: words.toLocaleString() })}
         </button>
       )}
       <span>{engine}</span>

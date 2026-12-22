@@ -9,6 +9,7 @@ import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
 import { DiffView } from '../../ui/DiffView';
+import { t } from '../../i18n';
 
 const fail = (what: string, e: unknown) => useUi.getState().notify(`${what}: ${errorMessage(e)}`, 'error');
 
@@ -24,10 +25,10 @@ async function restore(path: string, text: string): Promise<boolean> {
     const buffer = doc && getBuffer(doc.id);
     if (!buffer) return false;
     buffer.replaceAll(text);
-    useUi.getState().notify(`Restored ${path}. Undo brings back the previous content.`);
+    useUi.getState().notify(t('Restored {path}. Undo brings back the previous content.', { path }));
     return true;
   } catch (e) {
-    fail(`Cannot restore ${path}`, e);
+    fail(t('Cannot restore {path}', { path }), e);
     return false;
   }
 }
@@ -55,30 +56,30 @@ function Version({ commit, initialPath, onClose }: { commit: Commit; initialPath
   const ready = pair !== null && 'then' in pair;
   return (
     <Dialog
-      title={`Version ${commit.shortId}`} size="large" onClose={onClose}
+      title={t('Version {id}', { id: commit.shortId })} size="large" onClose={onClose}
       footer={(
         <>
           <span className="hint ellipsis">{commit.message}</span>
           <span className="toolbar-spacer" />
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>{t('Close')}</Button>
           <Button
             tone="primary" disabled={!ready || pair.then === pair.now}
             onClick={() => ready && void restore(pair.path, pair.then).then((ok) => ok && onClose())}
           >
-            Restore this version
+            {t('Restore this version')}
           </Button>
         </>
       )}
     >
       <label className="field">
-        <span>File</span>
+        <span>{t('File')}</span>
         <select value={path} onChange={(e) => setPath(e.target.value)}>
           {[...new Set([initialPath, ...files])].map((f) => <option key={f}>{f}</option>)}
         </select>
       </label>
-      {pair === null ? <p className="empty">Loading…</p>
+      {pair === null ? <p className="empty">{t('Loading…')}</p>
         : 'error' in pair ? <p className="field-error" role="alert">{pair.error}</p>
-          : <DiffView key={pair.path} path={pair.path} original={pair.then} modified={pair.now} labels={['That version', 'Current']} />}
+          : <DiffView key={pair.path} path={pair.path} original={pair.then} modified={pair.now} labels={[t('That version'), t('Current')]} />}
     </Dialog>
   );
 }
@@ -98,7 +99,7 @@ export function HistoryPanel() {
     if (!isConnected()) return;
     backend().call('gitLog', { projectId: projectId(), path, limit: 200 }).then(
       setCommits,
-      (e: unknown) => fail('Cannot read the history', e),
+      (e: unknown) => fail(t('Cannot read the history'), e),
     );
   }, [path]);
   // Reload when a sync has added commits.
@@ -106,19 +107,19 @@ export function HistoryPanel() {
 
   return (
     <div className="panel">
-      <div className="panel-header"><h3>History</h3>{connected && <Button tone="quiet" onClick={load}>Refresh</Button>}</div>
+      <div className="panel-header"><h2>{t('History')}</h2>{connected && <Button tone="quiet" onClick={load}>{t('Refresh')}</Button>}</div>
       {!connected ? (
         <div className="panel-note stack">
-          <p className="hint">History appears once the project is connected to GitHub. Snapshots work without it.</p>
-          <div><Button onClick={() => useUi.getState().openDialog('githubConnect')}>Connect to GitHub…</Button></div>
+          <p className="hint">{t('History appears once the project is connected to GitHub. Snapshots work without it.')}</p>
+          <div><Button onClick={() => useUi.getState().openDialog('githubConnect')}>{t('Connect to GitHub…')}</Button></div>
         </div>
       ) : (
         <>
           <label className="check panel-note">
             <input type="checkbox" checked={onlyFile} disabled={!active} onChange={(e) => setOnlyFile(e.target.checked)} />
-            Only the current file
+            {t('Only the current file')}
           </label>
-          <ul className="list" aria-label="Commits">
+          <ul className="list" aria-label={t('Commits')}>
             {commits?.map((c) => (
               <li key={c.id}>
                 <button type="button" className="list-row history-row" onClick={() => setOpen(c)}>
@@ -127,7 +128,7 @@ export function HistoryPanel() {
                 </button>
               </li>
             ))}
-            {commits?.length === 0 && <li className="empty">No commits for this file yet.</li>}
+            {commits?.length === 0 && <li className="empty">{t('No commits for this file yet.')}</li>}
           </ul>
         </>
       )}

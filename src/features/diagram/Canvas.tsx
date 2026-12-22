@@ -4,6 +4,7 @@ import { TexText } from '../../lib/svgText';
 import { type Point, route } from './geometry';
 import { snap } from './ops';
 import { type Diagram, type DNode, FILLS, GRID, isNodeEnd, type Label, SHAPES } from './types';
+import { t } from '../../i18n';
 
 export type Selection = { nodes: string[]; edge: number | null };
 
@@ -91,7 +92,7 @@ export function Canvas({ diagram, selection, svgRef, onSelect, onMove, onDelete,
     <div className="diagram-stage" onKeyDown={keys}>
       <svg
         ref={svgRef} width={frame.width} height={frame.height} viewBox={`0 0 ${frame.width} ${frame.height}`}
-        xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Diagram canvas" tabIndex={0}
+        xmlns="http://www.w3.org/2000/svg" role="group" aria-label={t('Diagram canvas')} tabIndex={0}
         fontFamily="'Latin Modern Roman', 'Computer Modern', Georgia, serif" fontSize="14" fill="#1a1a1a"
         onPointerDown={() => onSelect({ nodes: [], edge: null })} onPointerMove={moveTo} onPointerUp={() => setDrag(null)}
       >
@@ -133,7 +134,7 @@ export function Canvas({ diagram, selection, svgRef, onSelect, onMove, onDelete,
           <g
             key={n.id} className="diagram-node" data-node={n.id} transform={`translate(${sx(n.x)} ${sy(n.y)})`}
             role="button" tabIndex={0} aria-pressed={selected.has(n.id)}
-            aria-label={`${SHAPES.find(([s]) => s === n.shape)![1]} ${n.id}: ${n.text || 'empty'}`}
+            aria-label={`${t(SHAPES.find(([s]) => s === n.shape)![1])} ${n.id}: ${n.text || t('empty')}`}
             onPointerDown={(event) => down(event, n.id)}
             onKeyDown={(event) => {
               if (event.key !== 'Enter' && event.key !== ' ') return;

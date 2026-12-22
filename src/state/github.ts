@@ -3,6 +3,7 @@ import { errorMessage } from '../platform/backend';
 import { backend } from '../platform/platform';
 import type { DeviceCode, GithubAuth } from '../platform/types';
 import { useUi } from './ui';
+import { t } from '../i18n';
 
 export type SignIn =
   | { step: 'idle' }
@@ -91,6 +92,6 @@ export async function signOut(): Promise<void> {
     await backend().call('githubSignOut', {});
     await loadAuth();
   } catch (e) {
-    useUi.getState().notify(`Cannot sign out: ${errorMessage(e)}`, 'error');
+    useUi.getState().notify(t('Cannot sign out: {error}', { error: errorMessage(e) }), 'error');
   }
 }

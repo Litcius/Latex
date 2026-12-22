@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SyncConfig } from '../../platform/types';
 import { setSyncConfig } from '../../state/sync';
+import { t } from '../../i18n';
 
 function Seconds({ label, value, onCommit }: { label: string; value: number; onCommit: (n: number) => void }) {
   const [text, setText] = useState(String(value));
@@ -23,11 +24,11 @@ function Seconds({ label, value, onCommit }: { label: string; value: number; onC
 export function TimingFields({ config }: { config: SyncConfig }) {
   return (
     <details>
-      <summary>Upload timing for automatic saves</summary>
+      <summary>{t('Upload timing for automatic saves')}</summary>
       <div className="stack">
-        <Seconds label="Wait after the last save (seconds)" value={config.quietSecs} onCommit={(quietSecs) => void setSyncConfig({ quietSecs })} />
-        <Seconds label="Upload at least every (seconds)" value={config.maxWaitSecs} onCommit={(maxWaitSecs) => void setSyncConfig({ maxWaitSecs })} />
-        <p className="hint">Saving with the keyboard uploads at once.</p>
+        <Seconds label={t('Wait after the last save (seconds)')} value={config.quietSecs} onCommit={(quietSecs) => void setSyncConfig({ quietSecs })} />
+        <Seconds label={t('Upload at least every (seconds)')} value={config.maxWaitSecs} onCommit={(maxWaitSecs) => void setSyncConfig({ maxWaitSecs })} />
+        <p className="hint">{t('Saving with the keyboard uploads at once.')}</p>
       </div>
     </details>
   );

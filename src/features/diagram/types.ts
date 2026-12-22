@@ -1,3 +1,4 @@
+import { msg, type MessageKey } from '../../i18n';
 export type Shape = 'rectangle' | 'rounded' | 'circle' | 'ellipse' | 'diamond' | 'trapezium' | 'text';
 export interface DNode {
   id: string;
@@ -30,12 +31,12 @@ export interface Edge {
 }
 export interface Diagram { nodes: DNode[]; edges: Edge[] }
 
-export const SHAPES: readonly [Shape, string][] = [
-  ['rectangle', 'Process'], ['rounded', 'Start / end'], ['diamond', 'Decision'], ['trapezium', 'Input / output'],
-  ['circle', 'Circle'], ['ellipse', 'Ellipse'], ['text', 'Text label'],
+export const SHAPES: readonly [Shape, MessageKey][] = [
+  ['rectangle', msg('Process')], ['rounded', msg('Start / end')], ['diamond', msg('Decision')], ['trapezium', msg('Input / output')],
+  ['circle', msg('Circle')], ['ellipse', msg('Ellipse')], ['text', msg('Text label')],
 ];
-export const FILLS: readonly [Fill, string, string][] = [
-  ['blue!12', 'Blue', '#e4effb'], ['orange!18', 'Orange', '#fde6d6'], ['green!12', 'Green', '#e0f1e3'], ['gray!15', 'Grey', '#ececec'],
+export const FILLS: readonly [Fill, MessageKey, string][] = [
+  ['blue!12', msg('Blue'), '#e4effb'], ['orange!18', msg('Orange'), '#fde6d6'], ['green!12', msg('Green'), '#e0f1e3'], ['gray!15', msg('Grey'), '#ececec'],
 ];
 export const GRID = 0.25;
 export const isNodeEnd = (end: End): end is { node: string } => 'node' in end;

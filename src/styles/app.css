@@ -27,7 +27,7 @@
 .sidebar { height: 100%; background: var(--panel); min-width: 0; }
 .panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .panel-header { display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 12px; min-height: 34px; }
-.panel-header h3 { flex: 1; }
+.panel-header h2 { flex: 1; }
 .panel-note { padding: 0 12px 6px; }
 .tree, .list { flex: 1; overflow: auto; min-height: 0; margin: 0; padding: 0 0 8px; list-style: none; }
 .tree-row { display: flex; align-items: center; gap: 5px; height: 24px; padding-right: 8px; cursor: pointer; white-space: nowrap; color: var(--text); }
@@ -60,7 +60,9 @@ ins { color: var(--ok); text-decoration: none; margin-left: 2px; }
 .row-actions { display: flex; gap: 6px; }
 
 .editor-area { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--bg); }
-.editor-tabs { display: flex; flex: none; overflow-x: auto; background: var(--chrome); border-bottom: 1px solid var(--border); scrollbar-width: thin; }
+.editor-bar { display: flex; flex: none; background: var(--chrome); border-bottom: 1px solid var(--border); }
+.editor-bar-end { display: flex; flex: none; align-items: center; margin-left: auto; padding: 0 6px; }
+.editor-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .editor-tab { display: flex; align-items: center; border-right: 1px solid var(--border); color: var(--muted); border-top: 2px solid transparent; flex: none; }
 .editor-tab.is-active { background: var(--bg); color: var(--text); border-top-color: var(--accent); }
 .editor-tab > button[role='tab'] { background: none; border: 0; padding: 5px 4px 6px 12px; white-space: nowrap; color: inherit; }

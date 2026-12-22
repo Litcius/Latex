@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { errorMessage } from '../platform/backend';
 import { openDocument } from './documents';
 import { useUi } from './ui';
+import { t } from '../i18n';
 
 export type EditorAction = 'format' | 'comment' | 'bold' | 'italic' | 'math' | 'find' | 'definition' | 'references';
 
@@ -25,6 +26,6 @@ export async function revealSource(path: string, line: number, column = 1): Prom
     const doc = await openDocument(path);
     if (doc) useEditor.setState({ reveal: { docId: doc.id, line, column, nonce: ++nonce } });
   } catch (e) {
-    useUi.getState().notify(`Cannot open ${path}: ${errorMessage(e)}`, 'error');
+    useUi.getState().notify(t('Cannot open {path}: {error}', { path, error: errorMessage(e) }), 'error');
   }
 }

@@ -3,6 +3,7 @@
  * only the parts needed are inflated, with size limits, and XML with a DOCTYPE is refused.
  */
 import { strFromU8, unzipSync } from 'fflate';
+import { t } from '../../i18n';
 
 export const LIMITS = { file: 5 * 1024 * 1024, part: 20 * 1024 * 1024, total: 40 * 1024 * 1024, rows: 2000, columns: 100, cells: 5000 };
 
@@ -15,19 +16,19 @@ export interface Workbook { sheets: string[]; read: (index: number) => Sheet }
 const WANTED = /^xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|worksheets\/[^/]+\.xml)$/;
 
 function parts(data: Uint8Array): Record<string, Uint8Array> {
-  if (data.length > LIMITS.file) throw new ImportError('The file is larger than 5 MB.');
+  if (data.length > LIMITS.file) throw new ImportError(t('The file is larger than 5 MB.'));
   let total = 0;
   try {
     return unzipSync(data, {
       filter: (file) => {
         if (!WANTED.test(file.name)) return false;
         total += file.originalSize;
-        if (file.originalSize > LIMITS.part || total > LIMITS.total) throw new ImportError('The workbook is too large when unpacked.');
+        if (file.originalSize > LIMITS.part || total > LIMITS.total) throw new ImportError(t('The workbook is too large when unpacked.'));
         return true;
       },
     });
   } catch (e) {
-    throw e instanceof ImportError ? e : new ImportError('This is not a readable .xlsx workbook.');
+    throw e instanceof ImportError ? e : new ImportError(t('This is not a readable .xlsx workbook.'));
   }
 }
 
@@ -35,9 +36,9 @@ function xml(files: Record<string, Uint8Array>, name: string): Document | null {
   const bytes = files[name];
   if (!bytes) return null;
   const text = strFromU8(bytes);
-  if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new ImportError('The workbook contains a document type declaration, which is not allowed.');
+  if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new ImportError(t('The workbook contains a document type declaration, which is not allowed.'));
   const doc = new DOMParser().parseFromString(text, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length) throw new ImportError(`The workbook part ${name} is not valid XML.`);
+  if (doc.getElementsByTagName('parsererror').length) throw new ImportError(t('The workbook part {name} is not valid XML.', { name }));
   return doc;
 }
 
@@ -86,7 +87,7 @@ function display(value: string, format: Format, date1904: boolean): string {
 export function openWorkbook(data: Uint8Array): Workbook {
   const files = parts(data);
   const workbook = xml(files, 'xl/workbook.xml');
-  if (!workbook) throw new ImportError('This is not a readable .xlsx workbook.');
+  if (!workbook) throw new ImportError(t('This is not a readable .xlsx workbook.'));
   const relations = xml(files, 'xl/_rels/workbook.xml.rels');
   const targets = new Map(relations ? all(relations, 'Relationship').map((r) => {
     const target = r.getAttribute('Target') ?? '';
@@ -97,7 +98,7 @@ export function openWorkbook(data: Uint8Array): Workbook {
     part: targets.get(s.getAttribute('r:id') ?? s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'))
       ?? `xl/worksheets/sheet${i + 1}.xml`,
   }));
-  if (!sheets.length) throw new ImportError('The workbook has no sheets.');
+  if (!sheets.length) throw new ImportError(t('The workbook has no sheets.'));
   const shared = xml(files, 'xl/sharedStrings.xml');
   // rich text is split into runs; phonetic guides (rPh) are not part of the value
   const textOf = (node: Element) => all(node, 't').filter((t) => t.parentElement?.localName !== 'rPh').map((t) => t.textContent ?? '').join('');
@@ -108,13 +109,13 @@ export function openWorkbook(data: Uint8Array): Workbook {
   const read = (index: number): Sheet => {
     const sheet = sheets[index] ?? sheets[0]!;
     const doc = xml(files, sheet.part);
-    if (!doc) throw new ImportError(`Sheet "${sheet.name}" cannot be read.`);
+    if (!doc) throw new ImportError(t('Sheet "{name}" cannot be read.', { name: sheet.name }));
     const rows: string[][] = [];
     let height = 0;
     let width = 0;
     const check = () => {
       if (height > LIMITS.rows || width > LIMITS.columns || height * width > LIMITS.cells) {
-        throw new ImportError(`The sheet is too large for a LaTeX table (at most ${LIMITS.rows} rows, ${LIMITS.columns} columns and ${LIMITS.cells} cells).`);
+        throw new ImportError(t('The sheet is too large for a LaTeX table (at most {rows} rows, {columns} columns and {cells} cells).', { rows: LIMITS.rows, columns: LIMITS.columns, cells: LIMITS.cells }));
       }
     };
     all(doc, 'row').forEach((row, i) => {

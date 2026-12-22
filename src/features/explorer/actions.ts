@@ -5,14 +5,15 @@ import { backend } from '../../platform/platform';
 import { deletePath, openDocument, renamePath, saveAll } from '../../state/documents';
 import { projectId, refreshTree, setConfig, useProject } from '../../state/project';
 import { confirmAction, promptText, useUi } from '../../state/ui';
+import { t } from '../../i18n';
 
 const fail = (what: string, e: unknown) => useUi.getState().notify(`${what}: ${errorMessage(e)}`, 'error');
 
 const nameError = (name: string) =>
-  name.split('/').every(isValidName) ? null : 'Use a name without "..", backslashes or empty parts.';
+  name.split('/').every(isValidName) ? null : t('Use a name without "..", backslashes or empty parts.');
 
 export async function newFile(dir: string): Promise<void> {
-  const name = await promptText('New file', dir ? `Name (inside ${dir})` : 'Name', '', nameError);
+  const name = await promptText(t('New file'), dir ? t('Name (inside {dir})', { dir }) : t('Name'), '', nameError);
   if (!name) return;
   const path = joinPath(dir, name);
   try {
@@ -20,25 +21,25 @@ export async function newFile(dir: string): Promise<void> {
     await refreshTree();
     await openDocument(path);
   } catch (e) {
-    fail(`Cannot create ${path}`, e);
+    fail(t('Cannot create {path}', { path }), e);
   }
 }
 
 export async function newFolder(dir: string): Promise<void> {
-  const name = await promptText('New folder', dir ? `Name (inside ${dir})` : 'Name', '', nameError);
+  const name = await promptText(t('New folder'), dir ? t('Name (inside {dir})', { dir }) : t('Name'), '', nameError);
   if (!name) return;
   try {
     await backend().call('fsCreateDir', { projectId: projectId(), path: joinPath(dir, name) });
     await refreshTree();
   } catch (e) {
-    fail('Cannot create the folder', e);
+    fail(t('Cannot create the folder'), e);
   }
 }
 
 export async function move(from: string, to: string): Promise<void> {
   if (from === to) return;
   if (isWithin(to, from)) {
-    useUi.getState().notify('A folder cannot be moved into itself.', 'error');
+    useUi.getState().notify(t('A folder cannot be moved into itself.'), 'error');
     return;
   }
   try {
@@ -47,13 +48,13 @@ export async function move(from: string, to: string): Promise<void> {
     if (root && isWithin(root, from)) await setConfig({ rootDocument: to + root.slice(from.length) });
     await refreshTree();
   } catch (e) {
-    fail(`Cannot move ${from}`, e);
+    fail(t('Cannot move {path}', { path: from }), e);
   }
 }
 
 export async function rename(path: string): Promise<void> {
-  const name = await promptText('Rename', 'New name', basename(path), (v) =>
-    isValidName(v) ? null : 'Enter a file name without slashes.');
+  const name = await promptText(t('Rename'), t('New name'), basename(path), (v) =>
+    isValidName(v) ? null : t('Enter a file name without slashes.'));
   if (name) await move(path, joinPath(dirname(path), name));
 }
 
@@ -63,17 +64,17 @@ export async function duplicate(path: string): Promise<void> {
     await backend().call('fsDuplicate', { projectId: projectId(), path });
     await refreshTree();
   } catch (e) {
-    fail('Cannot duplicate', e);
+    fail(t('Cannot duplicate'), e);
   }
 }
 
 export async function remove(path: string): Promise<void> {
-  if (!(await confirmAction('Delete?', `"${path}" will be moved to the trash.`, 'Delete', true))) return;
+  if (!(await confirmAction(t('Delete?'), t('"{path}" will be moved to the trash.', { path }), 'Delete', true))) return;
   try {
     await deletePath(path);
     await refreshTree();
   } catch (e) {
-    fail(`Cannot delete ${path}`, e);
+    fail(t('Cannot delete {path}', { path }), e);
   }
 }
 
@@ -89,12 +90,12 @@ export async function importFiles(dir: string, files: File[]): Promise<void> {
     try {
       await write(false);
     } catch (e) {
-      if (errorCode(e) !== 'exists') fail(`Cannot import ${file.name}`, e);
-      else if (await confirmAction('Replace file?', `${path} already exists.`, 'Replace', true)) {
-        await write(true).catch((again: unknown) => fail(`Cannot import ${file.name}`, again));
+      if (errorCode(e) !== 'exists') fail(t('Cannot import {name}', { name: file.name }), e);
+      else if (await confirmAction(t('Replace file?'), t('{path} already exists.', { path }), t('Replace'), true)) {
+        await write(true).catch((again: unknown) => fail(t('Cannot import {name}', { name: file.name }), again));
       }
     }
   }
   await refreshTree();
-  if (imported > 0) useUi.getState().notify(`Imported ${imported} file${imported === 1 ? '' : 's'}.`);
+  if (imported > 0) useUi.getState().notify(t(imported === 1 ? 'Imported {n} file.' : 'Imported {n} files.', { n: imported }));
 }

@@ -5,6 +5,7 @@ import {
 } from '@litcius/latex-model';
 import { useState } from 'react';
 import { Button } from '../../ui/controls';
+import { t, msg, type MessageKey } from '../../i18n';
 
 export interface InspectorProps {
   block: Block | undefined;
@@ -13,7 +14,7 @@ export interface InspectorProps {
   actions: { editSource: () => void; duplicate: () => void; remove: () => void; move: (by: 1 | -1) => void; showInPdf: () => void; openBuilder: () => void };
 }
 
-const LEVELS = [['1', 'Chapter'], ['2', 'Section'], ['3', 'Subsection'], ['4', 'Subsubsection'], ['5', 'Paragraph heading']] as const;
+const LEVELS = [['1', msg('Chapter')], ['2', msg('Section')], ['3', msg('Subsection')], ['4', msg('Subsubsection')], ['5', msg('Paragraph heading')]] as const;
 
 /** A field that writes when left or on Enter, not per keystroke. */
 function TextField({ label, value, onCommit }: { label: string; value: string; onCommit: (v: string) => void }) {
@@ -47,26 +48,26 @@ function Properties({ block, source, apply }: { block: Block; source: string; ap
     return (
       <>
         <label className="field">
-          <span>Level</span>
+          <span>{t('Level')}</span>
           <select value={h.level} onChange={(e) => apply(setHeading(source, block, { level: Number(e.target.value) }))}>
-            {LEVELS.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+            {LEVELS.map(([v, name]) => <option key={v} value={v}>{t(name)}</option>)}
           </select>
         </label>
         <label className="check">
           <input type="checkbox" checked={!h.starred} onChange={(e) => apply(setHeading(source, block, { starred: !e.target.checked }))} />
-          Numbered
+          {t('Numbered')}
         </label>
-        <TextField label="Label" value={h.label?.name ?? ''} onCommit={(v) => apply(setHeading(source, block, { label: cleanLabel(v) || null }))} />
-        <Button onClick={() => apply(toParagraph(source, block))}>Turn into paragraph</Button>
+        <TextField label={t('Label')} value={h.label?.name ?? ''} onCommit={(v) => apply(setHeading(source, block, { label: cleanLabel(v) || null }))} />
+        <Button onClick={() => apply(toParagraph(source, block))}>{t('Turn into paragraph')}</Button>
       </>
     );
   }
   if (block.kind === 'paragraph') {
     return (
       <>
-        <Button onClick={() => apply(toHeading(source, block, 2))}>Turn into heading</Button>
-        <Button onClick={() => apply(toList(source, block, 'itemize'))}>Turn into bulleted list</Button>
-        <Button onClick={() => apply(toList(source, block, 'enumerate'))}>Turn into numbered list</Button>
+        <Button onClick={() => apply(toHeading(source, block, 2))}>{t('Turn into heading')}</Button>
+        <Button onClick={() => apply(toList(source, block, 'itemize'))}>{t('Turn into bulleted list')}</Button>
+        <Button onClick={() => apply(toList(source, block, 'enumerate'))}>{t('Turn into numbered list')}</Button>
       </>
     );
   }
@@ -76,14 +77,14 @@ function Properties({ block, source, apply }: { block: Block; source: string; ap
       <>
         {list && list.env !== 'description' && (
           <label className="field">
-            <span>Style</span>
+            <span>{t('Style')}</span>
             <select value={list.env} onChange={(e) => apply(toList(source, block, e.target.value as 'itemize' | 'enumerate'))}>
-              <option value="itemize">Bulleted</option>
-              <option value="enumerate">Numbered</option>
+              <option value="itemize">{t('Bulleted')}</option>
+              <option value="enumerate">{t('Numbered')}</option>
             </select>
           </label>
         )}
-        <Button onClick={() => apply(toParagraph(source, block))}>Turn into paragraphs</Button>
+        <Button onClick={() => apply(toParagraph(source, block))}>{t('Turn into paragraphs')}</Button>
       </>
     );
   }
@@ -97,9 +98,9 @@ function Properties({ block, source, apply }: { block: Block; source: string; ap
       <>
         <label className="check">
           <input type="checkbox" checked={!m.starred} onChange={(e) => write({ starred: !e.target.checked })} />
-          Numbered
+          {t('Numbered')}
         </label>
-        {!multi && <TextField label="Label" value={m.label ?? ''} onCommit={(v) => write({ label: cleanLabel(v) || null })} />}
+        {!multi && <TextField label={t('Label')} value={m.label ?? ''} onCommit={(v) => write({ label: cleanLabel(v) || null })} />}
       </>
     );
   }
@@ -108,15 +109,15 @@ function Properties({ block, source, apply }: { block: Block; source: string; ap
     if (!parsed.ok) return null;
     const view = splitLongtable(parsed.model);
     const float = view.model.float;
-    if (!float) return <p className="hint">Caption, label and placement are set in the table builder.</p>;
+    if (!float) return <p className="hint">{t('Caption, label and placement are set in the table builder.')}</p>;
     const write = (patch: Partial<typeof float>) => {
       const model = view.join({ ...view.model, float: { ...float, ...patch } }, view.caption, view.label);
       apply(shifted(replaceTable(text, parsed.model, model), at));
     };
     return (
       <>
-        <TextField label="Label" value={float.label ?? ''} onCommit={(v) => write({ label: cleanLabel(v) || null })} />
-        <TextField label="Placement" value={float.placement ?? ''} onCommit={(v) => write({ placement: v.replace(/[^htbpH!]/g, '') || null })} />
+        <TextField label={t('Label')} value={float.label ?? ''} onCommit={(v) => write({ label: cleanLabel(v) || null })} />
+        <TextField label={t('Placement')} value={float.placement ?? ''} onCommit={(v) => write({ placement: v.replace(/[^htbpH!]/g, '') || null })} />
       </>
     );
   }
@@ -127,39 +128,39 @@ function Properties({ block, source, apply }: { block: Block; source: string; ap
     const write = (patch: Partial<typeof m>) => apply(shifted(replaceFigure(text, m, { ...m, ...patch }), at));
     return (
       <>
-        <TextField label="Label" value={m.label ?? ''} onCommit={(v) => write({ label: cleanLabel(v) || null })} />
-        <TextField label="Placement" value={m.placement ?? ''} onCommit={(v) => write({ placement: v.replace(/[^htbpH!]/g, '') || null })} />
+        <TextField label={t('Label')} value={m.label ?? ''} onCommit={(v) => write({ label: cleanLabel(v) || null })} />
+        <TextField label={t('Placement')} value={m.placement ?? ''} onCommit={(v) => write({ placement: v.replace(/[^htbpH!]/g, '') || null })} />
       </>
     );
   }
-  if (block.kind === 'environment' && block.meta.env) return <p className="hint">Environment <code>{block.meta.env}</code>. Change its name or options in the source.</p>;
+  if (block.kind === 'environment' && block.meta.env) return <p className="hint">{t('Environment')}{' '}<code>{block.meta.env}</code>{t('. Change its name or options in the source.')}</p>;
   return null;
 }
 
-const NAMES: Record<Block['kind'], string> = {
-  preamble: 'Preamble', section: 'Heading', paragraph: 'Paragraph', list: 'List', equation: 'Equation', table: 'Table', figure: 'Figure',
-  code: 'Code', comment: 'Comment', environment: 'Environment', raw: 'Source',
+const NAMES: Record<Block['kind'], MessageKey> = {
+  preamble: msg('Preamble'), section: msg('Heading'), paragraph: msg('Paragraph'), list: msg('List'), equation: msg('Equation'), table: msg('Table'), figure: msg('Figure'),
+  code: msg('Code'), comment: msg('Comment'), environment: msg('Environment'), raw: msg('Source'),
 };
 
 export function Inspector({ block, source, apply, actions }: InspectorProps) {
   return (
-    <aside className="inspector" aria-label="Block inspector">
-      {!block ? <p className="hint">Select a block to see its properties.</p> : (
+    <aside className="inspector" aria-label={t('Block inspector')}>
+      {!block ? <p className="hint">{t('Select a block to see its properties.')}</p> : (
         <>
-          <h3>{NAMES[block.kind]}</h3>
+          <h2>{t(NAMES[block.kind])}</h2>
           <Properties key={block.from} block={block} source={source} apply={apply} />
           {(block.kind === 'equation' || block.kind === 'table' || block.kind === 'figure') && (
-            <Button onClick={actions.openBuilder}>Open builder</Button>
+            <Button onClick={actions.openBuilder}>{t('Open builder')}</Button>
           )}
           <div className="inspector-actions">
-            <Button onClick={actions.editSource}>Edit source</Button>
-            <Button onClick={actions.showInPdf}>Show in PDF</Button>
+            <Button onClick={actions.editSource}>{t('Edit source')}</Button>
+            <Button onClick={actions.showInPdf}>{t('Show in PDF')}</Button>
             {block.kind !== 'preamble' && (
               <>
-                <Button onClick={() => actions.move(-1)}>Move up</Button>
-                <Button onClick={() => actions.move(1)}>Move down</Button>
-                <Button onClick={actions.duplicate}>Duplicate</Button>
-                <Button tone="danger" onClick={actions.remove}>Delete</Button>
+                <Button onClick={() => actions.move(-1)}>{t('Move up')}</Button>
+                <Button onClick={() => actions.move(1)}>{t('Move down')}</Button>
+                <Button onClick={actions.duplicate}>{t('Duplicate')}</Button>
+                <Button tone="danger" onClick={actions.remove}>{t('Delete')}</Button>
               </>
             )}
           </div>

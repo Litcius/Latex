@@ -6,6 +6,8 @@ export interface ViewState {
   blocks: Block[];
   /** stable identity of `blocks[i]` for the UI; block ids change with their content */
   keys: number[];
+  /** changes only when blocks appear, disappear, move or change kind; typing keeps it */
+  shape: number;
 }
 
 let nextKey = 1;
@@ -13,7 +15,7 @@ export const newKey = (): number => nextKey++;
 
 export function initialState(source: string): ViewState {
   const list = blocks(source);
-  return { source, blocks: list, keys: list.map(newKey) };
+  return { source, blocks: list, keys: list.map(newKey), shape: newKey() };
 }
 
 /**
@@ -49,9 +51,16 @@ export function advance(state: ViewState, source: string, claim?: { at: number; 
     while (cursor < old.length && (old[cursor]!.used || old[cursor]!.kind !== b.kind)) cursor++;
     keys[i] = cursor < old.length ? old[cursor++]!.key : newKey();
   });
+  const same = removed === added && fresh.every((b, i) => {
+    const was = state.blocks[at + i]!;
+    return keys[i] === state.keys[at + i] && b.kind === was.kind && b.meta.level === was.meta.level
+      && b.meta.env === was.meta.env && b.id === was.id;
+  });
+  if (same) return { source, blocks: update.blocks, keys: state.keys, shape: state.shape };
   return {
     source,
     blocks: update.blocks,
     keys: [...state.keys.slice(0, at), ...(keys as number[]), ...state.keys.slice(at + removed)],
+    shape: newKey(),
   };
 }

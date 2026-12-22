@@ -10,6 +10,7 @@ import { Icon } from '../../ui/icons';
 import { Menu, type MenuItem } from '../../ui/Menu';
 import { duplicate, importFiles, move, newFile, newFolder, remove, rename } from './actions';
 import { treeKey, visibleRows } from './treeModel';
+import { t } from '../../i18n';
 
 const DRAG_TYPE = 'application/x-litcius-path';
 
@@ -44,7 +45,7 @@ export function FileTree() {
     return next;
   });
   const open = (path: string) => void openDocument(path).catch((e: unknown) =>
-    useUi.getState().notify(`Cannot open ${path}: ${errorMessage(e)}`, 'error'));
+    useUi.getState().notify(t('Cannot open {path}: {error}', { path, error: errorMessage(e) }), 'error'));
   const focusRow = (path: string) => {
     setFocused(path);
     list.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.focus();
@@ -68,7 +69,7 @@ export function FileTree() {
     else void remove(result.path);
   };
 
-  const accepts = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_TYPE) || e.dataTransfer.types.includes('Files');
+  const accepts = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_TYPE) || e.dataTransfer.types.includes(t('Files'));
   const over = (dir: string) => (e: DragEvent) => {
     if (!accepts(e)) return;
     e.preventDefault();
@@ -88,16 +89,16 @@ export function FileTree() {
   const menuItems = (node: FileNode | null): MenuItem[] => {
     const dir = !node ? '' : node.kind === 'dir' ? node.path : dirname(node.path);
     const items: MenuItem[] = [
-      { label: 'New file', run: () => void newFile(dir) },
-      { label: 'New folder', run: () => void newFolder(dir) },
-      { label: 'Import files…', run: () => picker.current?.click() },
+      { label: t('New file'), run: () => void newFile(dir) },
+      { label: t('New folder'), run: () => void newFolder(dir) },
+      { label: t('Import files…'), run: () => picker.current?.click() },
     ];
     if (!node) return items;
     return [
       ...items,
-      ...(node.path.endsWith('.tex') ? [{ label: 'Set as root document', run: () => void setConfig({ rootDocument: node.path }) }] : []),
-      { label: 'Rename', hint: 'F2', run: () => void rename(node.path) },
-      { label: 'Duplicate', run: () => void duplicate(node.path) },
+      ...(node.path.endsWith('.tex') ? [{ label: t('Set as root document'), run: () => void setConfig({ rootDocument: node.path }) }] : []),
+      { label: t('Rename'), hint: 'F2', run: () => void rename(node.path) },
+      { label: t('Duplicate'), run: () => void duplicate(node.path) },
       { label: 'Delete', hint: 'Del', danger: true, run: () => void remove(node.path) },
     ];
   };
@@ -105,10 +106,10 @@ export function FileTree() {
   return (
     <div className="panel">
       <div className="panel-header">
-        <h3>Files</h3>
-        <IconButton icon="filePlus" label="New file" onClick={() => void newFile(targetDir)} />
-        <IconButton icon="folderPlus" label="New folder" onClick={() => void newFolder(targetDir)} />
-        <IconButton icon="upload" label="Import files" onClick={() => picker.current?.click()} />
+        <h2>{t('Files')}</h2>
+        <IconButton icon="filePlus" label={t('New file')} onClick={() => void newFile(targetDir)} />
+        <IconButton icon="folderPlus" label={t('New folder')} onClick={() => void newFolder(targetDir)} />
+        <IconButton icon="upload" label={t('Import files')} onClick={() => picker.current?.click()} />
         <input
           ref={picker} type="file" multiple hidden data-testid="import-input"
           onChange={(e) => {
@@ -118,7 +119,7 @@ export function FileTree() {
         />
       </div>
       <div
-        ref={list} className={`tree ${dropDir === '' ? 'is-drop' : ''}`} role="tree" aria-label="Project files"
+        ref={list} className={`tree ${dropDir === '' ? 'is-drop' : ''}`} role="tree" aria-label={t('Project files')}
         onKeyDown={onKeyDown} onDragOver={over('')} onDrop={drop('')} onDragLeave={() => setDropDir(null)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -151,13 +152,13 @@ export function FileTree() {
               </span>
               <Icon name={node.kind === 'dir' ? 'files' : 'file'} size={14} />
               <span className="tree-name">{node.name}</span>
-              {node.path === root && <span className="tree-badge" title="Root document">root</span>}
+              {node.path === root && <span className="tree-badge" title={t('Root document')}>{t('root')}</span>}
             </div>
           );
         })}
-        {tree && rows.length === 0 && <p className="empty">This project is empty. Create or drop a file here.</p>}
+        {tree && rows.length === 0 && <p className="empty">{t('This project is empty. Create or drop a file here.')}</p>}
       </div>
-      {menu && <Menu x={menu.x} y={menu.y} label="File actions" items={menuItems(menu.node)} onClose={() => setMenu(null)} />}
+      {menu && <Menu x={menu.x} y={menu.y} label={t('File actions')} items={menuItems(menu.node)} onClose={() => setMenu(null)} />}
     </div>
   );
 }

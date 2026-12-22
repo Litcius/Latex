@@ -5,6 +5,7 @@ import { filePaths, projectIndex } from '../../../state/sources';
 import { completionContext } from './context';
 import { commands, environmentBodies, environments, packages } from './data';
 import { BIBTEX, LATEX } from '../../../monaco/language';
+import { t, tMessage } from '../../../i18n';
 
 const Kind = monaco.languages.CompletionItemKind;
 const snippetRule = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
@@ -25,7 +26,7 @@ async function entries(
         })),
         ...files.flatMap((f) => f.newcommands)
           .filter((d) => !known.has(d.name.replace(/^\\/, '')))
-          .map((d): Entry => ({ label: `\\${d.name.replace(/^\\/, '')}`, kind: Kind.Function, detail: 'defined in project' })),
+          .map((d): Entry => ({ label: `\\${d.name.replace(/^\\/, '')}`, kind: Kind.Function, detail: t('defined in project') })),
       ];
     }
     case 'environment': {
@@ -90,7 +91,7 @@ const provider: monaco.languages.CompletionItemProvider = {
         label: e.label,
         kind: e.kind,
         detail: e.detail,
-        documentation: e.doc,
+        documentation: e.doc && tMessage(e.doc),
         insertText: context.kind === 'environment' && !context.closing && endColumn > position.column && !e.snippet
           ? `${e.label}}` : (e.insert ?? e.label),
         insertTextRules: e.snippet ? snippetRule : undefined,
@@ -111,11 +112,11 @@ const snippets: monaco.languages.CompletionItemProvider = {
     });
     return {
       suggestions: [
-        make('fig', '\\\\begin{figure}[htbp]\n\t\\\\centering\n\t\\\\includegraphics[width=\\\\linewidth]{$1}\n\t\\\\caption{$2}\n\t\\\\label{fig:$3}\n\\\\end{figure}', 'Figure'),
-        make('tab', '\\\\begin{table}[htbp]\n\t\\\\centering\n\t\\\\caption{$1}\n\t\\\\label{tab:$2}\n\t\\\\begin{tabular}{${3:lcr}}\n\t\t\\\\toprule\n\t\t$0\n\t\t\\\\bottomrule\n\t\\\\end{tabular}\n\\\\end{table}', 'Table (booktabs)'),
-        make('eq', '\\\\begin{equation}\n\t$1\n\t\\\\label{eq:$2}\n\\\\end{equation}', 'Numbered equation'),
-        make('item', '\\\\begin{itemize}\n\t\\\\item $0\n\\\\end{itemize}', 'Bulleted list'),
-        make('enum', '\\\\begin{enumerate}\n\t\\\\item $0\n\\\\end{enumerate}', 'Numbered list'),
+        make('fig', '\\\\begin{figure}[htbp]\n\t\\\\centering\n\t\\\\includegraphics[width=\\\\linewidth]{$1}\n\t\\\\caption{$2}\n\t\\\\label{fig:$3}\n\\\\end{figure}', t('Figure')),
+        make('tab', '\\\\begin{table}[htbp]\n\t\\\\centering\n\t\\\\caption{$1}\n\t\\\\label{tab:$2}\n\t\\\\begin{tabular}{${3:lcr}}\n\t\t\\\\toprule\n\t\t$0\n\t\t\\\\bottomrule\n\t\\\\end{tabular}\n\\\\end{table}', t('Table (booktabs)')),
+        make('eq', '\\\\begin{equation}\n\t$1\n\t\\\\label{eq:$2}\n\\\\end{equation}', t('Numbered equation')),
+        make('item', '\\\\begin{itemize}\n\t\\\\item $0\n\\\\end{itemize}', t('Bulleted list')),
+        make('enum', '\\\\begin{enumerate}\n\t\\\\item $0\n\\\\end{enumerate}', t('Numbered list')),
       ],
     };
   },

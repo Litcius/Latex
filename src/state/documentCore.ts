@@ -7,6 +7,7 @@ import { type FileKind, fileKind, isWithin } from '../lib/paths';
 import { createSerialQueue } from '../lib/serialQueue';
 import { type BufferFactory, createMemoryBuffer, type TextBuffer } from './buffers';
 import { useSettings } from './settings';
+import { t } from '../i18n';
 
 export interface Doc {
   id: number;
@@ -124,7 +125,7 @@ export function saveRecovery(id: number): Promise<void> {
         projectId, path: doc.path, text: entry.buffer.getText(), baseRev: doc.rev,
       });
     } catch (e) {
-      patch(id, { error: `Recovery copy failed: ${errorMessage(e)}` });
+      patch(id, { error: t('Recovery copy failed: {error}', { error: errorMessage(e) }) });
     }
   });
 }
@@ -280,13 +281,45 @@ export async function handleFsChanged(paths: string[]): Promise<void> {
   const affected = useDocuments.getState().docs.filter(
     (d) => paths.length === 0 || paths.some((p) => isWithin(d.path, p)),
   );
-  await Promise.all(affected.map((d) => {
+  // a file still being read may arrive with the content from before this change
+  const late = [...opening]
+    .filter(([path]) => paths.length === 0 || paths.some((p) => isWithin(path, p)))
+    .map(([, pending]) => pending.then(
+      (d) => (d?.kind === 'text' ? queue.run(d.id, () => checkDisk(d.id)) : undefined),
+      () => undefined,
+    ));
+  await Promise.all(late.concat(affected.map((d) => {
     if (d.kind !== 'text') {
       patch(d.id, { tick: d.tick + 1 });
       return Promise.resolve();
     }
     return queue.run(d.id, () => checkDisk(d.id));
-  }));
+  })));
+}
+
+/**
+ * Input that was made against text which has since been replaced from outside: `mine` (the old text
+ * with that input) goes into the buffer and the current text becomes the other side of a conflict,
+ * so that neither is lost and nothing is written until the user has chosen.
+ */
+export async function raiseConflict(id: number, mine: string): Promise<void> {
+  const doc = getDoc(id);
+  const entry = entries.get(id);
+  if (!doc || !entry || entry.buffer.getText() === mine) return;
+  const show = (theirs: { diskText: string; diskRev: Rev } | null) => {
+    // before the buffer changes, so that no autosave is scheduled for it
+    if (theirs) patch(id, { conflict: theirs, deleted: false });
+    autosave.cancel(id);
+    entry.buffer.replaceAll(mine);
+  };
+  if (doc.conflict) return show(null);
+  // a clean buffer is the disk text
+  if (!doc.dirty && doc.rev !== null) return show({ diskText: entry.buffer.getText(), diskRev: doc.rev });
+  autosave.cancel(id);
+  await queue.run(id, async () => {
+    const file = await backend().call('fsReadText', { projectId, path: doc.path });
+    show({ diskText: file.text, diskRev: file.rev });
+  });
 }
 
 export async function resolveConflict(id: number, choice: 'mine' | 'disk' | 'merged', merged = ''): Promise<void> {

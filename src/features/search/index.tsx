@@ -6,11 +6,12 @@ import { showResults, useResults } from '../../state/results';
 import { confirmAction, useUi } from '../../state/ui';
 import { Button, IconButton } from '../../ui/controls';
 import { type FileHits, replaceInFiles, searchProject } from './replace';
+import { t, msg, type MessageKey, tMessage } from '../../i18n';
 
-const toggles: { key: keyof SearchOptions; label: string; text: string }[] = [
-  { key: 'caseSensitive', label: 'Match case', text: 'Aa' },
-  { key: 'wholeWord', label: 'Whole word', text: 'Word' },
-  { key: 'regex', label: 'Regular expression', text: '.*' },
+const toggles: { key: keyof SearchOptions; label: MessageKey; text: string }[] = [
+  { key: 'caseSensitive', label: msg('Match case'), text: 'Aa' },
+  { key: 'wholeWord', label: msg('Whole word'), text: 'Word' },
+  { key: 'regex', label: msg('Regular expression'), text: '.*' },
 ];
 
 export function SearchPanel() {
@@ -45,44 +46,44 @@ export function SearchPanel() {
 
   const replace = async (paths: string[], count: number) => {
     const ok = await confirmAction(
-      'Replace?', `Replace ${count} match${count === 1 ? '' : 'es'} in ${paths.length} file${paths.length === 1 ? '' : 's'}.`, 'Replace',
+      t('Replace?'), t('Replace {count} matches in {files} files.', { count, files: paths.length }), t('Replace'),
     );
     if (!ok) return;
     const result = await replaceInFiles(paths, query, options, replacement);
     const { notify } = useUi.getState();
-    if (result.failed.length) notify(`Could not replace in ${result.failed.join(', ')}`, 'error');
-    else notify(`Replaced in ${result.changed} file${result.changed === 1 ? '' : 's'}.`);
+    if (result.failed.length) notify(t('Could not replace in {files}', { files: result.failed.join(', ') }), 'error');
+    else notify(t(result.changed === 1 ? 'Replaced in {n} file.' : 'Replaced in {n} files.', { n: result.changed }));
     setVersion((v) => v + 1);
   };
 
   return (
     <div className="panel">
       <div className="panel-header">
-        <h3>Search</h3>
-        <IconButton icon="sliders" label="Toggle replace" pressed={showReplace} onClick={() => setShowReplace((v) => !v)} />
+        <h2>{t('Search')}</h2>
+        <IconButton icon="sliders" label={t('Toggle replace')} pressed={showReplace} onClick={() => setShowReplace((v) => !v)} />
       </div>
       <div className="search-form">
         <input
-          type="search" aria-label="Search in project" placeholder="Search in project" value={query}
+          type="search" aria-label={t('Search in project')} placeholder={t('Search in project')} value={query}
           onChange={(e) => {
             setQuery(e.target.value);
             showResults('', []);
           }}
         />
         <div className="search-options">
-          {toggles.map((t) => (
+          {toggles.map((o) => (
             <button
-              key={t.key} type="button" className="chip" title={t.label} aria-label={t.label}
-              aria-pressed={options[t.key]} onClick={() => setOptions((o) => ({ ...o, [t.key]: !o[t.key] }))}
+              key={o.key} type="button" className="chip" title={t(o.label)} aria-label={t(o.label)}
+              aria-pressed={options[o.key]} onClick={() => setOptions((current) => ({ ...current, [o.key]: !current[o.key] }))}
             >
-              {t.text}
+              {tMessage(o.text)}
             </button>
           ))}
         </div>
         {showReplace && (
           <>
-            <input aria-label="Replace with" placeholder="Replace with" value={replacement} onChange={(e) => setReplacement(e.target.value)} />
-            <Button disabled={total === 0} onClick={() => void replace(found.map((f) => f.path), total)}>Replace all</Button>
+            <input aria-label={t('Replace with')} placeholder={t('Replace with')} value={replacement} onChange={(e) => setReplacement(e.target.value)} />
+            <Button disabled={total === 0} onClick={() => void replace(found.map((f) => f.path), total)}>{t('Replace all')}</Button>
           </>
         )}
         {error && <p className="field-error" role="alert">{error}</p>}
@@ -99,13 +100,13 @@ export function SearchPanel() {
             ))}
           </>
         )}
-        {query !== '' && !error && <p className="list-title">{total} result{total === 1 ? '' : 's'}</p>}
+        {query !== '' && !error && <p className="list-title">{t(total === 1 ? '{n} result' : '{n} results', { n: total })}</p>}
         {found.map((file) => (
           <div key={file.path}>
             <div className="list-group">
               <span className="ellipsis">{file.path}</span>
               <span className="list-meta">{file.hits.length}</span>
-              {showReplace && <Button tone="quiet" onClick={() => void replace([file.path], file.hits.length)}>Replace</Button>}
+              {showReplace && <Button tone="quiet" onClick={() => void replace([file.path], file.hits.length)}>{t('Replace')}</Button>}
             </div>
             {file.hits.map((h, i) => (
               <button key={i} type="button" className="list-row" onClick={() => void revealSource(file.path, h.line, h.column)}>

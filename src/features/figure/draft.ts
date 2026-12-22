@@ -6,6 +6,7 @@ import {
 import type { BuildOutput } from '../../lib/builderApply';
 import { extension } from '../../lib/paths';
 import type { BuilderRequest } from '../../state/builder';
+import { t } from '../../i18n';
 
 export type Draft = Omit<FigureModel, 'source'>;
 export interface Base { draft: Draft; original: FigureModel | null }
@@ -22,7 +23,7 @@ export function load(request: BuilderRequest): Base | { reason: string } {
   }
   const parsed = parseFigure(request.text, { from: request.object.from, to: request.object.to });
   if (!parsed.ok) return { reason: parsed.reason };
-  if (!parsed.model.items.length) return { reason: 'the figure has no \\includegraphics (it may be drawn with code)' };
+  if (!parsed.model.items.length) return { reason: t('the figure has no \\includegraphics (it may be drawn with code)') };
   const { source: _, ...draft } = parsed.model;
   return { original: parsed.model, draft };
 }
@@ -98,7 +99,7 @@ export function packagesFor(draft: Draft): string[] {
 export function build(request: BuilderRequest, base: Base, draft: Draft): Result {
   if (!draft.items.length) return { output: null, source: '', problem: null };
   const svg = draft.items.some((i) => extension(i.path) === 'svg');
-  const problem = svg ? 'pdfLaTeX cannot include SVG files. Export the image as PDF or PNG and use that instead.' : null;
+  const problem = svg ? t('pdfLaTeX cannot include SVG files. Export the image as PDF or PNG and use that instead.') : null;
   try {
     const model = modelOf(draft);
     const packages = packagesFor(model);

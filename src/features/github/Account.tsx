@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { cancelSignIn, signOut, startSignIn, useGithub, signInWithToken as submitToken } from '../../state/github';
 import { Button } from '../../ui/controls';
 import { CopyButton, GithubLink } from './Link';
+import { t } from '../../i18n';
 
 function useRemaining(deadline: number): string {
   const [now, setNow] = useState(Date.now);
@@ -20,15 +21,15 @@ function DeviceCodeStep() {
   const { code, problem } = signIn;
   return (
     <div className="stack device-code">
-      <p>Open the page below in your browser and enter this code.</p>
+      <p>{t('Open the page below in your browser and enter this code.')}</p>
       <div className="device-row">
-        <output className="user-code" aria-label="Sign-in code">{code.userCode}</output>
-        <CopyButton text={code.userCode} label="Copy code" what="Code" />
+        <output className="user-code" aria-label={t('Sign-in code')}>{code.userCode}</output>
+        <CopyButton text={code.userCode} label={t('Copy code')} what={t('Code')} />
       </div>
-      <GithubLink url={code.verificationUri} label="Open GitHub" />
-      <p className="hint">Waiting for you to approve. The code expires in <span data-testid="countdown">{remaining}</span>.</p>
+      <GithubLink url={code.verificationUri} label={t('Open GitHub')} />
+      <p className="hint">{t('Waiting for you to approve. The code expires in')}{' '}<span data-testid="countdown">{remaining}</span>.</p>
       {problem && <p className="field-error" role="alert">{problem}</p>}
-      <div><Button onClick={cancelSignIn}>Cancel sign-in</Button></div>
+      <div><Button onClick={cancelSignIn}>{t('Cancel sign-in')}</Button></div>
     </div>
   );
 }
@@ -47,12 +48,12 @@ function TokenForm() {
   };
   return (
     <details className="token-form">
-      <summary>Use a personal access token instead</summary>
+      <summary>{t('Use a personal access token instead')}</summary>
       <div className="stack">
-        <p className="hint">Create a token with the “repo” scope on GitHub. It is kept in your system’s credential store, never in a file.</p>
+        <p className="hint">{t('Create a token with the “repo” scope on GitHub. It is kept in your system’s credential store, never in a file.')}</p>
         <div className="field-row">
           <label className="field">
-            <span>Personal access token</span>
+            <span>{t('Personal access token')}</span>
             <input
               type="password" autoComplete="off" spellCheck={false} value={token}
               onChange={(e) => setToken(e.target.value)}
@@ -63,7 +64,7 @@ function TokenForm() {
               }}
             />
           </label>
-          <Button disabled={!token.trim() || busy} onClick={() => void submit()}>Sign in with token</Button>
+          <Button disabled={!token.trim() || busy} onClick={() => void submit()}>{t('Sign in with token')}</Button>
         </div>
         {problem && <p className="field-error" role="alert">{problem}</p>}
       </div>
@@ -75,17 +76,17 @@ function TokenForm() {
 export function Account() {
   const auth = useGithub((s) => s.auth);
   const signIn = useGithub((s) => s.signIn);
-  if (!auth) return <p className="hint">Checking GitHub sign-in…</p>;
+  if (!auth) return <p className="hint">{t('Checking GitHub sign-in…')}</p>;
 
   if (auth.account) {
     return (
       <div className="stack">
         <div className="device-row">
-          <span>Signed in to GitHub as <strong>{auth.account.login}</strong></span>
-          <Button onClick={() => void signOut()}>Sign out</Button>
+          <span>{t('Signed in to GitHub as')}{' '}<strong>{auth.account.login}</strong></span>
+          <Button onClick={() => void signOut()}>{t('Sign out')}</Button>
         </div>
         {!auth.account.persistent && (
-          <p className="hint" role="note">No credential store is available, so you will need to sign in again after restarting.</p>
+          <p className="hint" role="note">{t('No credential store is available, so you will need to sign in again after restarting.')}</p>
         )}
       </div>
     );
@@ -95,13 +96,13 @@ export function Account() {
     <div className="stack">
       {signIn.step === 'code' ? <DeviceCodeStep /> : (
         <>
-          {signIn.step === 'expired' && <p className="field-error" role="alert">The code expired before it was approved.</p>}
-          {signIn.step === 'denied' && <p className="field-error" role="alert">Sign-in was denied on GitHub.</p>}
-          {signIn.step === 'failed' && <p className="field-error" role="alert">Sign-in could not start: {signIn.message}</p>}
+          {signIn.step === 'expired' && <p className="field-error" role="alert">{t('The code expired before it was approved.')}</p>}
+          {signIn.step === 'denied' && <p className="field-error" role="alert">{t('Sign-in was denied on GitHub.')}</p>}
+          {signIn.step === 'failed' && <p className="field-error" role="alert">{t('Sign-in could not start: {error}', { error: signIn.message })}</p>}
           {auth.deviceFlowAvailable && (
             <div>
               <Button disabled={signIn.step === 'starting'} onClick={() => void startSignIn()}>
-                {signIn.step === 'idle' || signIn.step === 'starting' ? 'Sign in with GitHub' : 'Try again'}
+                {signIn.step === 'idle' || signIn.step === 'starting' ? t('Sign in with GitHub') : t('Try again')}
               </Button>
             </div>
           )}

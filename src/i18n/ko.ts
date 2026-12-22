@@ -1,0 +1,10 @@
+import { academic } from './ko/academic';
+import { app } from './ko/app';
+import { builders } from './ko/builders';
+import { commandDocs } from './ko/commandDocs';
+import { github } from './ko/github';
+import { model } from './ko/model';
+import { project } from './ko/project';
+import { visual } from './ko/visual';
+
+export const ko = { ...app, ...project, ...builders, ...academic, ...github, ...visual, ...model, ...commandDocs };

@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+export type LanguagePreference = 'system' | 'en' | 'ko';
 export interface Settings {
   theme: ThemePreference;
+  language: LanguagePreference;
   fontSize: number;
   wordWrap: boolean;
   minimap: boolean;
@@ -14,7 +16,7 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
-  theme: 'system', fontSize: 14, wordWrap: true, minimap: false, lineNumbers: true,
+  theme: 'system', language: 'system', fontSize: 14, wordWrap: true, minimap: false, lineNumbers: true,
   autosave: true, autosaveDelayMs: 1200, keybindings: {},
 };
 

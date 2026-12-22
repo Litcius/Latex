@@ -9,6 +9,7 @@ import { backend } from '../../platform/platform';
 import { projectId, refreshTree } from '../../state/project';
 import { sourceTexts } from '../../state/sources';
 import { useUi } from '../../state/ui';
+import { t } from '../../i18n';
 
 export interface Reference { path: string; entry: BibEntry }
 
@@ -30,7 +31,7 @@ export async function takenKeys(): Promise<string[]> {
 function locate(text: string, ref: Reference): BibEntry {
   const same = parseBib(text).entries.filter((e) => e.key === ref.entry.key);
   const found = same.find((e) => e.from === ref.entry.from) ?? same[0];
-  if (!found) throw new Error(`the entry ${ref.entry.key} is no longer there`);
+  if (!found) throw new Error(t('the entry {key} is no longer there', { key: ref.entry.key }));
   return found;
 }
 
@@ -44,13 +45,13 @@ export async function addEntries(path: string | null, entries: readonly Pick<Imp
     if (path === null) {
       await backend().call('fsWriteText', { projectId: projectId(), path: 'references.bib', text: `${blocks.join('\n\n')}\n`, baseRev: null });
       await refreshTree();
-      useUi.getState().notify('Created references.bib. Add it to your document with \\bibliography or \\addbibresource.');
+      useUi.getState().notify(t('Created references.bib. Add it to your document with \\bibliography or \\addbibresource.'));
       return true;
     }
     for (const block of blocks) if (!(await editFile(path, (text) => appendEntry(text, block)))) return false;
     return true;
   } catch (e) {
-    useUi.getState().notify(`Cannot add the reference: ${errorMessage(e)}`, 'error');
+    useUi.getState().notify(t('Cannot add the reference: {error}', { error: errorMessage(e) }), 'error');
     return false;
   }
 }
@@ -71,7 +72,7 @@ export async function insertCitation(key: string): Promise<void> {
   if (!target) return;
   const texts = await sourceTexts(['tex', 'sty', 'cls']);
   const edits = citeAt(target.text, target.cursor, key, citationCommand([...texts.values()]));
-  if (!edits.length) return useUi.getState().notify(`${key} is already cited here.`);
+  if (!edits.length) return useUi.getState().notify(t('{key} is already cited here.', { key }));
   editTarget(target, edits);
 }
 

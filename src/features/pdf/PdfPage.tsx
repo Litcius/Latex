@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { SyncRect } from '../../platform/types';
 import { type PDFDocumentProxy, TextLayer } from './pdfjs';
+import { t } from '../../i18n';
 
 export interface PdfLink { rect: [number, number, number, number]; url?: string; dest?: unknown }
 
@@ -125,7 +126,7 @@ export const PdfPage = memo(function PdfPage({ doc, number, scale, top, width, h
       {links.map((link, i) => (
         <button
           key={`l${i}`} type="button" className="pdf-link"
-          aria-label={link.url ? `External link ${link.url}` : 'Link within the document'}
+          aria-label={link.url ? t('External link {url}', { url: link.url }) : t('Link within the document')}
           style={{ left: link.rect[0], top: link.rect[1], width: link.rect[2], height: link.rect[3] }}
           onClick={(e) => {
             e.stopPropagation();

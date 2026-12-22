@@ -7,6 +7,7 @@ import { confirmAction } from '../state/ui';
 import { Button } from './controls';
 import { Dialog } from './Dialog';
 import './builder.css';
+import { t, tMessage } from '../i18n';
 
 function useMissing(request: BuilderRequest, packages: string[]): string[] {
   const [preamble, setPreamble] = useState<string | null>(null);
@@ -39,7 +40,7 @@ export function BuilderShell({ request, title, output, source, problem, dirty, c
   const note = insertionNote(request, output?.block ?? true);
 
   const close = async () => {
-    if (!dirty || await confirmAction('Discard changes?', 'The changes made in this builder have not been applied.', 'Discard', true)) {
+    if (!dirty || await confirmAction(t('Discard changes?'), t('The changes made in this builder have not been applied.'), t('Discard'), true)) {
       closeBuilder();
     }
   };
@@ -58,11 +59,11 @@ export function BuilderShell({ request, title, output, source, problem, dirty, c
       footer={(
         <>
           <p className="builder-status hint" data-testid="builder-packages">
-            {missing.length ? `Packages to be added: ${missing.join(', ')}` : 'No packages need to be added.'}
+            {missing.length ? t('Packages to be added: {packages}', { packages: missing.join(', ') }) : t('No packages need to be added.')}
           </p>
-          <Button onClick={() => void close()}>Cancel</Button>
+          <Button onClick={() => void close()}>{t('Cancel')}</Button>
           <Button tone="primary" disabled={!output || busy} onClick={() => void apply()}>
-            {editing ? 'Apply changes' : 'Insert'}
+            {editing ? t('Apply changes') : t('Insert')}
           </Button>
         </>
       )}
@@ -71,10 +72,10 @@ export function BuilderShell({ request, title, output, source, problem, dirty, c
       {(problem || note) && <p className="builder-note" role="status">{problem || note}</p>}
       <div className="builder-main">
         <div className="builder-work">{children}</div>
-        <aside className="builder-source" aria-label="Generated LaTeX">
+        <aside className="builder-source" aria-label={t('Generated LaTeX')}>
           <h3>LaTeX</h3>
           <pre tabIndex={0} data-testid="builder-source">{source}</pre>
-          <Button tone="quiet" onClick={() => void navigator.clipboard?.writeText(source)}>Copy</Button>
+          <Button tone="quiet" onClick={() => void navigator.clipboard?.writeText(source)}>{t('Copy')}</Button>
         </aside>
       </div>
     </Dialog>
@@ -92,13 +93,13 @@ export function Unsupported({ request, title, reason }: { request: BuilderReques
       title={title} onClose={closeBuilder} size="small"
       footer={(
         <>
-          <Button onClick={closeBuilder}>Close</Button>
-          <Button tone="primary" data-autofocus onClick={edit}>Edit source</Button>
+          <Button onClick={closeBuilder}>{t('Close')}</Button>
+          <Button tone="primary" data-autofocus onClick={edit}>{t('Edit source')}</Button>
         </>
       )}
     >
-      <p>This cannot be edited visually without risking its content: {reason}.</p>
-      <p className="hint">The source is left exactly as it is.</p>
+      <p>{t('This cannot be edited visually without risking its content: {reason}.', { reason: tMessage(reason) })}</p>
+      <p className="hint">{t('The source is left exactly as it is.')}</p>
     </Dialog>
   );
 }

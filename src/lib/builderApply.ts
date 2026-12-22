@@ -10,6 +10,7 @@ import { findDoc, getBuffer, getDoc, openDocument } from '../state/documents';
 import { revealSource } from '../state/editor';
 import { projectId, useProject } from '../state/project';
 import { useUi } from '../state/ui';
+import { msg, t } from '../i18n';
 
 export interface BuildOutput {
   /** for an existing object: edits against `request.text`, inside the object */
@@ -22,8 +23,8 @@ export interface BuildOutput {
 
 export type ApplyResult = { ok: true } | { ok: false; reason: string };
 
-const CHANGED = 'The source changed while the builder was open and the original can no longer be located safely. '
-  + 'Nothing was overwritten. Copy the LaTeX from the source pane, or close the builder and open it again.';
+const CHANGED = msg('The source changed while the builder was open and the original can no longer be located safely.');
+const NOTHING = msg('Nothing was overwritten. Copy the LaTeX from the source pane, or close the builder and open it again.');
 
 const occurrences = (text: string, part: string): number[] => {
   const out: number[] = [];
@@ -90,17 +91,17 @@ export function missingPackages(preamble: string | null, packages: string[]): st
 export async function applyBuild(request: BuilderRequest, output: BuildOutput): Promise<ApplyResult> {
   const doc = getDoc(request.docId);
   const buffer = doc && getBuffer(doc.id);
-  if (!doc || !buffer) return { ok: false, reason: 'The file is no longer open. Nothing was changed.' };
-  if (doc.conflict) return { ok: false, reason: 'The file changed on disk. Resolve the conflict first.' };
+  if (!doc || !buffer) return { ok: false, reason: t('The file is no longer open. Nothing was changed.') };
+  if (doc.conflict) return { ok: false, reason: t('The file changed on disk. Resolve the conflict first.') };
   const unchanged = output.edits && output.edits.length === 0;
   if (unchanged && !output.packages.length) return { ok: true };
   const current = buffer.getText();
   const edits = relocate(request, current, output);
-  if (!edits) return { ok: false, reason: CHANGED };
+  if (!edits) return { ok: false, reason: t(CHANGED) + ' ' + t(NOTHING) };
   const warn = (text: string) => useUi.getState().notify(text, 'error');
   const preamble = unchanged ? null : await preambleSource(doc.path, current);
   // the await above may have let the buffer move on
-  if (buffer.getText() !== current) return { ok: false, reason: CHANGED };
+  if (buffer.getText() !== current) return { ok: false, reason: t(CHANGED) + ' ' + t(NOTHING) };
   let elsewhere = false;
   if (preamble?.path === doc.path) {
     edits.push(...ensurePackages(current, output.packages));
@@ -113,14 +114,14 @@ export async function applyBuild(request: BuilderRequest, output: BuildOutput): 
     try {
       const root = preamble && await openDocument(preamble.path, { activate: false });
       const rootBuffer = root && getBuffer(root.id);
-      if (!rootBuffer) warn(`Add these packages to your preamble: ${output.packages.join(', ')}`);
+      if (!rootBuffer) warn(t('Add these packages to your preamble: {packages}', { packages: output.packages.join(', ') }));
       else {
         const additions = ensurePackages(rootBuffer.getText(), output.packages);
         rootBuffer.applyEdits(additions);
-        if (additions.length) useUi.getState().notify(`Added packages to ${preamble!.path}.`);
+        if (additions.length) useUi.getState().notify(t('Added packages to {path}.', { path: preamble!.path }));
       }
     } catch (e) {
-      warn(`Could not add packages to the root document: ${errorMessage(e)}`);
+      warn(t('Could not add packages to the root document: {error}', { error: errorMessage(e) }));
     }
   }
   if (edits.length) {

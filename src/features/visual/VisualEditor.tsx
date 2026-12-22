@@ -5,7 +5,7 @@ import {
 import { type DragEvent, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { openNewBuilder, openVisualEditor } from '../../state/builder';
-import { type Doc, getBuffer, openDocument } from '../../state/documents';
+import { type Doc, getBuffer, openDocument, raiseConflict } from '../../state/documents';
 import { revealSource, useEditor } from '../../state/editor';
 import { syncForward } from '../../state/synctex';
 import { useUi } from '../../state/ui';
@@ -19,6 +19,7 @@ import { Inspector } from './Inspector';
 import { advance, initialState, newKey, type ViewState } from './state';
 import { useVirtual } from './virtual';
 import './visual.css';
+import { t } from '../../i18n';
 
 const position = (text: string, offset: number) => {
   let line = 1;
@@ -56,8 +57,8 @@ export default function VisualEditor({ doc }: { doc: Doc }) {
   if (!/\.(tex|ltx)$/i.test(doc.path)) {
     return (
       <div className="visual-fallback">
-        <p>Visual mode works with <code>.tex</code> files. {doc.path} is edited as source so that nothing in it can be lost.</p>
-        <Button onClick={() => useUi.getState().setLayout({ editor: 'source', ...(useUi.getState().mode === 'visual' && { mode: 'source' }) })}>Edit source</Button>
+        <p>{t('Visual mode works with')}{' '}<code>.tex</code> {t('files. {path} is edited as source so that nothing in it can be lost.', { path: doc.path })}</p>
+        <Button onClick={() => useUi.getState().setLayout({ editor: 'source', ...(useUi.getState().mode === 'visual' && { mode: 'source' }) })}>{t('Edit source')}</Button>
       </div>
     );
   }
@@ -69,6 +70,8 @@ function SourceEditor({ api, anchor, group, onClose }: {
   api: VisualApi; anchor: { from: number; text: string }; group: string; onClose: () => void;
 }) {
   const known = useRef(anchor);
+  /** the document `known` was last seen in */
+  const base = useRef(api.source());
   const [text, setText] = useState(anchor.text);
   const source = api.source();
   // edits elsewhere move the block; a change inside it ends this editor
@@ -77,18 +80,24 @@ function SourceEditor({ api, anchor, group, onClose }: {
     if (found >= 0 && found === source.lastIndexOf(known.current.text)) known.current = { from: found, text: known.current.text };
   }
   const stale = !source.startsWith(known.current.text, known.current.from);
+  if (!stale) base.current = source;
   useEffect(() => {
     if (stale) onClose();
   }, [stale, onClose]);
   return (
     <div className="source-block">
       <textarea
-        autoFocus aria-label="Block source" spellCheck={false} value={text} rows={Math.min(30, text.split('\n').length + 1)}
+        autoFocus aria-label={t('Block source')} spellCheck={false} value={text} rows={Math.min(30, text.split('\n').length + 1)}
         onChange={(e) => {
           const next = e.target.value;
           const { from, text: old } = known.current;
           const eol = old.includes('\r\n') || api.source().includes('\r\n') ? '\r\n' : '\n';
           const value = next.replace(/\r?\n/g, eol);
+          // replaced from outside and not yet redrawn: keep what was typed as the other side of a conflict
+          if (!api.source().startsWith(old, from)) {
+            api.conflict(base.current.slice(0, from) + value + base.current.slice(from + old.length));
+            return onClose();
+          }
           let a = 0;
           while (a < old.length && a < value.length && old[a] === value[a]) a++;
           let b = 0;
@@ -96,12 +105,13 @@ function SourceEditor({ api, anchor, group, onClose }: {
           known.current = { from, text: value };
           setText(next);
           api.apply([{ from: from + a, to: from + old.length - b, insert: value.slice(a, value.length - b) }], { group });
+          base.current = api.source();
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) onClose();
         }}
       />
-      <Button onClick={onClose}>Done</Button>
+      <Button onClick={onClose}>{t('Done')}</Button>
     </div>
   );
 }
@@ -302,6 +312,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
   const api = useMemo<VisualApi>(() => ({
     source: () => buffer.getText(),
     apply,
+    conflict: (mine) => void raiseConflict(doc.id, mine),
     undo: () => { buffer.undo(); sync(); },
     redo: () => { buffer.redo(); sync(); },
     commit: () => buffer.applyEdits([{ from: 0, to: 0, insert: '' }]),
@@ -309,7 +320,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     focused: () => { focus.current = null; },
     caret: setCursor,
     openBuilder: (offset) => openVisualEditor(offset),
-    openFile: (path) => void openDocument(path).catch(() => useUi.getState().notify(`${path} was not found in the project.`, 'error')),
+    openFile: (path) => void openDocument(path).catch(() => useUi.getState().notify(t('{path} was not found in the project.', { path }), 'error')),
     moveSelection: (by) => {
       let next = indexOfKey(selectedRef.current) + by;
       while (latest.current.blocks[next]?.id === 'end') next += by;
@@ -320,46 +331,49 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     slash: (anchor) => setMenu({ x: anchor.x, y: anchor.bottom, after: selectedRef.current }),
     draft: () => draftAfter(selectedRef.current),
     createDraft,
-  }), [buffer, apply, sync, setCursor, focusBlock, moveBy, draftAfter, createDraft]);
+    insert: (kind) => insert(kind, selectedRef.current),
+  }), [buffer, doc.id, apply, sync, setCursor, focusBlock, moveBy, draftAfter, createDraft, insert]);
 
   /* ---------- the list on screen ---------- */
 
-  const numbers = useMemo(() => sectionNumbers(state.blocks), [state.blocks]);
+  // derived from the order and kind of blocks only, so that typing does not recompute them
+  const structure = useMemo(() => state.blocks, [state.shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  const numbers = useMemo(() => sectionNumbers(structure), [structure]);
   const counters = useMemo(() => {
     const count = { equation: 0, table: 0, figure: 0 };
-    return state.blocks.map((b) => {
+    return structure.map((b) => {
       if (b.kind === 'equation' && b.meta.env && !b.meta.env.endsWith('*') && b.meta.env !== 'displaymath') return String(++count.equation);
       if ((b.kind === 'table' && b.meta.env?.startsWith('table')) || b.kind === 'figure') return String(++count[b.kind]);
       return undefined;
     });
-  }, [state.blocks]);
+  }, [structure]);
 
+  /** what is listed; `index` is -1 for the new paragraph that is not in the source */
   const items = useMemo(() => {
-    const out: { key: number; index: number; block: Block }[] = [];
+    const out: { key: number; index: number; after: number }[] = [];
     let hiddenUntil = -1;
-    const draftItem = (at: number) => ({
-      key: draft!.key, index: -1,
-      block: { id: 'draft', kind: 'paragraph', from: at, to: at, contentFrom: at, contentTo: at, meta: {}, editable: true } as Block,
-    });
-    state.blocks.forEach((block, index) => {
+    structure.forEach((block, index) => {
       if (index <= hiddenUntil) return;
-      if (collapsed.has(state.keys[index]!)) hiddenUntil = sectionEnd(state.blocks, index);
-      if (block.id !== 'end' && block.id !== 'blank') out.push({ key: state.keys[index]!, index, block });
-      if (draft && draft.after === state.keys[index] && !state.keys.includes(draft.key)) out.push(draftItem(block.contentTo));
+      if (collapsed.has(state.keys[index]!)) hiddenUntil = sectionEnd(structure, index);
+      if (block.id !== 'end' && block.id !== 'blank') out.push({ key: state.keys[index]!, index, after: index });
+      if (draft && draft.after === state.keys[index] && !state.keys.includes(draft.key)) out.push({ key: draft.key, index: -1, after: index });
     });
-    if (!out.some((i) => i.block.id !== 'preamble') && !(draft && out.some((i) => i.key === draft.key))) {
-      // an empty document body: offer a place to type
-      const preamble = state.blocks.find((b) => b.id === 'preamble');
-      const at = preamble ? preamble.contentTo : state.source.length;
-      out.push({ key: draft?.key ?? 0, index: -1, block: { id: 'draft', kind: 'paragraph', from: at, to: at, contentFrom: at, contentTo: at, meta: {}, editable: true } });
+    // an empty document body: offer a place to type
+    if (!out.some((i) => i.index < 0 || structure[i.index]!.id !== 'preamble')) {
+      out.push({ key: draft?.key ?? 0, index: -1, after: structure.findIndex((b) => b.id === 'preamble') });
     }
     return out;
-  }, [state, collapsed, draft]);
+  }, [structure, state.keys, collapsed, draft]);
+  const blockOf = (item: { index: number; after: number }): Block => {
+    if (item.index >= 0) return state.blocks[item.index]!;
+    const at = item.after >= 0 ? state.blocks[item.after]!.contentTo : state.source.length;
+    return { id: 'draft', kind: 'paragraph', from: at, to: at, contentFrom: at, contentTo: at, meta: {}, editable: true };
+  };
 
   const itemKeys = useMemo(() => items.map((i) => String(i.key)), [items]);
   const estimate = useCallback((i: number) => {
-    const b = items[i]!.block;
-    return HEIGHTS[b.kind] ?? 34 + Math.floor((b.contentTo - b.contentFrom) / 80) * 22;
+    const b = latest.current.blocks[items[i]!.index];
+    return b ? HEIGHTS[b.kind] ?? 34 + Math.floor((b.contentTo - b.contentFrom) / 80) * 22 : 34;
   }, [items]);
   const virtual = useVirtual(scroller, itemKeys, estimate);
   const revealRef = useRef(virtual.reveal);
@@ -396,7 +410,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
       run: (action) => {
         const key = { bold: 'b', italic: 'i' }[action as 'bold'];
         if (key) document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true }));
-        else useUi.getState().notify('Switch to Source mode for this command.');
+        else useUi.getState().notify(t('Switch to Source mode for this command.'));
       },
     });
     return () => {
@@ -459,11 +473,13 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     <ApiContext.Provider value={api}>
       <SourceContext.Provider value={state.source}>
       <div className={`visual${inspecting ? ' inspecting' : ''}`} data-testid="visual-editor">
-        <Button className="inspector-toggle" aria-pressed={inspecting} onClick={() => setInspecting((v) => !v)}>Properties</Button>
+        <Button className="inspector-toggle" aria-pressed={inspecting} onClick={() => setInspecting((v) => !v)}>{t('Properties')}</Button>
         <div className="visual-scroll" ref={scroller} onKeyDown={onKeyDown}>
-          <div className="visual-page" role="list" aria-label="Document blocks">
+          <div className="visual-page" role="list" aria-label={t('Document blocks')}>
             <div style={{ height: virtual.before }} />
-            {items.slice(virtual.start, virtual.end).map(({ key, index, block }) => {
+            {items.slice(virtual.start, virtual.end).map((item) => {
+              const { key, index } = item;
+              const block = blockOf(item);
               const movable = index >= 0 && block.id !== 'preamble';
               const isEditing = editing?.key === key;
               return (
@@ -494,7 +510,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
                   {movable && (
                     <div className="block-gutter">
                       <span
-                        className="block-handle" draggable role="button" aria-label="Drag to move block" title="Drag to move (Alt+Shift+Up/Down)"
+                        className="block-handle" draggable role="button" aria-label={t('Drag to move block')} title={t('Drag to move (Alt+Shift+Up/Down)')}
                         onDragStart={(e) => {
                           dragged.current = index;
                           e.dataTransfer.setData('text/plain', 'block');
@@ -512,7 +528,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
                       {block.kind === 'section' && (
                         <button
                           type="button" className="block-collapse" aria-expanded={!collapsed.has(key)}
-                          aria-label={collapsed.has(key) ? 'Expand section' : 'Collapse section'}
+                          aria-label={collapsed.has(key) ? t('Expand section') : t('Collapse section')}
                           onClick={() => setCollapsed((c) => {
                             const next = new Set(c);
                             if (!next.delete(key)) next.add(key);
@@ -534,7 +550,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
                   )}
                   {block.id !== 'draft' && (
                     <button
-                      type="button" className="block-add" aria-label="Insert block below" aria-haspopup="menu"
+                      type="button" className="block-add" aria-label={t('Insert block below')} aria-haspopup="menu"
                       onClick={(e) => {
                         const box = e.currentTarget.getBoundingClientRect();
                         setMenu({ x: box.left, y: box.bottom, after: key });
@@ -564,9 +580,9 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
         />
         {menu && (
           <Menu
-            x={menu.x} y={menu.y} label="Insert block" onClose={() => setMenu(null)}
+            x={menu.x} y={menu.y} label={t('Insert block')} onClose={() => setMenu(null)}
             items={INSERTABLE.map((item) => ({
-              label: item.label,
+              label: t(item.label),
               run: () => insert(item.id, menu.after),
             }))}
           />

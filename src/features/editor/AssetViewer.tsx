@@ -6,6 +6,7 @@ import { backend } from '../../platform/platform';
 import type { Doc } from '../../state/documents';
 import { projectId } from '../../state/project';
 import { PdfView } from '../pdf';
+import { t } from '../../i18n';
 
 type Asset = { url: string } | { pdf: Uint8Array<ArrayBuffer> } | { error: string } | null;
 
@@ -28,7 +29,7 @@ export function AssetViewer({ doc }: { doc: Doc }) {
     };
   }, [doc.path, doc.kind, doc.tick]);
 
-  if (!asset) return <p className="empty">Loading…</p>;
+  if (!asset) return <p className="empty">{t('Loading…')}</p>;
   if ('error' in asset) return <p className="empty" role="alert">{asset.error}</p>;
   if ('pdf' in asset) return <PdfView data={asset.pdf} />;
   return <div className="image-viewer"><img src={asset.url} alt={doc.path} /></div>;

@@ -6,6 +6,7 @@ import { appendBuildOutput, loadPdf, resetBuild, startAutoCompile } from './buil
 import { flushAll, handleFsChanged, hasUnsaved, loadRecovery, openDocument, resetDocuments, useDocuments } from './documents';
 import { invalidateSources } from './sources';
 import { confirmAction, useUi } from './ui';
+import { t } from '../i18n';
 
 interface ProjectState {
   info: ProjectInfo | null;
@@ -31,7 +32,7 @@ export async function loadRecents(): Promise<void> {
   try {
     useProject.setState({ recents: await backend().call('projectRecent', {}) });
   } catch (e) {
-    fail('Cannot list recent projects', e);
+    fail(t('Cannot list recent projects'), e);
   }
 }
 
@@ -42,7 +43,7 @@ export async function refreshTree(): Promise<void> {
     const tree = await backend().call('fsTree', { projectId: id });
     if (projectId() === id) useProject.setState({ tree });
   } catch (e) {
-    fail('Cannot read the project folder', e);
+    fail(t('Cannot read the project folder'), e);
   }
 }
 
@@ -50,9 +51,9 @@ export async function refreshTree(): Promise<void> {
 export async function ensureFlushed(): Promise<boolean> {
   if (await flushAll()) return true;
   return confirmAction(
-    'Unsaved changes',
-    'Some files could not be saved. Their recovery copies are kept and offered the next time the project opens.',
-    'Close anyway',
+    t('Unsaved changes'),
+    t('Some files could not be saved. Their recovery copies are kept and offered the next time the project opens.'),
+    t('Close anyway'),
     true,
   );
 }
@@ -68,12 +69,12 @@ export async function openProject(load: () => Promise<ProjectInfo>): Promise<boo
     useProject.setState({ info, tree: null });
     await refreshTree();
     const main = info.config.rootDocument ?? info.rootCandidates[0];
-    if (main) await openDocument(main).catch((e: unknown) => fail(`Cannot open ${main}`, e));
+    if (main) await openDocument(main).catch((e: unknown) => fail(t('Cannot open {path}', { path: main }), e));
     await loadRecovery();
     await loadPdf();
     return true;
   } catch (e) {
-    fail('Cannot open the project', e);
+    fail(t('Cannot open the project'), e);
     return false;
   } finally {
     useProject.setState({ busy: false });
@@ -102,7 +103,7 @@ export async function setConfig(patch: Partial<BuildConfig>): Promise<boolean> {
     useProject.setState({ info: next });
     return true;
   } catch (e) {
-    fail('Cannot save the build settings', e);
+    fail(t('Cannot save the build settings'), e);
     return false;
   }
 }
@@ -111,7 +112,7 @@ export async function setTrust(trusted: boolean): Promise<void> {
   try {
     useProject.setState({ info: await backend().call('projectSetTrust', { projectId: projectId(), trusted }) });
   } catch (e) {
-    fail('Cannot change trust', e);
+    fail(t('Cannot change trust'), e);
   }
 }
 

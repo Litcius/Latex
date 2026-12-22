@@ -2,7 +2,8 @@
 import { useMemo, useRef, useState } from 'react';
 import type { BuildOutput } from '../../lib/builderApply';
 import { drawingEdits, locateDrawing, wrapDrawing, type Wrapper } from '../../lib/drawn';
-import { exportDrawing } from '../../lib/exportDrawing';
+import { exportDrawing, exportPdf } from '../../lib/exportDrawing';
+import { reportPdfExport } from '../../state/drawingExport';
 import { errorMessage } from '../../platform/backend';
 import type { BuilderRequest } from '../../state/builder';
 import { useUi } from '../../state/ui';
@@ -15,12 +16,13 @@ import { diagramProblem, fromTikz, toTikz } from './tikz';
 import { type Diagram, SHAPES } from './types';
 import { useHistory } from './useHistory';
 import './diagram.css';
+import { t, msg, type MessageKey } from '../../i18n';
 
 interface Base { diagram: Diagram; at: Wrapper | null }
 
-const ALIGN: [Alignment, string][] = [
-  ['left', 'Left edges'], ['center', 'Centres (vertical line)'], ['right', 'Right edges'], ['top', 'Top edges'],
-  ['middle', 'Middles (horizontal line)'], ['bottom', 'Bottom edges'], ['spreadX', 'Spread across'], ['spreadY', 'Spread down'],
+const ALIGN: [Alignment, MessageKey][] = [
+  ['left', msg('Left edges')], ['center', msg('Centres (vertical line)')], ['right', msg('Right edges')], ['top', msg('Top edges')],
+  ['middle', msg('Middles (horizontal line)')], ['bottom', msg('Bottom edges')], ['spreadX', msg('Spread across')], ['spreadY', msg('Spread down')],
 ];
 
 function load(request: BuilderRequest): Base | { reason: string } {
@@ -34,7 +36,7 @@ function load(request: BuilderRequest): Base | { reason: string } {
 
 export default function DiagramBuilder({ request }: { request: BuilderRequest }) {
   const base = useMemo(() => load(request), [request]);
-  if ('reason' in base) return <Unsupported request={request} title="Diagram builder" reason={base.reason} />;
+  if ('reason' in base) return <Unsupported request={request} title={t('Diagram builder')} reason={base.reason} />;
   return <Builder request={request} base={base} />;
 }
 
@@ -77,44 +79,47 @@ function Builder({ request, base }: { request: BuilderRequest; base: Base }) {
     const copy = svg.current.cloneNode(true) as SVGSVGElement;
     copy.querySelectorAll('.grid, .selection').forEach((e) => e.remove());
     try {
-      useUi.getState().notify(`Saved ${await exportDrawing(copy, 'diagram', type)}`);
+      useUi.getState().notify(t('Saved {path}', { path: await exportDrawing(copy, 'diagram', type) }));
     } catch (e) {
-      useUi.getState().notify(`Could not export: ${errorMessage(e)}`, 'error');
+      useUi.getState().notify(t('Could not export: {error}', { error: errorMessage(e) }), 'error');
     }
   };
 
+  const savePdf = () => reportPdfExport(() => exportPdf(code, made.packages, 'diagram'), () => void savePdf());
+
   return (
     <BuilderShell
-      request={request} title="Diagram builder" output={output} source={source} dirty={dirty}
+      request={request} title={t('Diagram builder')} output={output} source={source} dirty={dirty}
       problem={dirty || request.object ? problem : null}
     >
-      <div className="tool-row" role="toolbar" aria-label="Add shapes">
+      <div className="tool-row" role="toolbar" aria-label={t('Add shapes')}>
         <div className="tool-group">
-          {SHAPES.map(([shape, name], i) => <Button key={shape} data-autofocus={i === 0 || undefined} onClick={() => add(shape)}>{name}</Button>)}
-          <Button onClick={() => history.set(addAxes)}>Axes</Button>
+          {SHAPES.map(([shape, name], i) => <Button key={shape} data-autofocus={i === 0 || undefined} onClick={() => add(shape)}>{t(name)}</Button>)}
+          <Button onClick={() => history.set(addAxes)}>{t('Axes')}</Button>
         </div>
       </div>
-      <div className="tool-row" role="toolbar" aria-label="Arrange">
+      <div className="tool-row" role="toolbar" aria-label={t('Arrange')}>
         <div className="tool-group">
-          <Button disabled={!history.canUndo} onClick={history.undo}>Undo</Button>
-          <Button disabled={!history.canRedo} onClick={history.redo}>Redo</Button>
-          <Button disabled={!chosen.size && selection.edge === null} onClick={remove}>Delete</Button>
+          <Button disabled={!history.canUndo} onClick={history.undo}>{t('Undo')}</Button>
+          <Button disabled={!history.canRedo} onClick={history.redo}>{t('Redo')}</Button>
+          <Button disabled={!chosen.size && selection.edge === null} onClick={remove}>{t('Delete')}</Button>
         </div>
         <div className="tool-group">
           <label>
-            Align
+            {t('Align')}
             <select
               value="" disabled={chosen.size < 2}
               onChange={(e) => history.set((d) => align(d, chosen, e.target.value as Alignment))}
             >
-              <option value="">{chosen.size < 2 ? 'Select two or more' : 'Choose…'}</option>
-              {ALIGN.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              <option value="">{chosen.size < 2 ? t('Select two or more') : t('Choose…')}</option>
+              {ALIGN.map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
             </select>
           </label>
         </div>
         <div className="tool-group">
-          <Button disabled={Boolean(problem)} onClick={() => void save('svg')}>Export SVG</Button>
-          <Button disabled={Boolean(problem)} onClick={() => void save('png')}>Export PNG</Button>
+          <Button disabled={Boolean(problem)} onClick={() => void save('svg')}>{t('Export SVG')}</Button>
+          <Button disabled={Boolean(problem)} onClick={() => void save('png')}>{t('Export PNG')}</Button>
+          <Button disabled={Boolean(problem)} onClick={() => void savePdf()}>{t('Export PDF file')}</Button>
         </div>
       </div>
       <Canvas
@@ -122,13 +127,15 @@ function Builder({ request, base }: { request: BuilderRequest; base: Base }) {
         onMove={(ids, dx, dy, key) => history.set((d) => move(d, new Set(ids), dx, dy), key)}
         onUndo={history.undo} onRedo={history.redo}
       />
-      <Inspector diagram={diagram} selection={selection} change={history.set} onSelect={setSelection} />
-      {(!base.at || base.at.figure) && (
-        <div className="props">
-          <label className="field field-wide"><span>Caption</span><input value={caption} onChange={(e) => setCaption(e.target.value)} /></label>
-          <label className="field"><span>Label</span><input value={label} placeholder="fig:diagram" onChange={(e) => setLabel(e.target.value)} /></label>
-        </div>
-      )}
+      <div className="builder-options">
+        <Inspector diagram={diagram} selection={selection} change={history.set} onSelect={setSelection} />
+        {(!base.at || base.at.figure) && (
+          <div className="props">
+            <label className="field field-wide"><span>{t('Caption')}</span><input value={caption} onChange={(e) => setCaption(e.target.value)} /></label>
+            <label className="field"><span>{t('Label')}</span><input value={label} placeholder="fig:diagram" onChange={(e) => setLabel(e.target.value)} /></label>
+          </div>
+        )}
+      </div>
     </BuilderShell>
   );
 }

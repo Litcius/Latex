@@ -8,6 +8,7 @@ import { Dialog } from '../../ui/Dialog';
 import { Account } from './Account';
 import { repositoryName } from './names';
 import { RepositoryFields } from './RepositoryFields';
+import { t } from '../../i18n';
 
 const close = () => useUi.getState().openDialog(null);
 
@@ -23,18 +24,18 @@ export function ConnectDialog() {
     if (!ready) return;
     if (await connectRepository(name.trim(), isPrivate)) {
       close();
-      useUi.getState().notify('The project is now on GitHub.');
+      useUi.getState().notify(t('The project is now on GitHub.'));
     }
   };
 
   return (
     <Dialog
-      title="Connect to GitHub" onClose={close}
+      title={t('Connect to GitHub')} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>{connectError ? 'Keep it local' : 'Cancel'}</Button>
+          <Button onClick={close}>{connectError ? t('Keep it local') : t('Cancel')}</Button>
           <Button tone="primary" disabled={!ready} onClick={() => void submit()}>
-            {connecting ? 'Uploading…' : connectError ? 'Try again' : 'Create repository and upload'}
+            {connecting ? t('Uploading…') : connectError ? t('Try again') : t('Create repository and upload')}
           </Button>
         </>
       )}
@@ -47,11 +48,10 @@ export function ConnectDialog() {
         }}
       >
         <p>
-          The whole project folder <span className="mono">{info?.root}</span> will be uploaded to a new repository in your
-          account. Build output is left out. Your local files stay where they are.
+          {t('The whole project folder')}{' '}<span className="mono">{info?.root}</span>{' '}{t('will be uploaded to a new repository in your account. Build output is left out. Your local files stay where they are.')}
         </p>
         {connectError && (
-          <p className="field-error" role="alert">The project is safe on this computer, but GitHub failed: {connectError}</p>
+          <p className="field-error" role="alert">{t('The project is safe on this computer, but GitHub failed: {error}', { error: connectError })}</p>
         )}
         {!signedIn && <Account />}
         <RepositoryFields name={name} onName={setName} isPrivate={isPrivate} onPrivate={setPrivate} />

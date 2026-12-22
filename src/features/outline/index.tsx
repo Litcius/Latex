@@ -4,6 +4,7 @@ import { useDocuments } from '../../state/documents';
 import { useProject } from '../../state/project';
 import { sourceTexts } from '../../state/sources';
 import { type OutlineEntry, projectOutline } from './projectOutline';
+import { t, tMessage } from '../../i18n';
 
 export function OutlinePanel() {
   const root = useProject((s) => s.info?.config.rootDocument);
@@ -27,18 +28,18 @@ export function OutlinePanel() {
 
   return (
     <div className="panel">
-      <div className="panel-header"><h3>Outline</h3></div>
-      <nav className="list" aria-label="Document outline">
+      <div className="panel-header"><h2>{t('Outline')}</h2></div>
+      <nav className="list" aria-label={t('Document outline')}>
         {items.map((item) => (
           <button
             key={`${item.path}:${item.from}`} type="button" className="list-row outline-row"
             style={{ paddingLeft: 10 + Math.max(0, item.level - Math.min(...items.map((i) => i.level))) * 12 }}
             onClick={() => void revealSource(item.path, item.line)}
           >
-            <span className="ellipsis">{item.title || `(untitled ${item.kind})`}</span>
+            <span className="ellipsis">{item.title || t('(untitled {kind})', { kind: tMessage(item.kind) })}</span>
           </button>
         ))}
-        {items.length === 0 && <p className="empty">No sections yet. Add \section&#123;…&#125; to see them here.</p>}
+        {items.length === 0 && <p className="empty">{t('No sections yet. Add \\section{…} to see them here.')}</p>}
       </nav>
     </div>
   );

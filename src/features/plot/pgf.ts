@@ -3,6 +3,7 @@ import { escapeLatex } from '@litcius/latex-model';
 import { codeHash, texProblem } from '../../lib/drawn';
 import { columnValues, histogram, isNumeric, numberOf, numbers, type Table } from './data';
 import { emptyConfig, PALETTE, type PlotConfig, type Series } from './types';
+import { t } from '../../i18n';
 
 const PREFIX = '% litcius-plot v1 ';
 
@@ -27,31 +28,31 @@ const linkedNames = (config: PlotConfig, table: Table, path: string | null): boo
 export const categorical = (config: PlotConfig, table: Table): boolean => config.type !== 'histogram' && !isNumeric(table, config.x);
 
 export function plotProblem(config: PlotConfig, table: Table | null): string | null {
-  if (!config.source) return 'Choose a data file.';
-  if (!table) return 'The data could not be read.';
-  if (!table.rows.length) return 'The data file has no rows.';
-  if (!config.series.length) return 'Add at least one series.';
-  if (config.source.kind === 'file' && /[{}%#\\]/.test(config.source.path)) return 'The file name has characters LaTeX cannot read; rename the file.';
+  if (!config.source) return t('Choose a data file.');
+  if (!table) return t('The data could not be read.');
+  if (!table.rows.length) return t('The data file has no rows.');
+  if (!config.series.length) return t('Add at least one series.');
+  if (config.source.kind === 'file' && /[{}%#\\]/.test(config.source.path)) return t('The file name has characters LaTeX cannot read; rename the file.');
   for (const s of config.series) {
-    if (!isNumeric(table, s.column)) return `The column “${s.column}” is not numeric.`;
-    if (s.error && !isNumeric(table, s.error)) return `The error column “${s.error}” is not numeric.`;
+    if (!isNumeric(table, s.column)) return t('The column “{name}” is not numeric.', { name: s.column });
+    if (s.error && !isNumeric(table, s.error)) return t('The error column “{name}” is not numeric.', { name: s.error });
     if (config.ylog && config.type !== 'histogram' && numbers(table, s.column).some((v) => v <= 0)) {
-      return `A logarithmic y axis needs positive values; “${s.column}” has others.`;
+      return t('A logarithmic y axis needs positive values; “{name}” has others.', { name: s.column });
     }
   }
-  if (config.xlog && (categorical(config, table) || config.type === 'bar')) return 'A logarithmic x axis needs a numeric line or scatter plot.';
-  if (config.xlog && config.type !== 'histogram' && numbers(table, config.x).some((v) => v <= 0)) return 'A logarithmic x axis needs positive x values.';
-  if (config.xlog && config.type === 'histogram') return 'Histograms use a linear x axis.';
-  if (config.ylog && config.type === 'histogram') return 'Histograms use a linear y axis.';
+  if (config.xlog && (categorical(config, table) || config.type === 'bar')) return t('A logarithmic x axis needs a numeric line or scatter plot.');
+  if (config.xlog && config.type !== 'histogram' && numbers(table, config.x).some((v) => v <= 0)) return t('A logarithmic x axis needs positive x values.');
+  if (config.xlog && config.type === 'histogram') return t('Histograms use a linear x axis.');
+  if (config.ylog && config.type === 'histogram') return t('Histograms use a linear y axis.');
   const texts: [string, string][] = [
-    ['The title', config.title], ['The x label', axisLabel(config.xlabel, config.xunit)],
-    ['The y label', axisLabel(config.ylabel, config.yunit)],
-    ...config.series.map((s): [string, string] => ['A legend entry', s.label]),
-    ...config.annotations.map((a): [string, string] => ['An annotation', a.text]),
+    [t('The title'), config.title], [t('The x label'), axisLabel(config.xlabel, config.xunit)],
+    [t('The y label'), axisLabel(config.ylabel, config.yunit)],
+    ...config.series.map((s): [string, string] => [t('A legend entry'), s.label]),
+    ...config.annotations.map((a): [string, string] => [t('An annotation'), a.text]),
   ];
   for (const [what, text] of texts) {
     const problem = texProblem(text);
-    if (problem) return `${what} ${problem}.`;
+    if (problem) return t('{what} {problem}.', { what, problem });
   }
   return null;
 }
@@ -152,16 +153,16 @@ export interface Recognized { config: PlotConfig; edited: boolean }
 export function recognize(code: string): Recognized | { reason: string } {
   const [first = '', ...rest] = code.split('\n');
   const marker = /^% litcius-plot v1 ([0-9a-f]{8}) (\{.*\})\s*$/.exec(first);
-  if (!marker) return { reason: 'it was not made with the plot builder' };
+  if (!marker) return { reason: t('it was not made with the plot builder') };
   try {
     const stored = JSON.parse(marker[2]!) as Partial<PlotConfig>;
-    if (!Array.isArray(stored.series) || !Array.isArray(stored.annotations)) return { reason: 'its stored settings are incomplete' };
+    if (!Array.isArray(stored.series) || !Array.isArray(stored.annotations)) return { reason: t('its stored settings are incomplete') };
     const config = { ...emptyConfig(), ...stored };
     // the settings are text from a file: keep numbers numbers
     config.width = numberOf(String(config.width)) || 10;
     config.height = numberOf(String(config.height)) || 7;
     return { config, edited: codeHash(rest.join('\n')) !== marker[1] };
   } catch {
-    return { reason: 'its stored settings are damaged' };
+    return { reason: t('its stored settings are damaged') };
   }
 }

@@ -6,17 +6,18 @@ import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { GithubLink } from './Link';
 import { TimingFields } from './TimingFields';
+import { t, msg, type MessageKey } from '../../i18n';
 
-export const stateLabels: Record<SyncState, string> = {
-  disconnected: 'Not on GitHub',
-  idle: 'Synced',
-  pending: 'Changes to upload',
-  syncing: 'Syncing…',
-  offline: 'Offline, saved locally',
-  authRequired: 'GitHub sign-in needed',
-  conflict: 'Sync conflict',
-  paused: 'Sync paused',
-  error: 'Sync failed',
+export const stateLabels: Record<SyncState, MessageKey> = {
+  disconnected: msg('Not on GitHub'),
+  idle: msg('Synced'),
+  pending: msg('Changes to upload'),
+  syncing: msg('Syncing…'),
+  offline: msg('Offline, saved locally'),
+  authRequired: msg('GitHub sign-in needed'),
+  conflict: msg('Sync conflict'),
+  paused: msg('Sync paused'),
+  error: msg('Sync failed'),
 };
 
 const tone = (state: SyncState): string =>
@@ -33,27 +34,27 @@ function Details({ status, close }: { status: SyncStatus; close: () => void }) {
   if (status.state === 'disconnected') {
     return (
       <>
-        <p>This project is only on this computer.</p>
-        <Button onClick={() => open('githubConnect')}>Connect to GitHub…</Button>
+        <p>{t('This project is only on this computer.')}</p>
+        <Button onClick={() => open('githubConnect')}>{t('Connect to GitHub…')}</Button>
       </>
     );
   }
   return (
     <>
-      <p><strong>{stateLabels[status.state]}</strong>{status.branch && <span className="hint"> on {status.branch}</span>}</p>
+      <p><strong>{t(stateLabels[status.state])}</strong>{status.branch && <span className="hint"> {t('on {branch}', { branch: status.branch })}</span>}</p>
       {status.message && <p className="hint">{status.message}</p>}
-      {status.repoUrl && <GithubLink url={status.repoUrl} label="Open repository" />}
+      {status.repoUrl && <GithubLink url={status.repoUrl} label={t('Open repository')} />}
       <dl className="sync-facts">
-        <dt>Commits to upload</dt><dd>{status.ahead}</dd>
-        <dt>Last synced</dt><dd>{status.lastSyncedAt ? new Date(status.lastSyncedAt).toLocaleString() : 'Never'}</dd>
+        <dt>{t('Commits to upload')}</dt><dd>{status.ahead}</dd>
+        <dt>{t('Last synced')}</dt><dd>{status.lastSyncedAt ? new Date(status.lastSyncedAt).toLocaleString() : t('Never')}</dd>
       </dl>
       {status.skipped.length > 0 && (
         <div>
-          <p className="status-warning">Too large for GitHub and not uploaded:</p>
+          <p className="status-warning">{t('Too large for GitHub and not uploaded:')}</p>
           <ul>{status.skipped.map((path) => <li key={path} className="mono">{path}</li>)}</ul>
         </div>
       )}
-      {status.state === 'conflict' && <Button tone="primary" onClick={() => open('syncConflicts')}>Resolve conflicts…</Button>}
+      {status.state === 'conflict' && <Button tone="primary" onClick={() => open('syncConflicts')}>{t('Resolve conflicts…')}</Button>}
       {status.state === 'authRequired' && (
         <Button
           tone="primary"
@@ -62,14 +63,14 @@ function Details({ status, close }: { status: SyncStatus; close: () => void }) {
             void startSignIn();
           }}
         >
-          Sign in…
+          {t('Sign in…')}
         </Button>
       )}
       <div className="row-actions">
-        <Button disabled={status.state === 'syncing'} onClick={() => void syncNow()}>Sync now</Button>
+        <Button disabled={status.state === 'syncing'} onClick={() => void syncNow()}>{t('Sync now')}</Button>
         {config && (
           <Button onClick={() => void setSyncConfig({ auto: !config.auto })}>
-            {config.auto ? 'Pause auto-sync' : 'Resume auto-sync'}
+            {config.auto ? t('Pause auto-sync') : t('Resume auto-sync')}
           </Button>
         )}
       </div>
@@ -112,11 +113,11 @@ export function SyncStatusItem() {
         ref={toggle} type="button" className={tone(status.state)} aria-haspopup="dialog" aria-expanded={open}
         data-testid="sync-state" onClick={() => setOpen(!open)}
       >
-        {connecting ? 'Connecting to GitHub…' : stateLabels[status.state]}
+        {connecting ? t('Connecting to GitHub…') : t(stateLabels[status.state])}
         {!connecting && status.ahead > 0 && ` (${status.ahead})`}
       </button>
       {open && (
-        <div className="sync-popover stack" role="dialog" aria-label="GitHub sync">
+        <div className="sync-popover stack" role="dialog" aria-label={t('GitHub sync')}>
           <Details status={status} close={close} />
         </div>
       )}

@@ -2,6 +2,7 @@
 import { errorCode } from '../../platform/backend';
 import { backend } from '../../platform/platform';
 import type { Rev } from '../../platform/types';
+import { t } from '../../i18n';
 
 export interface Snippet { name: string; latex: string }
 
@@ -47,7 +48,7 @@ export async function loadLibrary(projectId: string): Promise<Library> {
   try {
     file = await backend().call('fsReadText', { projectId, path: LIBRARY_PATH });
   } catch (e) {
-    return errorCode(e) === 'notFound' ? empty : { ...empty, problem: 'The project equation library cannot be read.' };
+    return errorCode(e) === 'notFound' ? empty : { ...empty, problem: t('The project equation library cannot be read.') };
   }
   try {
     const data = JSON.parse(file.text) as unknown;
@@ -55,7 +56,7 @@ export async function loadLibrary(projectId: string): Promise<Library> {
     const { equations, ...rest } = data as Record<string, unknown>;
     return { ...empty, equations: snippets(equations), rest, rev: file.rev };
   } catch {
-    return { ...empty, rev: file.rev, problem: `${LIBRARY_PATH} is not valid JSON and was left untouched.` };
+    return { ...empty, rev: file.rev, problem: t('{path} is not valid JSON and was left untouched.', { path: LIBRARY_PATH }) };
   }
 }
 

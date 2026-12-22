@@ -192,6 +192,7 @@ export class MemoryBackend implements Backend {
     },
     buildExportPdf: () => null,
     buildClean: () => null,
+    buildStandalone: () => ({ base64: btoa('%PDF-1.4'), log: '' }),
     synctexForward: () => [],
     synctexInverse: () => null,
   };

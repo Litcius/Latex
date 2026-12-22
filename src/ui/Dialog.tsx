@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from 'react';
 import { IconButton } from './controls';
+import { t } from '../i18n';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -51,12 +52,12 @@ export function Dialog({ title, onClose, children, footer, size = 'medium', clas
         ref={ref} className={`dialog dialog-${size} ${className}`} role="dialog" aria-modal="true"
         aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}
       >
-        <header className="dialog-header">
+        <div className="dialog-header">
           <h2 id={titleId}>{title}</h2>
-          {onClose && <IconButton icon="close" label="Close dialog" onClick={onClose} />}
-        </header>
+          {onClose && <IconButton icon="close" label={t('Close dialog')} onClick={onClose} />}
+        </div>
         <div className="dialog-body">{children}</div>
-        {footer && <footer className="dialog-footer">{footer}</footer>}
+        {footer && <div className="dialog-footer">{footer}</div>}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { useBuilder } from '../state/builder';
+import { t } from '../i18n';
 
 const TableBuilder = lazy(() => import('../features/table'));
 const EquationBuilder = lazy(() => import('../features/equation'));
@@ -13,7 +14,7 @@ export function BuilderHost() {
   if (!request) return null;
   const Builder = builders[request.kind];
   return (
-    <Suspense fallback={<div className="backdrop" role="status"><p className="empty">Loading builder…</p></div>}>
+    <Suspense fallback={<div className="backdrop" role="status"><p className="empty">{t('Loading builder…')}</p></div>}>
       <Builder key={request.nonce} request={request} />
     </Suspense>
   );

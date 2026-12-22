@@ -3,6 +3,7 @@ import { cancelBuild, compile, useBuild } from '../../state/build';
 import { setConfig, useProject } from '../../state/project';
 import { useUi } from '../../state/ui';
 import { Button, IconButton } from '../../ui/controls';
+import { t } from '../../i18n';
 
 export function useElapsed(): number {
   const running = useBuild((s) => s.running);
@@ -24,15 +25,15 @@ export function BuildControls() {
   return (
     <div className="toolbar-group">
       {running ? (
-        <Button icon="stop" onClick={() => void cancelBuild()}>Cancel {elapsed.toFixed(0)}s</Button>
+        <Button icon="stop" onClick={() => void cancelBuild()}>{t('Cancel {seconds}s', { seconds: elapsed.toFixed(0) })}</Button>
       ) : (
-        <Button tone="primary" icon="play" title="Compile (Ctrl+Enter)" onClick={() => void compile()}>Compile</Button>
+        <Button tone="primary" icon="play" title={t('Compile (Ctrl+Enter)')} onClick={() => void compile()}>{t('Compile')}</Button>
       )}
-      <label className="check" title="Compile after each save">
+      <label className="check" title={t('Compile after each save')}>
         <input type="checkbox" checked={auto} onChange={(e) => void setConfig({ autoCompile: e.target.checked })} />
-        Auto
+        {t('Auto')}
       </label>
-      <IconButton icon="sliders" label="Build settings" onClick={() => useUi.getState().openDialog('buildConfig')} />
+      <IconButton icon="sliders" label={t('Build settings')} onClick={() => useUi.getState().openDialog('buildConfig')} />
     </div>
   );
 }

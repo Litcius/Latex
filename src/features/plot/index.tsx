@@ -3,7 +3,8 @@ import { escapeLatex } from '@litcius/latex-model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type BuildOutput, rootPath } from '../../lib/builderApply';
 import { drawingEdits, locateDrawing, wrapDrawing, type Wrapper } from '../../lib/drawn';
-import { exportDrawing } from '../../lib/exportDrawing';
+import { exportDrawing, exportPdf } from '../../lib/exportDrawing';
+import { reportPdfExport } from '../../state/drawingExport';
 import { basename, extension } from '../../lib/paths';
 import { errorMessage } from '../../platform/backend';
 import { backend } from '../../platform/platform';
@@ -21,6 +22,7 @@ import { Annotations, AxisPanel, SeriesList } from './Panels';
 import { PlotPreview } from './Preview';
 import { emptyConfig, newSeries, type PlotConfig, type PlotType } from './types';
 import './plot.css';
+import { t } from '../../i18n';
 
 const INLINE_ROWS = 500;
 
@@ -44,7 +46,7 @@ function load(request: BuilderRequest): Base | { reason: string } {
 
 export default function PlotBuilder({ request }: { request: BuilderRequest }) {
   const base = useMemo(() => load(request), [request]);
-  if ('reason' in base) return <Unsupported request={request} title="Plot builder" reason={base.reason} />;
+  if ('reason' in base) return <Unsupported request={request} title={t('Plot builder')} reason={base.reason} />;
   return <Builder request={request} base={base} />;
 }
 
@@ -112,14 +114,21 @@ function Builder({ request, base }: { request: BuilderRequest; base: Base }) {
     if (on && table) set({ source: { kind: 'inline', columns: table.columns, rows: table.rows } });
     else set({ source: null });
   };
+  const stemOf = () => (path ? basename(path).replace(/\.[^.]*$/, '') : 'plot').replace(/[^A-Za-z0-9_-]+/g, '-');
   const save = async (type: 'svg' | 'png') => {
     if (!preview.current) return;
-    const stem = (path ? basename(path).replace(/\.[^.]*$/, '') : 'plot').replace(/[^A-Za-z0-9_-]+/g, '-');
     try {
-      useUi.getState().notify(`Saved ${await exportDrawing(preview.current, stem, type)}`);
+      useUi.getState().notify(t('Saved {path}', { path: await exportDrawing(preview.current, stemOf(), type) }));
     } catch (e) {
-      useUi.getState().notify(`Could not export: ${errorMessage(e)}`, 'error');
+      useUi.getState().notify(t('Could not export: {error}', { error: errorMessage(e) }), 'error');
     }
+  };
+  const savePdf = async () => {
+    if (!table) return;
+    // the standalone compile sees no project file, so the values go into it
+    const inline = { ...config, source: { kind: 'inline' as const, columns: table.columns, rows: table.rows } };
+    const made = generate(inline, table, null);
+    await reportPdfExport(() => exportPdf(made.code, made.packages, stemOf()), () => void savePdf());
   };
   const editSource = () => {
     const before = request.text.slice(0, request.object!.from).split('\n');
@@ -129,77 +138,84 @@ function Builder({ request, base }: { request: BuilderRequest; base: Base }) {
 
   return (
     <BuilderShell
-      request={request} title="Plot builder" output={output} source={source} dirty={dirty}
+      request={request} title={t('Plot builder')} output={output} source={source} dirty={dirty}
       problem={base.edited && !replace ? null : problem}
     >
       {base.edited && !replace && (
         <div className="banner banner-warning" role="alert">
-          <p>This plot’s code was edited by hand, so it no longer matches the builder’s settings. Applying would replace your edits.</p>
-          <Button onClick={editSource}>Edit source</Button>
-          <Button onClick={() => setReplace(true)}>Replace my edits</Button>
+          <p>{t('This plot’s code was edited by hand, so it no longer matches the builder’s settings. Applying would replace your edits.')}</p>
+          <Button onClick={editSource}>{t('Edit source')}</Button>
+          <Button onClick={() => setReplace(true)}>{t('Replace my edits')}</Button>
         </div>
       )}
-      <div className="props">
-        <label className="field">
-          <span>Plot type</span>
-          <select value={config.type} onChange={(e) => set({ type: e.target.value as PlotType })}>
-            <option value="line">Line</option><option value="scatter">Scatter</option>
-            <option value="bar">Bar</option><option value="histogram">Histogram</option>
-          </select>
-        </label>
-        {config.source?.kind !== 'inline' && (
-          <label className="field">
-            <span>Data file</span>
-            <select value={path ?? ''} onChange={(e) => choose(e.target.value)} data-autofocus>
-              <option value="">Choose a CSV or TSV file…</option>
-              {path && !files.includes(path) && <option value={path}>{path} (missing)</option>}
-              {files.map((f) => <option key={f} value={f}>{f}</option>)}
-            </select>
-          </label>
-        )}
-        {table && config.type !== 'histogram' && (
-          <label className="field">
-            <span>X column</span>
-            <select value={config.x} onChange={(e) => set({ x: e.target.value })}>
-              {table.columns.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </label>
-        )}
-        {config.type === 'histogram' && (
-          <label className="field">
-            <span>Bins</span>
-            <input type="number" min={1} max={200} value={config.bins} onChange={(e) => set({ bins: Number(e.target.value) })} />
-          </label>
-        )}
-        <label title="Writes the values into the LaTeX source; later changes to the file are then not picked up.">
-          <input
-            type="checkbox" checked={config.source?.kind === 'inline'}
-            disabled={!table || (config.source?.kind !== 'inline' && table.rows.length > INLINE_ROWS)}
-            onChange={(e) => setInline(e.target.checked)}
-          />
-          {' '}Copy values into the document
-        </label>
-      </div>
-      {!files.length && !config.source && <p className="hint">Add a .csv or .tsv file to the project (drag it onto the file list) to plot it.</p>}
-      {config.type === 'histogram' && <p className="hint">Bar heights are computed now and written into the source. Reopen and apply to recompute them after the data changes.</p>}
       {table && (
         <>
           <div className="plot-stage"><PlotPreview ref={preview} config={config} table={table} /></div>
           <div className="tool-row">
-            <Button disabled={Boolean(problem)} onClick={() => void save('svg')}>Export SVG</Button>
-            <Button disabled={Boolean(problem)} onClick={() => void save('png')}>Export PNG</Button>
+            <Button disabled={Boolean(problem)} onClick={() => void save('svg')}>{t('Export SVG')}</Button>
+            <Button disabled={Boolean(problem)} onClick={() => void save('png')}>{t('Export PNG')}</Button>
+            <Button disabled={Boolean(problem)} onClick={() => void savePdf()}>{t('Export PDF file')}</Button>
           </div>
-          <SeriesList config={config} table={table} set={set} />
-          <AxisPanel config={config} set={set} />
-          <Annotations config={config} set={set} />
-          {(!base.at || base.at.figure) && (
-            <div className="props">
-              <label className="field field-wide"><span>Caption</span><input value={caption} onChange={(e) => setCaption(e.target.value)} /></label>
-              <label className="field"><span>Label</span><input value={label} placeholder="fig:plot" onChange={(e) => setLabel(e.target.value)} /></label>
-            </div>
-          )}
         </>
       )}
+      <div className="builder-options">
+        <div className="props">
+          <label className="field">
+            <span>{t('Plot type')}</span>
+            <select value={config.type} onChange={(e) => set({ type: e.target.value as PlotType })}>
+              <option value="line">{t('Line')}</option><option value="scatter">{t('Scatter')}</option>
+              <option value="bar">{t('Bar')}</option><option value="histogram">{t('Histogram')}</option>
+            </select>
+          </label>
+          {config.source?.kind !== 'inline' && (
+            <label className="field">
+              <span>{t('Data file')}</span>
+              <select value={path ?? ''} onChange={(e) => choose(e.target.value)} data-autofocus>
+                <option value="">{t('Choose a CSV or TSV file…')}</option>
+                {path && !files.includes(path) && <option value={path}>{t('{path} (missing)', { path })}</option>}
+                {files.map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+            </label>
+          )}
+          {table && config.type !== 'histogram' && (
+            <label className="field">
+              <span>{t('X column')}</span>
+              <select value={config.x} onChange={(e) => set({ x: e.target.value })}>
+                {table.columns.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+          )}
+          {config.type === 'histogram' && (
+            <label className="field">
+              <span>{t('Bins')}</span>
+              <input type="number" min={1} max={200} value={config.bins} onChange={(e) => set({ bins: Number(e.target.value) })} />
+            </label>
+          )}
+          <label title={t('Writes the values into the LaTeX source; later changes to the file are then not picked up.')}>
+            <input
+              type="checkbox" checked={config.source?.kind === 'inline'}
+              disabled={!table || (config.source?.kind !== 'inline' && table.rows.length > INLINE_ROWS)}
+              onChange={(e) => setInline(e.target.checked)}
+            />
+            {' '}{t('Copy values into the document')}
+          </label>
+        </div>
+        {!files.length && !config.source && <p className="hint">{t('Add a .csv or .tsv file to the project (drag it onto the file list) to plot it.')}</p>}
+        {config.type === 'histogram' && <p className="hint">{t('Bar heights are computed now and written into the source. Reopen and apply to recompute them after the data changes.')}</p>}
+        {table && (
+          <>
+            <SeriesList config={config} table={table} set={set} />
+            <AxisPanel config={config} set={set} />
+            <Annotations config={config} set={set} />
+            {(!base.at || base.at.figure) && (
+              <div className="props">
+                <label className="field field-wide"><span>{t('Caption')}</span><input value={caption} onChange={(e) => setCaption(e.target.value)} /></label>
+                <label className="field"><span>{t('Label')}</span><input value={label} placeholder="fig:plot" onChange={(e) => setLabel(e.target.value)} /></label>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </BuilderShell>
   );
 }

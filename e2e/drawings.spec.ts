@@ -155,3 +155,28 @@ test('draws a flowchart and axes as TikZ, compiles and reopens them', async ({ p
   await expect(dialog).toContainText('it uses \\fill');
   await expect(dialog.getByRole('button', { name: 'Edit source' })).toBeVisible();
 });
+
+test('exports a plot and a diagram as PDF by compiling them on their own', async ({ page, app }) => {
+  await createProject(page, app, 'pdfs');
+  mkdirSync(join(app.workspace, 'pdfs/data'), { recursive: true });
+  writeFileSync(join(app.workspace, 'pdfs/data/run.csv'), 'x,y\n1,2\n2,4\n3,9\n');
+  await goToLine(page, 12);
+  const command = async (title: string) => {
+    await page.keyboard.press('Control+Shift+P');
+    await page.getByRole('combobox', { name: 'Type a command' }).fill(title);
+    await page.keyboard.press('Enter');
+  };
+  await command('Insert plot');
+  const plot = page.getByRole('dialog', { name: 'Plot builder' });
+  await plot.getByLabel('Data file').selectOption('data/run.csv');
+  await plot.getByRole('button', { name: 'Export PDF file' }).click();
+  await expect.poll(() => existsSync(join(app.workspace, 'pdfs/exports/run.pdf')), { timeout: 90_000 }).toBe(true);
+  await plot.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Discard' }).click();
+
+  await command('Insert diagram');
+  const diagram = page.getByRole('dialog', { name: 'Diagram builder' });
+  await diagram.getByRole('button', { name: 'Process' }).click();
+  await diagram.getByRole('button', { name: 'Export PDF file' }).click();
+  await expect.poll(() => existsSync(join(app.workspace, 'pdfs/exports/diagram.pdf')), { timeout: 90_000 }).toBe(true);
+});

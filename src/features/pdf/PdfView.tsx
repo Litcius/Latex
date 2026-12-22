@@ -6,6 +6,7 @@ import { IconButton } from '../../ui/controls';
 import { findMatches, fitScale, GAP, type Match, pageAt, pageTops } from './layout';
 import { type PdfLink, PdfPage } from './PdfPage';
 import { type OutlineNode, usePdfDocument } from './usePdfDocument';
+import { t } from '../../i18n';
 
 type Zoom = 'width' | 'page' | number;
 /** CSS pixels per PDF point at 100%. */
@@ -122,12 +123,12 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, action
     if (!link.url) return void goDest(link.dest);
     const open = platform().openExternal;
     const answer = await ask({
-      title: 'External link',
-      message: `This document links to ${link.url}`,
+      title: t('External link'),
+      message: t('This document links to {url}', { url: link.url }),
       choices: [
-        { id: 'cancel', label: 'Cancel' },
-        { id: 'copy', label: 'Copy address', tone: open ? undefined : 'primary' },
-        ...(open ? [{ id: 'open', label: 'Open in browser', tone: 'primary' as const }] : []),
+        { id: 'cancel', label: t('Cancel') },
+        { id: 'copy', label: t('Copy address'), tone: open ? undefined : 'primary' },
+        ...(open ? [{ id: 'open', label: t('Open in browser'), tone: 'primary' as const }] : []),
       ],
     });
     if (answer?.choice === 'copy') await navigator.clipboard.writeText(link.url);
@@ -152,13 +153,13 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, action
 
   return (
     <div className="pdf-view">
-      <div className="pane-toolbar" role="toolbar" aria-label="PDF controls">
+      <div className="pane-toolbar" role="toolbar" aria-label={t('PDF controls')}>
         <IconButton
-          icon="outline" label="PDF outline" pressed={showOutline} disabled={!pdf?.outline.length}
+          icon="outline" label={t('PDF outline')} pressed={showOutline} disabled={!pdf?.outline.length}
           onClick={() => setShowOutline((v) => !v)}
         />
-        <IconButton icon="chevronUp" label="Previous page" disabled={current <= 1} onClick={() => scrollTo(current - 1)} />
-        <IconButton icon="chevronDown" label="Next page" disabled={current >= count} onClick={() => scrollTo(current + 1)} />
+        <IconButton icon="chevronUp" label={t('Previous page')} disabled={current <= 1} onClick={() => scrollTo(current - 1)} />
+        <IconButton icon="chevronDown" label={t('Next page')} disabled={current >= count} onClick={() => scrollTo(current + 1)} />
         <form
           className="page-box"
           onSubmit={(e) => {
@@ -169,21 +170,21 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, action
           }}
         >
           <input
-            aria-label="Page number" inputMode="numeric" value={pageInput ?? String(current)}
+            aria-label={t('Page number')} inputMode="numeric" value={pageInput ?? String(current)}
             onChange={(e) => setPageInput(e.target.value)} onBlur={() => setPageInput(null)}
           />
           <span>/ {count}</span>
         </form>
         <span className="toolbar-gap" />
-        <IconButton icon="zoomOut" label="Zoom out" onClick={() => zoomBy(-1)} />
+        <IconButton icon="zoomOut" label={t('Zoom out')} onClick={() => zoomBy(-1)} />
         <span className="zoom-value">{Math.round((scale / ACTUAL) * 100)}%</span>
-        <IconButton icon="zoomIn" label="Zoom in" onClick={() => zoomBy(1)} />
-        <IconButton icon="fitWidth" label="Fit width" pressed={zoom === 'width'} onClick={() => setZoom('width')} />
-        <IconButton icon="fitPage" label="Fit page" pressed={zoom === 'page'} onClick={() => setZoom('page')} />
+        <IconButton icon="zoomIn" label={t('Zoom in')} onClick={() => zoomBy(1)} />
+        <IconButton icon="fitWidth" label={t('Fit width')} pressed={zoom === 'width'} onClick={() => setZoom('width')} />
+        <IconButton icon="fitPage" label={t('Fit page')} pressed={zoom === 'page'} onClick={() => setZoom('page')} />
         <span className="toolbar-gap" />
         <div className="pdf-search">
           <input
-            type="search" placeholder="Find in PDF" aria-label="Find in PDF" value={query}
+            type="search" placeholder={t('Find in PDF')} aria-label={t('Find in PDF')} value={query}
             onChange={(e) => {
               setQuery(e.target.value);
               setMatchAt(0);
@@ -192,7 +193,7 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, action
           />
           {query && (
             <span className="hint" role="status">
-              {matches.length ? `${(matchAt % matches.length) + 1}/${matches.length}` : 'no matches'}
+              {matches.length ? `${(matchAt % matches.length) + 1}/${matches.length}` : t('no matches')}
             </span>
           )}
         </div>
@@ -202,12 +203,12 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, action
       {error && <p className="banner banner-error" role="alert">{error}</p>}
       <div className="pdf-body">
         {showOutline && pdf && (
-          <nav className="pdf-outline" aria-label="PDF outline">
+          <nav className="pdf-outline" aria-label={t('PDF outline')}>
             <OutlineList nodes={pdf.outline} go={(d) => void goDest(d)} />
           </nav>
         )}
         <div
-          className="pdf-scroll" ref={scroller} tabIndex={0} aria-label="PDF pages" data-testid="pdf-scroll"
+          className="pdf-scroll" ref={scroller} tabIndex={0} aria-label={t('PDF pages')} data-testid="pdf-scroll"
           onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
           onDoubleClick={inverse}
           onClick={(e) => (e.ctrlKey || e.metaKey) && inverse(e)}

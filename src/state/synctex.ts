@@ -6,6 +6,7 @@ import { activeDoc, saveAll } from './documents';
 import { revealSource, useEditor } from './editor';
 import { projectId } from './project';
 import { useUi } from './ui';
+import { t } from '../i18n';
 
 export const useSync = create<{ rects: SyncRect[]; nonce: number }>()(() => ({ rects: [], nonce: 0 }));
 
@@ -18,13 +19,13 @@ export async function syncForward(): Promise<void> {
     await saveAll();
     const rects = await backend().call('synctexForward', { projectId: projectId(), path: doc.path, line, column });
     if (rects.length === 0) {
-      ui.notify('No matching position in the PDF. Compile first, then try again.');
+      ui.notify(t('No matching position in the PDF. Compile first, then try again.'));
       return;
     }
     ui.setLayout({ mode: 'split' });
     useSync.setState((s) => ({ rects, nonce: s.nonce + 1 }));
   } catch (e) {
-    ui.notify(`SyncTeX failed: ${errorMessage(e)}`, 'error');
+    ui.notify(t('SyncTeX failed: {error}', { error: errorMessage(e) }), 'error');
   }
 }
 
@@ -33,6 +34,6 @@ export async function syncInverse(page: number, x: number, y: number): Promise<v
     const location = await backend().call('synctexInverse', { projectId: projectId(), page, x, y });
     if (location) await revealSource(location.path, location.line, Math.max(1, location.column));
   } catch (e) {
-    useUi.getState().notify(`SyncTeX failed: ${errorMessage(e)}`, 'error');
+    useUi.getState().notify(t('SyncTeX failed: {error}', { error: errorMessage(e) }), 'error');
   }
 }

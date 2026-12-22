@@ -6,6 +6,7 @@ import { projectId } from '../../state/project';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
 import { DiffView } from '../../ui/DiffView';
+import { t } from '../../i18n';
 
 function Conflict({ doc }: { doc: Doc }) {
   const conflict = doc.conflict!;
@@ -14,22 +15,21 @@ function Conflict({ doc }: { doc: Doc }) {
   const edited = merged !== mine;
   return (
     <Dialog
-      title={`${doc.path} changed on disk`} size="large"
+      title={t('{path} changed on disk', { path: doc.path })} size="large"
       footer={(
         <>
-          <Button onClick={() => void resolveConflict(doc.id, 'disk')}>Take the disk version</Button>
-          <Button disabled={edited} onClick={() => void resolveConflict(doc.id, 'mine')}>Keep my version</Button>
+          <Button onClick={() => void resolveConflict(doc.id, 'disk')}>{t('Take the disk version')}</Button>
+          <Button disabled={edited} onClick={() => void resolveConflict(doc.id, 'mine')}>{t('Keep my version')}</Button>
           <Button tone="primary" disabled={!edited} onClick={() => void resolveConflict(doc.id, 'merged', merged)}>
-            Save the edited version
+            {t('Save the edited version')}
           </Button>
         </>
       )}
     >
-      <p>Another program changed this file while you had unsaved edits. Nothing has been overwritten.
-        Choose a version, or edit the right-hand side to merge them.</p>
+      <p>{t('Another program changed this file while you had unsaved edits. Nothing has been overwritten. Choose a version, or edit the right-hand side to merge them.')}</p>
       <DiffView
         path={doc.path} original={conflict.diskText} modified={merged} onChange={setMerged}
-        labels={['On disk', 'Your version (editable)']}
+        labels={[t('On disk'), t('Your version (editable)')]}
       />
     </Dialog>
   );
@@ -49,20 +49,20 @@ function Recovery({ entry }: { entry: RecoveryEntry }) {
   }, [entry]);
   return (
     <Dialog
-      title={`Unsaved changes found in ${entry.path}`} size="large"
+      title={t('Unsaved changes found in {path}', { path: entry.path })} size="large"
       footer={(
         <>
-          <Button tone="danger" onClick={() => void resolveRecovery(entry, 'discard')}>Discard recovered text</Button>
-          <Button tone="primary" onClick={() => void resolveRecovery(entry, 'restore')}>Restore recovered text</Button>
+          <Button tone="danger" onClick={() => void resolveRecovery(entry, 'discard')}>{t('Discard recovered text')}</Button>
+          <Button tone="primary" onClick={() => void resolveRecovery(entry, 'restore')}>{t('Restore recovered text')}</Button>
         </>
       )}
     >
       <p>
-        Litcius TeX kept a copy of work that was not saved ({new Date(entry.savedAt).toLocaleString()}).
-        {entry.diskRev !== entry.baseRev && ' The file on disk has also changed since then.'}
+        {t('Litcius TeX kept a copy of work that was not saved ({time}).', { time: new Date(entry.savedAt).toLocaleString() })}
+        {entry.diskRev !== entry.baseRev && t(' The file on disk has also changed since then.')}
       </p>
-      {disk === null ? <p className="empty">Loading…</p>
-        : <DiffView path={entry.path} original={disk} modified={entry.text} labels={['On disk', 'Recovered']} />}
+      {disk === null ? <p className="empty">{t('Loading…')}</p>
+        : <DiffView path={entry.path} original={disk} modified={entry.text} labels={[t('On disk'), t('Recovered')]} />}
     </Dialog>
   );
 }

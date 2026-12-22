@@ -1,6 +1,7 @@
 /** What block components may do. Every change is a list of text edits on the shared buffer. */
 import type { TextEdit } from '@litcius/latex-model';
 import { createContext, useContext } from 'react';
+import type { InsertKind } from './insert';
 
 /** Where the caret should go after a change: a source offset, or the end of what starts there. */
 export interface FocusRequest { at: number; end?: boolean; /** the new paragraph that is not in the source yet */ draft?: boolean }
@@ -10,6 +11,8 @@ export interface VisualApi {
   /** `claim` hands the block then found at an offset a chosen key, keeping its components alive. */
   apply: (edits: TextEdit[], options?: { group?: string; focus?: FocusRequest; claim?: { at: number; key: number } }) => void;
   undo: () => void;
+  /** input that could not be written because the text was replaced from outside */
+  conflict: (mine: string) => void;
   redo: () => void;
   commit: () => void;
   focusRequest: () => FocusRequest | null;
@@ -22,6 +25,8 @@ export interface VisualApi {
   moveBlock: (by: 1 | -1) => void;
   selectBlock: () => void;
   slash: (anchor: DOMRect) => void;
+  /** inserts after the selected block */
+  insert: (kind: InsertKind) => void;
   /** starts a new, still empty paragraph after the current block */
   draft: () => void;
   /** writes the first text of that paragraph; returns where it starts */

@@ -7,6 +7,7 @@ import { filePaths, sourceTexts } from '../../state/sources';
 import { editFile } from '../../lib/editFiles';
 import { Button, IconButton } from '../../ui/controls';
 import { Icon } from '../../ui/icons';
+import { t, tMessage } from '../../i18n';
 
 interface Located extends Issue { line: number; fix: QuickFix | null }
 
@@ -36,10 +37,10 @@ export function CheckPanel() {
   return (
     <div className="panel">
       <div className="panel-header">
-        <h3>References check</h3>
-        <IconButton icon="history" label="Check again" onClick={run} />
+        <h2>{t('References check')}</h2>
+        <IconButton icon="history" label={t('Check again')} onClick={run} />
       </div>
-      <p className="hint panel-note">Looks for missing references, citations and files without compiling.</p>
+      <p className="hint panel-note">{t('Looks for missing references, citations and files without compiling.')}</p>
       <ul className="list">
         {issues?.map((issue, i) => (
           <li key={i}>
@@ -49,16 +50,16 @@ export function CheckPanel() {
             >
               <Icon name={issue.severity} size={14} />
               <span className="problem-text">
-                <span>{issue.message}</span>
+                <span>{tMessage(issue.message)}</span>
                 <span className="list-meta">{issue.path}:{issue.line}</span>
               </span>
             </button>
             {issue.fix && (
-              <Button className="quick-fix" onClick={() => void applyFix(issue).then(run)}>{issue.fix.title}</Button>
+              <Button className="quick-fix" onClick={() => void applyFix(issue).then(run)}>{tMessage(issue.fix.title)}</Button>
             )}
           </li>
         ))}
-        {issues?.length === 0 && <li className="empty">No problems found.</li>}
+        {issues?.length === 0 && <li className="empty">{t('No problems found.')}</li>}
       </ul>
     </div>
   );

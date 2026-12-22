@@ -5,6 +5,7 @@ import {
 } from '@litcius/latex-model';
 import type { BuildOutput } from '../../lib/builderApply';
 import type { BuilderRequest } from '../../state/builder';
+import { t } from '../../i18n';
 
 export interface Draft {
   model: TableModel;
@@ -80,7 +81,7 @@ export function build(request: BuilderRequest, base: Base, draft: Draft): Result
   try {
     const model = finalModel(base, draft);
     const errors = gridErrors(model);
-    if (errors.length) return { output: null, source: '', problem: `The table is inconsistent: ${errors[0]}` };
+    if (errors.length) return { output: null, source: '', problem: t('The table is inconsistent: {error}', { error: errors[0]! }) };
     const packages = packagesFor(model);
     if (!base.original) {
       const source = renderTable(model);

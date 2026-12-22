@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { activeDoc, getBuffer } from './documents';
 import { useEditor } from './editor';
 import { useUi } from './ui';
+import { t } from '../i18n';
 
 export interface BuilderRequest {
   kind: VisualKind;
@@ -37,7 +38,7 @@ function context() {
   const doc = activeDoc();
   const buffer = doc && getBuffer(doc.id);
   if (!doc || !buffer || !/\.(tex|ltx|tikz)$/i.test(doc.path)) {
-    useUi.getState().notify('Open a LaTeX source file first.', 'error');
+    useUi.getState().notify(t('Open a LaTeX source file first.'), 'error');
     return null;
   }
   return { doc, text: buffer.getText() };
@@ -62,7 +63,7 @@ export function openVisualEditor(offset?: number): void {
   const cursor = offset ?? offsetOf(found.text, line, column);
   const object = objectAt(found.text, cursor);
   if (!object) {
-    useUi.getState().notify('Put the cursor inside a table, equation, figure, plot or diagram to edit it visually.');
+    useUi.getState().notify(t('Put the cursor inside a table, equation, figure, plot or diagram to edit it visually.'));
     return;
   }
   useBuilder.setState({
@@ -73,8 +74,8 @@ export function openVisualEditor(offset?: number): void {
 export const insertionNote = (request: BuilderRequest, block: boolean): string | null => {
   if (request.object) return null;
   const { moved } = insertionPoint(request.text, request.cursor, block);
-  if (moved === 'preamble') return 'The cursor is in the preamble, so this is inserted at the start of the document.';
-  if (moved === 'end') return 'The cursor is after \\end{document}, so this is inserted just before it.';
-  if (moved === 'inside') return 'The cursor is inside another table, figure or formula, so this is inserted after it.';
+  if (moved === 'preamble') return t('The cursor is in the preamble, so this is inserted at the start of the document.');
+  if (moved === 'end') return t('The cursor is after \\end{document}, so this is inserted just before it.');
+  if (moved === 'inside') return t('The cursor is inside another table, figure or formula, so this is inserted after it.');
   return null;
 };

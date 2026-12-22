@@ -30,6 +30,22 @@ export function errorMessage(e: unknown): string {
   return typeof b.detail === 'string' && b.detail ? `${b.message} (${b.detail})` : b.message;
 }
 
+/**
+ * A refusal to compile an untrusted project because TeX cannot confine it. The
+ * backend names why in `detail.reason` (`miktex`, `unconfined`, ...).
+ */
+export function isTrustRefusal(e: unknown): boolean {
+  const { code, detail } = toBackendError(e);
+  return code === 'notTrusted' && typeof detail === 'object' && detail !== null && typeof (detail as { reason?: unknown }).reason === 'string';
+}
+
+/** The message of the first error of a failed standalone compilation. */
+export function compileErrorOf(e: unknown): string | null {
+  const { detail } = toBackendError(e);
+  const diagnostics = (detail as { diagnostics?: { severity: string; message: string }[] } | undefined)?.diagnostics;
+  return diagnostics?.find((d) => d.severity === 'error')?.message ?? null;
+}
+
 /** A GitHub operation was refused because sign-in is missing or no longer accepted. */
 export function isAuthRequired(e: unknown): boolean {
   const { detail } = toBackendError(e);

@@ -2,6 +2,7 @@ import type { TextEdit } from '@litcius/latex-model';
 import { activeDoc, getBuffer } from '../state/documents';
 import { useEditor } from '../state/editor';
 import { useUi } from '../state/ui';
+import { t } from '../i18n';
 
 export interface Target { docId: number; path: string; text: string; cursor: number }
 
@@ -20,7 +21,7 @@ export function cursorTarget(): Target | null {
   const doc = activeDoc();
   const buffer = doc && getBuffer(doc.id);
   if (!doc || !buffer || !/\.(tex|ltx|tikz)$/i.test(doc.path)) {
-    useUi.getState().notify('Open a LaTeX source file first.', 'error');
+    useUi.getState().notify(t('Open a LaTeX source file first.'), 'error');
     return null;
   }
   const text = buffer.getText();

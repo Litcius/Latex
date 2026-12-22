@@ -45,6 +45,8 @@ async function open(page: Page, app: Server, source = DOCUMENT): Promise<void> {
 }
 
 const saved = async (page: Page, app: Server) => {
+  // typed text reaches the source right after the frame that shows it
+  await page.waitForTimeout(150);
   await expect(page.getByTestId('save-state')).toHaveText('All changes saved');
   return app.read(FILE);
 };
@@ -190,8 +192,6 @@ test('composes Korean with an input method without writing half syllables', asyn
   await page.keyboard.type(' ');
   await saved(page, app);
   await compose(['\u3131', '\uAC00', '\uAC04']);
-  // past the quiet period that follows our own writes
-  await page.waitForTimeout(6000);
   // nothing reaches the file while composing
   expect(app.read(FILE)).not.toMatch(/[\u3131-\uD7A3]/);
   await expect(text).toContainText('\uAC04');
@@ -200,7 +200,7 @@ test('composes Korean with an input method without writing half syllables', asyn
   await session.send('Input.insertText', { text: '\uAE00' });
   await page.keyboard.type('.');
   await expect(text).toContainText('\uD55C\uAE00.');
-  expect(await saved(page, app)).toBe(DOCUMENT.replace('Results text.', 'Results text. \uD55C\uAE00.'));
+  await expect.poll(() => app.read(FILE)).toBe(DOCUMENT.replace('Results text.', 'Results text. \uD55C\uAE00.'));
 });
 
 test('loses no keystrokes on a slow machine and stays responsive in a 1 MB document', async ({ page, app }) => {
@@ -233,8 +233,6 @@ test('shows a conflict while in visual mode and keeps the typed text', async ({ 
   await expect.poll(() => app.read(FILE)).toBe(DOCUMENT.replace('Results text.', 'Results text. Mine.'));
   // a change from outside to an unmodified document just appears
   await expect(page.getByTestId('save-state')).toHaveText('All changes saved');
-  // past the quiet period that follows our own writes
-  await page.waitForTimeout(6000);
   writeFileSync(join(app.workspace, FILE), DOCUMENT.replace('Results text.', 'From outside.'));
   await expect(paragraph(page, 'From outside.')).toBeVisible();
 });
@@ -279,4 +277,147 @@ test('shows equations and tables, edits a caption and opens their builders', asy
     await expect(page.getByRole('dialog')).toBeHidden();
   }
   expect(app.read(FILE)).toBe(source.replace('Old caption', 'Old caption here'));
+});
+
+for (const mode of ['Source', 'Visual']) {
+  test(`picks up writes made right after an autosave (${mode.toLowerCase()} mode)`, async ({ page, app }) => {
+    await open(page, app);
+    await page.getByRole('radio', { name: mode }).click();
+    const shown = mode === 'Source' ? page.locator('.monaco-editor .view-lines').first() : page.getByTestId('visual-editor');
+    let current = DOCUMENT;
+    for (const [i, delay] of [0, 50, 200, 700, 2000].entries()) {
+      // an edit of ours, saved by autosave
+      if (mode === 'Source') await page.locator('.monaco-editor .view-line').filter({ hasText: 'documentclass' }).click();
+      else await caretAfter(page, paragraph(page, 'Results'), 'Results');
+      await page.keyboard.press(mode === 'Source' ? 'Home' : 'Shift');
+      await page.keyboard.type(mode === 'Source' ? '%' : 'x');
+      await expect.poll(() => app.read(FILE) !== current, { intervals: [10] }).toBe(true);
+      await page.waitForTimeout(delay);
+      current = DOCUMENT.replace('Results text.', `Results outside${i}.`);
+      writeFileSync(join(app.workspace, FILE), current);
+      if (mode === 'Source') await expect(shown).toContainText(`outside${i}`);
+      else await expect(paragraph(page, `outside${i}`)).toBeVisible();
+      await expect(page.getByRole('dialog')).toBeHidden();
+      await page.waitForTimeout(100);
+      expect(app.read(FILE)).toBe(current);
+    }
+    // unsaved typing while the file changes: ask, and write nothing meanwhile
+    if (mode === 'Source') await page.locator('.monaco-editor .view-line').filter({ hasText: 'documentclass' }).click();
+    else await caretAfter(page, paragraph(page, 'Results'), 'Results');
+    await page.keyboard.type('mine');
+    const theirs = DOCUMENT.replace('Results text.', 'Theirs.');
+    writeFileSync(join(app.workspace, FILE), theirs);
+    await expect(page.getByRole('dialog', { name: /changed on disk/i })).toBeVisible();
+    await page.waitForTimeout(2000);
+    expect(app.read(FILE)).toBe(theirs);
+  });
+}
+
+/** Stops typed text from reaching the source, so that an outside change can arrive first. */
+const holdWrites = (page: Page) => page.evaluate(() => {
+  const later = window.setTimeout.bind(window);
+  window.requestAnimationFrame = () => 0;
+  window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 100 ? 0 : later(f, ms, ...rest))) as typeof window.setTimeout;
+});
+
+for (const how of ['typing', 'composing Hangul']) {
+  test(`keeps input when the paragraph changes outside while ${how}`, async ({ page, app }) => {
+    await open(page, app);
+    await caretAfter(page, paragraph(page, 'Results text.'), 'Results text.');
+    const session = await page.context().newCDPSession(page);
+    const theirs = DOCUMENT.replace('Results text.', 'Completely different words here.').replace('\\maketitle', '\\maketitle\n% inserted above');
+    if (how === 'typing') {
+      await holdWrites(page);
+      await page.keyboard.type('Z');
+      writeFileSync(join(app.workspace, FILE), theirs);
+    } else {
+      await session.send('Input.imeSetComposition', { text: '\uAC00', selectionStart: 1, selectionEnd: 1 });
+      writeFileSync(join(app.workspace, FILE), theirs);
+      await page.waitForTimeout(1500);
+      await session.send('Input.insertText', { text: '\uAC00' });
+    }
+    const typed = how === 'typing' ? 'Z' : '\uAC00';
+    const dialog = page.getByRole('dialog', { name: /changed on disk/i });
+    await expect(dialog).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(app.read(FILE)).toBe(theirs);
+    await dialog.getByRole('button', { name: 'Keep my version' }).click();
+    await expect.poll(() => app.read(FILE)).toBe(DOCUMENT.replace('Results text.', `Results text.${typed}`));
+    await expect(paragraph(page, `Results text.${typed}`)).toBeVisible();
+  });
+}
+
+test('offers to insert after a slash without getting in the way of writing', async ({ page, app }) => {
+  await open(page, app);
+  await caretAfter(page, paragraph(page, 'Results text.'), 'Results text.');
+  const menu = page.getByRole('menu', { name: 'Insert block' });
+  // a slash in running text is just text
+  await page.keyboard.type(' and / or');
+  await expect(menu).toBeHidden();
+  let expected = DOCUMENT.replace('Results text.', 'Results text. and / or');
+  expect(await saved(page, app)).toBe(expected);
+  await page.keyboard.type(' /');
+  await expect(menu).toBeVisible();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'List item' }).last()).toBeFocused();
+  await page.keyboard.type('numbered');
+  expected = expected.replace('and / or\n\n', 'and / or\n\n\\begin{enumerate}\n  \\item numbered\n\\end{enumerate}\n\n');
+  expect(await saved(page, app)).toBe(expected);
+  // the start of an empty list item
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+});
+
+test('shows figures and included files, and edits float properties in the inspector', async ({ page, app }) => {
+  const source = '\\documentclass{article}\n\\usepackage{graphicx}\n\\usepackage{amsmath}\n\\begin{document}\n\\input{part}\n\n\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.5\\linewidth]{dot.png}\n  \\caption{A dot}\n  \\label{fig:dot}\n\\end{figure}\n\n\\begin{equation}\\label{eq:a}\n  a = b\n\\end{equation}\n\n\\begin{table}[ht]\n  \\begin{tabular}{l}\n    x \\\\\n  \\end{tabular}\n  \\caption{T}\n  \\label{tab:a}\n\\end{table}\n\\end{document}\n';
+  await createProject(page, app, 'doc', 'Blank');
+  writeFileSync(join(app.workspace, 'doc/dot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  writeFileSync(join(app.workspace, 'doc/part.tex'), 'Included words.\n');
+  writeFileSync(join(app.workspace, FILE), source);
+  await expect(page.locator('.monaco-editor .view-lines').first()).toContainText('includegraphics');
+  await page.getByRole('radio', { name: 'Visual' }).click();
+  const visual = page.getByTestId('visual-editor');
+  const inspector = page.getByRole('complementary', { name: 'Block inspector' });
+  await expect(visual.locator('.figure-block img')).toBeVisible();
+  await expect(visual.locator('.figure-block figcaption')).toContainText('Figure 1');
+  await shot(page, 'visual-figure');
+
+  const set = async (label: string, value: string) => {
+    await inspector.getByLabel(label).fill(value);
+    await inspector.getByLabel(label).press('Enter');
+  };
+  let expected = source;
+  const check = async (from: string, to: string) => {
+    expected = expected.replace(from, to);
+    await expect.poll(() => app.read(FILE)).toBe(expected);
+  };
+  await visual.locator('.figure-block').click({ position: { x: 8, y: 8 } });
+  await set('Label', 'fig:point');
+  await check('fig:dot', 'fig:point');
+  await set('Placement', 't');
+  await check('\\begin{figure}[ht]', '\\begin{figure}[t]');
+
+  await visual.locator('.equation-block').click({ position: { x: 8, y: 8 } });
+  await set('Label', 'eq:b');
+  await check('eq:a', 'eq:b');
+  await inspector.getByLabel('Numbered').uncheck();
+  await expect.poll(() => app.read(FILE)).toContain('\\begin{equation*}');
+  expected = app.read(FILE);
+  expect(expected).toContain('\\end{equation*}');
+
+  await visual.locator('.table-block').click({ position: { x: 8, y: 8 } });
+  await set('Label', 'tab:b');
+  await check('tab:a', 'tab:b');
+  await set('Placement', 'b');
+  await check('\\begin{table}[ht]', '\\begin{table}[b]');
+
+  await expect(visual.locator('.include-card')).toContainText('part');
+  await visual.locator('.include-card').getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByRole('tab', { name: 'part.tex' })).toHaveAttribute('aria-selected', 'true');
+  await expect(visual.getByRole('textbox', { name: 'Paragraph' })).toContainText('Included words.');
 });
