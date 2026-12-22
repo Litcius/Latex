@@ -1,9 +1,10 @@
 //! The research workspace as seen from one open project.
 //! The contract is docs/architecture/research.md.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use litcius_core::watch::{self, WatchHandle};
 use litcius_core::{config, fsops, paths, rootdoc, Code, Core, CoreError, CoreEvent};
@@ -12,7 +13,7 @@ use serde_json::{json, Value};
 
 use crate::Events;
 
-pub const OPERATIONS: [&str; 8] = [
+pub const OPERATIONS: [&str; 9] = [
     "researchStatus",
     "researchAllow",
     "researchArtifact",
@@ -21,6 +22,7 @@ pub const OPERATIONS: [&str; 8] = [
     "researchRefresh",
     "researchInit",
     "researchRegister",
+    "researchRecover",
 ];
 
 /// How far above a project its workspace may be.
@@ -28,6 +30,7 @@ const MAX_ABOVE: usize = 4;
 /// Where copies of artifacts outside the project go.
 const LINKED: &str = "linked";
 const RECORD: &str = "linked/litcius-links.json";
+const POLL: Duration = Duration::from_millis(500);
 const MAX_TEXT: u64 = 4 << 20;
 const MAX_COPY: u64 = 256 << 20;
 
@@ -111,6 +114,7 @@ struct Bound {
     config: Option<String>,
     workspace: Arc<ws::Workspace>,
     _watch: Option<WatchHandle>,
+    _poll: mpsc::Sender<()>,
 }
 
 pub(crate) struct Research {
@@ -208,6 +212,21 @@ fn disk_hash(path: &Path) -> Result<Option<String>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
+}
+
+/// Hash of the declared dependencies and the names of the journals.
+fn private_state(private: &Path) -> (Option<String>, BTreeSet<String>) {
+    let edges = private.join("dependencies.json");
+    let edges = read_small(&edges, MAX_TEXT)
+        .ok()
+        .map(|b| ws::hash_bytes(&b));
+    let journals = std::fs::read_dir(private.join("journal"))
+        .into_iter()
+        .flatten()
+        .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned()))
+        .filter(|name| name.ends_with(".json"))
+        .collect();
+    (edges, journals)
 }
 
 /// The artifact's bytes, only if they are still those the status saw.
@@ -562,6 +581,7 @@ impl Research {
             "researchRefresh" => self.refresh(project),
             "researchInit" => self.init(project, args["name"].as_str()),
             "researchRegister" => self.register(project, &args),
+            "researchRecover" => self.recover(project, args["force"].as_bool() == Some(true)),
             _ => Err(CoreError::not_found(format!("unknown operation {name:?}"))),
         }
     }
@@ -617,6 +637,7 @@ impl Research {
         let workspace = Arc::new(ws::Workspace::open(&found.root).map_err(convert)?);
         let next = Arc::new(Bound {
             _watch: self.watch(id, &found.root, workspace.clone()),
+            _poll: self.poll(id, &found.root),
             found,
             config,
             workspace,
@@ -654,6 +675,54 @@ impl Research {
             }
         };
         watch::start(root.to_path_buf(), String::new(), Arc::new(sink))
+    }
+
+    /// The core's watcher ignores `.litcius`, so the two things there that
+    /// change what a status says are polled until the sender is dropped.
+    fn poll(&self, id: &str, root: &Path) -> mpsc::Sender<()> {
+        let (core, events, id) = (self.core.clone(), self.events.clone(), id.to_string());
+        let (stop, stopped) = mpsc::channel::<()>();
+        let private = root.join(".litcius");
+        let mut before = private_state(&private);
+        std::thread::spawn(move || {
+            while stopped.recv_timeout(POLL) == Err(mpsc::RecvTimeoutError::Timeout) {
+                if core.project_root(&id).is_none() {
+                    continue;
+                }
+                let now = private_state(&private);
+                let mut paths = Vec::new();
+                if now.0 != before.0 {
+                    paths.push(".litcius/dependencies.json");
+                }
+                if now.1 != before.1 {
+                    paths.push(".litcius/journal");
+                }
+                before = now;
+                if !paths.is_empty() {
+                    events.emit(
+                        "researchChanged",
+                        json!({ "projectId": id, "paths": paths }),
+                    );
+                }
+            }
+        });
+        stop
+    }
+
+    fn recover(&self, id: &str, force: bool) -> Result<Value> {
+        let bound = self.bind(id)?;
+        let done = bound.workspace.recover(force).map_err(convert)?;
+        let recovered: Vec<Value> = done
+            .into_iter()
+            .map(|r| match r {
+                ws::Recovery::RolledBack(id) => json!({ "id": id, "outcome": "rolledBack" }),
+                ws::Recovery::Completed(id) => json!({ "id": id, "outcome": "completed" }),
+                ws::Recovery::Blocked(id, why) => {
+                    json!({ "id": id, "outcome": "blocked", "message": why })
+                }
+            })
+            .collect();
+        Ok(json!({ "recovered": recovered, "status": self.status(id)? }))
     }
 
     /// The workspace, if the project may use it.

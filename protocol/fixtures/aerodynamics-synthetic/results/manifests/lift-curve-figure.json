@@ -15,7 +15,7 @@
       "version": "1"
     },
     "inputs": {
-      "lift-regression-analysis": "sha256:40d52c8dbc0952a09c50af8c656cb9690e5d791ae0ac1f7a7b2b7d916845d551",
+      "lift-regression-analysis": "sha256:02b78d184a6e6f29513601a97938f905641496687e95b8a01ef29bd4cc68f523",
       "wind-tunnel-dataset": "sha256:f13f9d77b352518c3555c251163ca1a5f2deccad11365674040f4de71c6a727b"
     },
     "members": [

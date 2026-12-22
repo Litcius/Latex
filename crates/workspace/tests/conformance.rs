@@ -4,7 +4,9 @@ use common::*;
 use litcius_workspace::*;
 use std::path::PathBuf;
 
-const SCHEMAS: [&str; 5] = [
+const SCHEMAS: [&str; 7] = [
+    "metadata",
+    "pipeline",
     "workspace",
     "artifact-manifest",
     "dependencies",
@@ -30,6 +32,7 @@ fn rust_accepts(name: &str, bytes: &[u8]) -> Result<Vec<u8>> {
         "artifact-manifest" => round::<Manifest>(bytes),
         "dependencies" => round::<DeclaredDependencies>(bytes),
         "settings" => round::<Settings>(bytes),
+        "metadata" => round::<DatasetMetadata>(bytes),
         _ => round::<ValueSet>(bytes),
     }
 }
@@ -57,6 +60,10 @@ fn schemas_and_library_agree_on_every_fixture() {
                 let bytes = std::fs::read(&path).unwrap();
                 let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
                 assert_eq!(validator.is_valid(&doc), by_schema, "schema: {path:?}");
+                // Pipelines are checked by the schema and the worker only.
+                if name == "pipeline" {
+                    continue;
+                }
                 let result = rust_accepts(name, &bytes);
                 assert_eq!(result.is_ok(), by_rust, "library: {path:?} {result:?}");
                 // Nothing is lost or added by a read and write.
@@ -88,6 +95,23 @@ fn reserved_names_match_the_schema() {
 }
 
 #[test]
+fn the_pipeline_schema_is_the_workers() {
+    let path = protocol().join("../worker/litcius_worker/pipeline.schema.json");
+    let mut worker: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let ours = schema("pipeline");
+    for key in ["$id", "title"] {
+        worker[key] = ours[key].clone();
+    }
+    assert_eq!(worker, ours);
+    let example = protocol().join("fixtures/aerodynamics-synthetic/analysis/pipelines");
+    let bytes = std::fs::read(example.join("lift_regression.json")).unwrap();
+    let doc = serde_json::from_slice(&bytes).unwrap();
+    let validator = jsonschema::draft202012::new(&ours).unwrap();
+    assert!(validator.is_valid(&doc));
+}
+
+#[test]
 fn the_example_workspace_is_consistent() {
     let tmp = example();
     let ws = Workspace::open(tmp.path()).unwrap();
@@ -104,6 +128,7 @@ fn the_example_workspace_is_consistent() {
     }
     for (rel, schema_name) in [
         (".litcius/workspace.json", "workspace"),
+        ("data/metadata/wind_tunnel.json", "metadata"),
         (".litcius/dependencies.json", "dependencies"),
         ("results/values/aerodynamics.values.json", "values"),
     ] {

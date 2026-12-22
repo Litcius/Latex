@@ -460,3 +460,63 @@ fn changes_are_announced_and_half_publications_are_not_inserted() {
     );
     assert!(!f.path("manuscript/linked").exists());
 }
+
+#[test]
+fn dependency_and_journal_changes_are_announced_and_recovery_restores() {
+    use litcius_workspace::{Manifest, Workspace};
+    let f = Fixture::new();
+    let project = f.open("ws");
+    f.states(&project);
+    let saw = |path: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let found = f.events.lock().unwrap().iter().any(|(name, p)| {
+                name == "researchChanged" && p["paths"].as_array().unwrap().contains(&json!(path))
+            });
+            if found {
+                f.events.lock().unwrap().clear();
+                return;
+            }
+            assert!(Instant::now() < deadline, "no event for {path}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+
+    let edges = f.path(".litcius/dependencies.json");
+    std::fs::write(
+        &edges,
+        "{\n  \"edges\": [],\n  \"schemaVersion\": \"1.0\"\n}\n",
+    )
+    .unwrap();
+    saw(".litcius/dependencies.json");
+
+    // A publisher that dies part way through, as another program would.
+    let output = f.path("data/processed/wind_tunnel_linear.csv");
+    let before = std::fs::read(&output).unwrap();
+    for step in 1.. {
+        let ws = Workspace::open(f.path("")).unwrap();
+        ws.recover(false).unwrap();
+        let manifest: Manifest = ws.manifest("linear-range-dataset").unwrap().unwrap().value;
+        let publication = ws.begin(vec![manifest]).unwrap();
+        publication
+            .stage("linear-range-dataset", b"alpha_deg,cl\n")
+            .unwrap();
+        ws.crash_after(step);
+        assert!(publication.commit().is_err(), "ran to the end at {step}");
+        // Stop once the journal exists and the output was replaced.
+        if ws.publication_pending().unwrap() && std::fs::read(&output).unwrap() != before {
+            break;
+        }
+    }
+    saw(".litcius/journal");
+    let status = f.run("researchStatus", json!({ "projectId": project }));
+    assert_eq!(status["publicationPending"], true);
+
+    let done = f.run("researchRecover", json!({ "projectId": project }));
+    assert_eq!(done["recovered"][0]["outcome"], "rolledBack", "{done}");
+    assert_eq!(done["status"]["publicationPending"], false);
+    assert_eq!(
+        std::fs::read(f.path("data/processed/wind_tunnel_linear.csv")).unwrap(),
+        before
+    );
+}

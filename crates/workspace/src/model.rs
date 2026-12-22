@@ -256,6 +256,34 @@ pub struct Validation {
     pub extra: Extra,
 }
 
+/// What is known about one column of a dataset.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ColumnMetadata {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// `{"constant": "0.05"}` or `{"column": name}`: a standard uncertainty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uncertainty: Option<Value>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// `data/metadata/*.json`, keyed by column name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatasetMetadata {
+    pub schema_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns: Option<BTreeMap<String, ColumnMetadata>>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+document!(DatasetMetadata, Metadata);
+
 /// `<manifests>/<artifactId>.json`. Absent optional fields mean "unknown".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

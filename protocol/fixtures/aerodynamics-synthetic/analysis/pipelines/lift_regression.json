@@ -1,7 +1,10 @@
 {
-  "filter": "alpha_deg <= 6",
-  "model": "ordinary least squares",
-  "synthetic": true,
-  "x": "alpha_deg",
-  "y": "cl"
+  "schemaVersion": "1.0",
+  "steps": [
+    {
+      "id": "linear-range",
+      "op": "filter",
+      "where": "alpha_deg <= 6"
+    }
+  ]
 }

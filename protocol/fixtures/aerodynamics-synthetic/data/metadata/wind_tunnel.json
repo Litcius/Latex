@@ -8,5 +8,6 @@
     }
   },
   "description": "SYNTHETIC data invented for protocol tests; not a measurement.",
+  "schemaVersion": "1.0",
   "synthetic": true
 }

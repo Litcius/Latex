@@ -62,10 +62,24 @@ to put files.
 * Limits, applied to untrusted input before use: manifests and failure records
   1 MiB, other metadata 4 MiB, nesting depth 64, 10,000 manifests, 10,000
   values in a set. Only regular files are read.
-* No document may hold credentials. An object key that equals, ignoring ASCII
-  case, `_` and `-`, one of `password`, `passwd`, `secret`, `clientsecret`,
-  `token`, `accesstoken`, `refreshtoken`, `apikey`, `privatekey`, `credentials`
-  is invalid anywhere in a document.
+* No document may hold credentials. A *protocol key* (one that the protocol or a
+  producer chooses) that equals, ignoring ASCII case, `_` and `-`, one of
+  `password`, `passwd`, `secret`, `clientsecret`, `token`, `accesstoken`,
+  `refreshtoken`, `apikey`, `privatekey`, `credentials` is invalid at any depth.
+  The one exception is a key that is data: the keys of the `columns` object of a
+  dataset metadata file are the user's column names, and any name is allowed
+  there (what is stored under it is checked). Elsewhere, producers must not use
+  names from the data as object keys; write lists such as
+  `[{"column": "token", "unit": "s"}]`. A pipeline needs no rule: its schema
+  allows no other keys, and column names appear only as values.
+
+Other documents in the layout:
+
+| Files | Schema | Notes |
+| --- | --- | --- |
+| `data/metadata/*.json` | `metadata` | Artifact Specification, section 7 |
+| `analysis/pipelines/*.json` | `pipeline` | Artifact Specification, section 8 |
+| `*.values.json` | `values` | Artifact Specification, section 5 |
 
 ## 3. Versions and migration
 

@@ -1,0 +1,25 @@
+{
+  "columns": {
+    "password": {
+      "description": "p",
+      "uncertainty": {
+        "column": "secret"
+      }
+    },
+    "secret": {},
+    "token": {
+      "unit": "s"
+    },
+    "압력 (kPa)": {
+      "uncertainty": {
+        "constant": "0.05"
+      },
+      "unit": "kPa"
+    }
+  },
+  "description": "d",
+  "instrument": {
+    "name": "x"
+  },
+  "schemaVersion": "1.0"
+}

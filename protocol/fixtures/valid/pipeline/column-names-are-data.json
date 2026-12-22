@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "1.0",
+  "steps": [
+    {
+      "columns": [
+        "token",
+        "password"
+      ],
+      "op": "select"
+    },
+    {
+      "columns": [
+        {
+          "from": "token",
+          "to": "secret"
+        }
+      ],
+      "op": "rename"
+    },
+    {
+      "enabled": true,
+      "id": "scope",
+      "op": "filter",
+      "where": "secret > 0"
+    }
+  ]
+}

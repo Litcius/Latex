@@ -51,9 +51,17 @@ In both cases the project compiles with plain `latexmk` run in the project folde
 | `researchRefresh` | | `{ updated, skipped: [{ path, reason }] }` |
 | `researchInit` | `name?` | `ResearchStatus`; `exists` if a folder above is a workspace |
 | `researchRegister` | `artifactId, type, path, name?, dependencies?` | `ResearchArtifact`; `conflict` if the id exists |
+| `researchRecover` | `force?` | `{ recovered: [{ id, outcome, message? }], status }` |
 
 Errors use the contract codes. A busy or newer-version workspace appears as `conflict` or
 `invalidInput`.
+
+**Recover** finishes or undoes publications that were interrupted (Workspace Protocol, section 7).
+`outcome` is `rolledBack`, `completed` or `blocked` (with `message`; nothing was changed for that
+one). `force` also handles journals written on another computer. It changes result files in the
+workspace, including one above the project that the user allowed, so call it only when the user
+asks, typically when `publicationPending` is true; it never runs by itself. While a publication is
+actually running it answers `conflict`. The TypeScript types are `ResearchRecoveryOperations`.
 
 **Artifact.** `manifest` is the whole manifest, unknown fields included. `inputs` compares the
 hash recorded at generation with the file now; `changed` is null when either is unknown.
@@ -98,7 +106,9 @@ by a short list of commands, so unusual packages must be added by hand.
 
 `researchChanged { projectId, paths }` (workspace-relative) is sent when a manifest or an
 artifact file changes, debounced, by the core's watcher run on the workspace root. Refetch status.
-`.litcius/` is not watched, so an edit to `dependencies.json` or a journal alone sends nothing.
+`.litcius/dependencies.json` and the journal folder are polled twice a second (the paths sent are
+`.litcius/dependencies.json` and `.litcius/journal`). A publication shorter than that sends only the
+event for its files; a publisher that dies without touching anything further sends nothing new.
 Watching starts with the first granted research operation on the project.
 
 ## Performance

@@ -1,0 +1,10 @@
+{
+  "columns": {
+    "a": {
+      "uncertainty": {
+        "constant": "-1"
+      }
+    }
+  },
+  "schemaVersion": "1.0"
+}

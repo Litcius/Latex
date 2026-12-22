@@ -92,6 +92,11 @@ stays `current`, with a note; its dependents become stale through their recorded
 inputs. `unknown` extends the states of the master specification: without
 recorded inputs neither "current" nor "stale" would be true.
 
+A hand-written file such as a manuscript can have inputs (declared edges) and
+no `generation.inputs`: nothing records what its author checked it against, so
+it is `unknown`, not `current`, until an application records the input hashes at
+the user's request.
+
 Regeneration considers `stale`, `failed` and `missing` artifacts that have
 inputs. It never silently replaces `conflict` or `frozen` ones. The previous
 successful files stay in place until a new generation commits.
@@ -131,8 +136,9 @@ UTF-8, LF, exactly:
 \fi
 ```
 
-`KEY` is the first 16 hex digits of SHA-256 of the file's workspace-relative
-path. One `\newcommand` line per macro, in set order, each value followed by its
+`KEY` is the first 16 hex digits of SHA-256 of the workspace-relative path of
+this macro file itself, the `.tex` file (for example of
+`results/values/aerodynamics.tex`, not of the `.values.json`). One `\newcommand` line per macro, in set order, each value followed by its
 unit, uncertainty and count. It needs no package and no Litcius software.
 
 **Re-input.** A second `\input` of the same file does nothing. A macro already
@@ -171,3 +177,41 @@ TeX sets) paths containing `..` are refused, so a manuscript compiled inside
 `manuscript/` cannot reach `../results/`; either compile from the root or set
 the `directories` of `values`, `tables` and `figures` below the manuscript
 folder.
+
+## 7. Datasets
+
+A processed dataset written by a Litcius producer is **canonical CSV**: UTF-8
+without BOM; LF; comma; one header line; final newline; rows and columns in
+table order. A cell is quoted (`"`, doubled inside) if it is empty text, has
+leading or trailing white space, or contains `,`, `"`, CR or LF. A missing value
+is an empty unquoted field (in a one-column table it is written `""`, which
+reads back as empty text). Booleans are `true`/`false`. Unchanged cells keep
+their source text; computed numbers use the shortest form that reads back as the
+same binary double (`2.0`, `1e-07`, `inf`). The same source bytes, import
+options and pipeline give the same file
+([worker protocol](docs/architecture/worker-protocol.md), section 6, which also
+states the platform limits of this). Cells are not protected against spreadsheet
+formula injection. A raw dataset is any file, kept byte for byte.
+
+Units and descriptions are not in the CSV. They are in
+`<metadata>/<dataset file stem>.json` (schema `metadata`):
+
+```json
+{"schemaVersion": "1.0", "description": "…",
+ "columns": {"cl": {"unit": "1", "description": "…", "uncertainty": {"column": "cl_err"}},
+             "alpha": {"unit": "deg", "uncertainty": {"constant": "0.05"}}}}
+```
+
+`unit` is at most 200 characters, a `description` at most 4000. `uncertainty` is
+a standard uncertainty in the column's unit: a non-negative decimal string or
+the name of another column. Other keys are kept.
+
+## 8. Pipelines
+
+`<pipelines>/*.json` is a processing pipeline, schema `pipeline`:
+`{"schemaVersion": "1.0", "steps": [{"op": "filter", "where": "alpha <= 6"}]}`.
+The operations, their parameters and the expression language are those of the
+[worker protocol](docs/architecture/worker-protocol.md), section 7. Unlike other
+documents, a pipeline must not carry unknown fields and its version is exactly
+`"1.0"`: a step parameter that is silently ignored would change results. A
+pipeline is data; reading it never runs anything.

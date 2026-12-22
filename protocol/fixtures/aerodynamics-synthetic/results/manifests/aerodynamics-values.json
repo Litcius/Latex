@@ -7,6 +7,16 @@
     "lift-regression-analysis"
   ],
   "generation": {
+    "configuration": {
+      "method": "regression",
+      "parameters": {
+        "model": "linear",
+        "x": [
+          "alpha_deg"
+        ],
+        "y": "cl"
+      }
+    },
     "generatedAt": "2026-01-02T03:04:05Z",
     "generationId": "synthetic-r",
     "generator": {
@@ -14,7 +24,7 @@
       "version": "1"
     },
     "inputs": {
-      "lift-regression-analysis": "sha256:40d52c8dbc0952a09c50af8c656cb9690e5d791ae0ac1f7a7b2b7d916845d551",
+      "lift-regression-analysis": "sha256:02b78d184a6e6f29513601a97938f905641496687e95b8a01ef29bd4cc68f523",
       "linear-range-dataset": "sha256:45841cee02d7225b791ee554319996c4564e85af3dae617fc7bf0ca65be29997"
     },
     "members": [

@@ -13,6 +13,7 @@ pub enum Kind {
     Dependencies,
     Settings,
     Values,
+    Metadata,
 }
 
 type Object = Map<String, Value>;
@@ -129,25 +130,79 @@ const SECRET_KEYS: [&str; 10] = [
     "credentials",
 ];
 
-/// Refuses keys that look like credentials, anywhere in the document.
+fn secret_key(k: &str) -> Result<()> {
+    let plain: String = k
+        .chars()
+        .filter(|c| !matches!(c, '_' | '-'))
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if SECRET_KEYS.contains(&plain.as_str()) {
+        return fail(format!(
+            "{k:?}: credentials must not be stored in a workspace"
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses keys that look like credentials, anywhere below `v`.
 fn no_credentials(v: &Value) -> Result<()> {
     match v {
         Value::Object(o) => o.iter().try_for_each(|(k, v)| {
-            let plain: String = k
-                .chars()
-                .filter(|c| !matches!(c, '_' | '-'))
-                .collect::<String>()
-                .to_ascii_lowercase();
-            if SECRET_KEYS.contains(&plain.as_str()) {
-                return fail(format!(
-                    "{k:?}: credentials must not be stored in a workspace"
-                ));
-            }
+            secret_key(k)?;
             no_credentials(v)
         }),
         Value::Array(a) => a.iter().try_for_each(no_credentials),
         _ => Ok(()),
     }
+}
+
+/// The keys of `columns` are the user's column names, so only what is stored
+/// under each of them is checked.
+fn metadata(o: &Object) -> Result<()> {
+    for (key, value) in o {
+        secret_key(key)?;
+        match key.as_str() {
+            "columns" => {}
+            "description" => {
+                short(value, "description", 4000)?;
+            }
+            _ => no_credentials(value)?,
+        }
+    }
+    let Some(columns) = o.get("columns") else {
+        return Ok(());
+    };
+    for (name, column) in object(columns, "columns")? {
+        let column = object(column, name)?;
+        column.iter().try_for_each(|(k, v)| {
+            secret_key(k)?;
+            no_credentials(v)
+        })?;
+        optional(column, "unit", |v| short(v, "unit", 200))?;
+        optional(column, "description", |v| short(v, "description", 4000))?;
+        optional(column, "uncertainty", |v| {
+            let u = object(v, "uncertainty")?;
+            match (u.len(), u.get("constant"), u.get("column")) {
+                (1, Some(c), _) => {
+                    let c = string(c, "uncertainty.constant")?;
+                    if c.starts_with('-') || values::decimal(c).is_none() {
+                        return fail("uncertainty.constant must be a non-negative decimal string");
+                    }
+                    Ok(())
+                }
+                (1, _, Some(c)) => non_empty(c, "uncertainty.column"),
+                _ => fail("uncertainty is {\"constant\": \"0.1\"} or {\"column\": name}"),
+            }
+        })?;
+    }
+    Ok(())
+}
+
+fn short(v: &Value, what: &str, max: usize) -> Result<()> {
+    if string(v, what)?.chars().count() > max {
+        return fail(format!("{what} is too long"));
+    }
+    Ok(())
 }
 
 fn manifest(o: &Object) -> Result<()> {
@@ -225,8 +280,11 @@ fn unique<'a>(items: impl Iterator<Item = &'a str>, what: &str) -> Result<()> {
 pub(crate) fn check(kind: Kind, doc: &Value) -> Result<()> {
     let o = object(doc, "document")?;
     crate::json::version_of(doc)?;
-    no_credentials(doc)?;
+    if !matches!(kind, Kind::Metadata) {
+        no_credentials(doc)?;
+    }
     match kind {
+        Kind::Metadata => metadata(o),
         Kind::Manifest => manifest(o),
         Kind::Workspace => {
             text(o, "name")?;

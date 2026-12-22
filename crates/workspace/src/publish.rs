@@ -451,6 +451,18 @@ impl Publication<'_> {
             .ok_or_else(|| Error::input(format!("{artifact} is not part of this publication")))
     }
 
+    /// Records how `artifact` was generated, when that is only known once it
+    /// has been computed.
+    pub fn set_configuration(&mut self, artifact: &str, configuration: Extra) -> Result<()> {
+        let index = self.index(artifact)?;
+        self.outputs[index]
+            .manifest
+            .generation
+            .get_or_insert_with(Default::default)
+            .configuration = Some(configuration);
+        Ok(())
+    }
+
     /// Where the producer writes the new file of `artifact`.
     pub fn staged_path(&self, artifact: &str) -> Result<PathBuf> {
         Ok(self

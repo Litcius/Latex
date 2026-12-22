@@ -386,13 +386,13 @@ pub fn check_macro_name(name: &str) -> Result<()> {
     }
 }
 
-struct Decimal<'a> {
+pub(crate) struct Decimal<'a> {
     mantissa: &'a str,
     exponent: Option<&'a str>,
 }
 
 /// `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]{1,4})?`, at most 100 characters.
-fn decimal(s: &str) -> Option<Decimal<'_>> {
+pub(crate) fn decimal(s: &str) -> Option<Decimal<'_>> {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let (mantissa, exponent) = match s.split_once(['e', 'E']) {
         Some((m, e)) => (m, Some(e)),
