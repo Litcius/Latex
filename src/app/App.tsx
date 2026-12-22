@@ -1,20 +1,19 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { chordOf, runChord } from '../commands/keybindings';
 import { BuildConfigDialog, ToolchainDialog } from '../features/build';
-import { RecoveryDialogs } from '../features/editor';
 import { CommandPalette, QuickOpen } from '../features/palette';
 import { SettingsDialog, ShortcutsDialog } from '../features/settings';
 import { ImportZipDialog, NewProjectDialog, Welcome } from '../features/welcome';
 import { useProject } from '../state/project';
 import { useSettings } from '../state/settings';
 import { useUi } from '../state/ui';
-import { Button } from '../ui/controls';
 import { QuestionHost, Toasts } from '../ui/Overlays';
 import { useTheme } from '../ui/theme';
-import { BuilderHost } from './BuilderHost';
-import { StatusBar } from './StatusBar';
-import { Toolbar } from './Toolbar';
-import { Workspace } from './Workspace';
+
+// The editor and the PDF viewer are large; the welcome screen does without them.
+const loadProjectView = () => import('./ProjectView');
+const ProjectView = lazy(() => loadProjectView().then((m) => ({ default: m.ProjectView })));
+const ProjectDialogs = lazy(() => loadProjectView().then((m) => ({ default: m.ProjectDialogs })));
 
 function useShortcuts(): void {
   useEffect(() => {
@@ -47,6 +46,9 @@ function Dialogs() {
     case 'shortcuts': return <ShortcutsDialog />;
     case 'palette': return <CommandPalette />;
     case 'quickOpen': return <QuickOpen />;
+    case 'githubConnect':
+    case 'syncConflicts':
+      return hasProject ? <Suspense fallback={null}><ProjectDialogs dialog={dialog} /></Suspense> : null;
     case null: return null;
   }
 }
@@ -55,28 +57,14 @@ export function App() {
   useTheme();
   useShortcuts();
   const hasProject = useProject((s) => s.info !== null);
-  const focusMode = useUi((s) => s.focusMode);
-
-  useEffect(() => {
-    if (focusMode) void document.documentElement.requestFullscreen?.().catch(() => undefined);
-    else if (document.fullscreenElement) void document.exitFullscreen();
-  }, [focusMode]);
-
   return (
     <>
       {hasProject ? (
-        <div className={`app ${focusMode ? 'is-focus' : ''}`}>
-          {!focusMode && <Toolbar />}
-          <Workspace />
-          {!focusMode && <StatusBar />}
-          {focusMode && (
-            <Button className="focus-exit" onClick={() => useUi.getState().toggleFocusMode()}>Exit writing mode</Button>
-          )}
-        </div>
+        <Suspense fallback={<p className="empty" role="status">Opening the project…</p>}>
+          <ProjectView />
+        </Suspense>
       ) : <Welcome />}
       <Dialogs />
-      <BuilderHost />
-      <RecoveryDialogs />
       <QuestionHost />
       <Toasts />
     </>

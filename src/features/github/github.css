@@ -1,0 +1,29 @@
+.user-code { font-family: var(--mono); font-size: 24px; letter-spacing: 0.12em; padding: 4px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); user-select: all; }
+.device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.github-link { display: flex; flex-direction: column; gap: 6px; }
+.github-url { overflow-wrap: anywhere; white-space: normal; }
+.token-form summary, .sync-popover summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.token-form > .stack, .sync-popover details > .stack { padding-top: 8px; }
+.settings-section { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.status-bar:has(.sync-popover) { overflow: visible; }
+.sync-popover .btn-primary:hover { filter: brightness(1.1); }
+.welcome-github { border-top: 1px solid var(--border); padding-top: 12px; }
+.sync-item { position: relative; }
+.sync-popover {
+  position: absolute; right: -8px; bottom: 24px; z-index: 50; width: 320px; max-height: 70vh; overflow: auto; padding: 12px;
+  background: var(--raised); color: var(--text); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow);
+  white-space: normal; font-size: 13px;
+}
+.status-bar .sync-popover .btn { border: 1px solid var(--border); padding: 3px 10px; }
+.status-bar .sync-popover .btn-primary { background: var(--accent-bg); color: var(--accent-text); border-color: transparent; }
+.sync-popover ul { margin: 4px 0 0; padding-left: 18px; }
+.sync-facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 12px; }
+.sync-facts dt { color: var(--muted); }
+.sync-facts dd { margin: 0; text-align: right; }
+.history-row { flex-direction: column; gap: 0; align-items: stretch; }
+.history-row .list-meta { white-space: normal; }
+.conflict-dialog .dialog-body { display: flex; flex-direction: column; gap: 10px; min-height: 60vh; }
+.conflict-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.conflict-choices { display: flex; flex-wrap: wrap; gap: 16px; border: 0; margin: 0; padding: 0; }
+.conflict-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; }
+.conflict-sides pre { overflow: auto; max-height: 40vh; margin: 0; padding: 8px; border: 1px solid var(--border); font-size: 12px; }

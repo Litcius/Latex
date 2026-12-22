@@ -21,7 +21,23 @@ kbd {
 input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea {
   background: var(--raised); border: 1px solid var(--border); border-radius: 4px; padding: 3px 7px; min-height: 26px;
 }
-input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-bg); margin: 0; }
+/* Drawn here: WebKitGTK renders native boxes white in the dark theme. */
+input[type='checkbox'], input[type='radio'] {
+  -webkit-appearance: none; appearance: none; display: inline-grid; place-content: center; flex: none;
+  width: 14px; height: 14px; margin: 0; padding: 0; border: 1px solid var(--muted); border-radius: 3px; background: var(--raised);
+}
+input[type='radio'] { border-radius: 50%; }
+input[type='checkbox']:checked, input[type='radio']:checked { background: var(--accent-bg); border-color: var(--accent-bg); }
+input[type='checkbox']:checked::before {
+  content: ''; width: 8px; height: 4px; margin-top: -2px; transform: rotate(-45deg);
+  border: solid var(--accent-text); border-width: 0 0 2px 2px;
+}
+input[type='radio']:checked::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-text); }
+input[type='checkbox']:disabled, input[type='radio']:disabled { opacity: 0.5; }
+@media (forced-colors: active) {
+  input[type='checkbox'], input[type='radio'] { -webkit-appearance: auto; appearance: auto; }
+  input[type='checkbox']::before, input[type='radio']::before { display: none; }
+}
 .btn {
   display: inline-flex; align-items: center; gap: 6px; justify-content: center;
   min-height: 26px; padding: 0 10px; white-space: nowrap;

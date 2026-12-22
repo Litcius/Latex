@@ -5,12 +5,12 @@ A milestone is complete only when its acceptance scenarios pass; see
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| M0 | Architecture, contracts, scaffold, CI | In progress |
-| M1 | Offline IDE: files, source editor, compile, PDF, diagnostics, ZIP import, recovery, SyncTeX | In progress |
-| M2 | Table, equation and figure builders with round-trip editing | Model layer in progress |
-| M3 | [GitHub sync](docs/architecture/github-sync.md): repository creation, commit and push on save, offline queue, conflicts, credential store | In progress |
+| M0 | Architecture, contracts, scaffold, CI | Done |
+| M1 | Offline IDE: files, source editor, compile, PDF, diagnostics, ZIP import, recovery, SyncTeX | Scenarios pass on Linux; Windows tests pending |
+| M2 | Table, equation and figure builders with round-trip editing | Scenarios pass |
+| M3 | [GitHub sync](docs/architecture/github-sync.md): repository creation, commit and push on save, offline queue, conflicts, credential store | Scenarios pass against a mock; real GitHub pending |
 | M3b | Google Drive and OneDrive | Deferred by the owner |
-| M4 | Visual mode on the block model | Model layer in progress |
+| M4 | Visual mode on the block model | In progress |
 | M5 | Bibliography, DOI, symbols, units, plots, diagrams, quality checks | Not started |
 | M6 | Cross-platform testing, performance, accessibility, installers | Not started |
 | M7 | Optional AI, extension permissions, research workflows | Not started |

@@ -7,9 +7,10 @@ test.describe('screenshots', () => {
   test.skip(!out, 'set SCREENSHOTS=<dir> to capture');
   for (const theme of ['light', 'dark'] as const) {
     test.describe(theme, () => {
-      test.use({ settings: { theme } });
+      test.use({ settings: { theme }, serverFlags: ['--mock-github'] });
       test(`capture ${theme}`, async ({ page, app }) => {
         const shot = (name: string) => page.screenshot({ path: join(out!, `${name}-${theme}.png`) });
+        await expect(page.getByRole('heading', { name: 'Litcius TeX' })).toBeVisible();
         await shot('welcome');
         await page.getByRole('button', { name: /New project/ }).click();
         await shot('new-project');
@@ -30,6 +31,43 @@ test.describe('screenshots', () => {
         await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'Build settings' }).click();
         await shot('build-settings');
+      });
+
+      test(`capture GitHub ${theme}`, async ({ page, app }) => {
+        const shot = (name: string) => page.screenshot({ path: join(out!, `${name}-${theme}.png`) });
+        await app.rpc('mockGithubDevice', { outcome: 'pending' });
+        await page.getByRole('button', { name: /Sync with GitHub/ }).click();
+        await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+        await expect(page.getByLabel('Sign-in code')).toBeVisible();
+        await shot('github-device');
+        await app.rpc('mockGithubDevice', { outcome: 'authorized' });
+        await expect(page.getByText(/Signed in to GitHub as/)).toBeVisible();
+        await page.getByRole('button', { name: /New project/ }).click();
+        await shot('github-new-project');
+        await page.keyboard.press('Escape');
+        const name = `sync-${theme}`;
+        await createProject(page, app, name, 'Blank');
+        const state = page.getByTestId('sync-state');
+        await expect(state).toContainText('Synced');
+        await state.click();
+        await shot('github-popover');
+        await page.keyboard.press('Escape');
+        const original = app.read(`${name}/main.tex`);
+        await app.rpc('mockGithubPush', { repo: name, files: [{ path: 'main.tex', text: original.replace('Start writing here.', 'From the other computer.') }] });
+        await goToLine(page, original.split('\n').indexOf('Start writing here.') + 1);
+        await page.keyboard.insertText(' And here.');
+        await page.keyboard.press('Control+S');
+        await expect(state).toContainText('Sync conflict');
+        await state.click();
+        await page.getByRole('button', { name: 'Resolve conflicts…' }).click();
+        await expect(page.locator('.conflict-dialog .diff')).toContainText('other computer');
+        await page.getByLabel('Keep this computer’s version').check();
+        await shot('github-conflict');
+        await page.getByRole('button', { name: 'Resolve and upload' }).click();
+        await expect(state).toContainText('Synced');
+        await page.getByRole('tab', { name: 'GitHub history' }).click();
+        await expect(page.getByRole('list', { name: 'Commits' }).getByRole('button').first()).toBeVisible();
+        await shot('github-history');
       });
     });
   }

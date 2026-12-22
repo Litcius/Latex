@@ -10,8 +10,9 @@ export interface Question {
   resolve: (answer: { choice: string; value: string } | null) => void;
 }
 export type DialogId =
-  | 'newProject' | 'importZip' | 'buildConfig' | 'toolchain' | 'settings' | 'shortcuts' | 'palette' | 'quickOpen';
-export type SidebarView = 'files' | 'outline' | 'search' | 'check' | 'snapshots';
+  | 'newProject' | 'importZip' | 'buildConfig' | 'toolchain' | 'settings' | 'shortcuts' | 'palette' | 'quickOpen'
+  | 'githubConnect' | 'syncConflicts';
+export type SidebarView = 'files' | 'outline' | 'search' | 'check' | 'snapshots' | 'history';
 export type BottomView = 'problems' | 'log';
 export type ViewMode = 'source' | 'split';
 export interface Toast { id: number; text: string; tone: 'info' | 'error' }

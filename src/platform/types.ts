@@ -36,6 +36,21 @@ export interface RecentProject { root: string; name: string; openedAt: string }
 export interface SyncRect { page: number; x: number; y: number; width: number; height: number }
 export interface SourceLocation { path: string; line: number; column: number }
 
+export interface GithubAccount { login: string; avatarUrl: string | null; persistent: boolean }
+export interface GithubAuth { account: GithubAccount | null; deviceFlowAvailable: boolean }
+export interface DeviceCode { userCode: string; verificationUri: string; expiresInSecs: number; intervalSecs: number }
+export type DeviceState = 'pending' | 'authorized' | 'expired' | 'denied';
+export type SyncState =
+  | 'disconnected' | 'idle' | 'pending' | 'syncing' | 'offline' | 'authRequired' | 'conflict' | 'paused' | 'error';
+export interface SyncStatus {
+  projectId: string; state: SyncState; repoUrl: string | null; branch: string | null; ahead: number;
+  lastSyncedAt: string | null; message: string | null; conflicts: string[]; skipped: string[];
+}
+export interface SyncConfig { auto: boolean; quietSecs: number; maxWaitSecs: number }
+export interface Commit { id: string; shortId: string; message: string; author: string; time: string }
+export interface ConflictSides { base: string | null; ours: string | null; theirs: string | null }
+export interface Resolution { path: string; choice: 'ours' | 'theirs' | 'merged'; text?: string }
+
 type P = { projectId: string };
 type PP = P & { path: string };
 
@@ -77,6 +92,21 @@ export interface Operations {
   buildClean: [P, null];
   synctexForward: [PP & { line: number; column: number }, SyncRect[]];
   synctexInverse: [P & { page: number; x: number; y: number }, SourceLocation | null];
+  githubAuthStatus: [Record<string, never>, GithubAuth];
+  githubDeviceStart: [Record<string, never>, DeviceCode];
+  githubDevicePoll: [Record<string, never>, { state: DeviceState }];
+  githubSetToken: [{ token: string }, GithubAuth];
+  githubSignOut: [Record<string, never>, null];
+  syncConnect: [P & { repoName: string; private: boolean }, SyncStatus];
+  syncStatus: [P, SyncStatus];
+  syncNow: [P, SyncStatus];
+  syncNotifySaved: [P & { manual: boolean }, null];
+  syncSetConfig: [P & { config: SyncConfig }, SyncConfig];
+  syncGetConfig: [P, SyncConfig];
+  syncConflictRead: [PP, ConflictSides];
+  syncConflictResolve: [P & { resolutions: Resolution[] }, SyncStatus];
+  gitLog: [P & { path?: string; limit: number }, Commit[]];
+  gitReadFile: [PP & { commit: string }, { text: string }];
 }
 export type OpName = keyof Operations;
 export type OpArgs<N extends OpName> = Operations[N][0];
@@ -85,5 +115,6 @@ export type OpResult<N extends OpName> = Operations[N][1];
 export interface Events {
   fsChanged: { projectId: string; paths: string[] };
   buildOutput: { projectId: string; buildId: string; chunk: string };
+  syncChanged: SyncStatus;
 }
 export type EventName = keyof Events;

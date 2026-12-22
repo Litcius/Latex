@@ -3,6 +3,7 @@ import { LogPanel, ProblemsPanel } from '../features/build';
 import { CheckPanel } from '../features/check';
 import { EditorArea } from '../features/editor';
 import { FileTree } from '../features/explorer';
+import { HistoryPanel } from '../features/github/project';
 import { OutlinePanel } from '../features/outline';
 import { PdfPane } from '../features/pdf';
 import { SearchPanel } from '../features/search';
@@ -17,8 +18,9 @@ const views: { id: SidebarView; label: string; icon: IconName }[] = [
   { id: 'search', label: 'Search', icon: 'search' },
   { id: 'check', label: 'References and problems check', icon: 'checklist' },
   { id: 'snapshots', label: 'Snapshots', icon: 'history' },
+  { id: 'history', label: 'GitHub history', icon: 'branch' },
 ];
-const panels = { files: FileTree, outline: OutlinePanel, search: SearchPanel, check: CheckPanel, snapshots: SnapshotsPanel };
+const panels = { files: FileTree, outline: OutlinePanel, search: SearchPanel, check: CheckPanel, snapshots: SnapshotsPanel, history: HistoryPanel };
 const bottomViews: { id: BottomView; label: string }[] = [{ id: 'problems', label: 'Problems' }, { id: 'log', label: 'Compiler log' }];
 
 function useLayoutMemory(id: string, panelIds: string[]) {

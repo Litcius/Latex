@@ -16,6 +16,13 @@ interface ProjectState {
 
 export const useProject = create<ProjectState>()(() => ({ info: null, tree: null, recents: [], busy: false }));
 
+let prepare: () => Promise<unknown> = () => Promise.resolve();
+
+/** Code a project needs before its documents can open; loaded on first use. */
+export function setProjectPreparation(load: () => Promise<unknown>): void {
+  prepare = load;
+}
+
 const fail = (what: string, e: unknown) => useUi.getState().notify(`${what}: ${errorMessage(e)}`, 'error');
 
 export const projectId = (): string => useProject.getState().info?.id ?? '';
@@ -54,6 +61,7 @@ export async function openProject(load: () => Promise<ProjectInfo>): Promise<boo
   if (useProject.getState().info && !(await closeProject())) return false;
   useProject.setState({ busy: true });
   try {
+    await prepare();
     const info = await load();
     resetDocuments(info.id);
     resetBuild(info.id);

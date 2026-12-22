@@ -2,10 +2,13 @@ import { type ReactNode, useState } from 'react';
 import { basename, isValidName } from '../../lib/paths';
 import { errorMessage } from '../../platform/backend';
 import { backend, platform } from '../../platform/platform';
+import { useGithub } from '../../state/github';
 import { openProject } from '../../state/project';
+import { connectRepository } from '../../state/sync';
 import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
+import { RepositoryFields, repositoryName } from '../github';
 
 export const templates = [
   { id: 'blank', name: 'Blank', detail: 'An empty document' },
@@ -79,12 +82,26 @@ export function NewProjectDialog() {
   const [name, setName] = useState('');
   const [parent, setParent] = useState(localStorage.getItem(PARENT_KEY) ?? '');
   const [template, setTemplate] = useState('article');
+  const signedIn = useGithub((s) => s.auth?.account != null);
+  const [github, setGithub] = useState(true);
+  const [repo, setRepo] = useState<string | null>(null);
+  const [isPrivate, setPrivate] = useState(true);
+  const repoName = repo ?? repositoryName(name);
+  const wantsRepo = signedIn && github;
+
   const create = async () => {
     localStorage.setItem(PARENT_KEY, parent);
-    return openProject(() => backend().call('projectCreate', { parent, name, template }));
+    const created = await openProject(() => backend().call('projectCreate', { parent, name, template }));
+    // After this dialog has closed: a failure reopens as "Connect to GitHub" with a retry.
+    if (created && wantsRepo) {
+      setTimeout(() => void connectRepository(repoName, isPrivate).then((ok) => {
+        if (!ok) useUi.getState().openDialog('githubConnect');
+      }), 0);
+    }
+    return created;
   };
   return (
-    <ProjectDialog title="New project" action="Create project" ready={isValidName(name) && parent.trim() !== ''} create={create}>
+    <ProjectDialog title="New project" action="Create project" ready={isValidName(name) && parent.trim() !== '' && (!wantsRepo || repoName !== '')} create={create}>
       <label className="field">
         <span>Project name</span>
         <input data-autofocus value={name} onChange={(e) => setName(e.target.value)} />
@@ -102,6 +119,15 @@ export function NewProjectDialog() {
           </label>
         ))}
       </fieldset>
+      {signedIn && (
+        <>
+          <label className="check">
+            <input type="checkbox" checked={github} onChange={(e) => setGithub(e.target.checked)} />
+            Create GitHub repository
+          </label>
+          {github && <RepositoryFields name={repoName} onName={setRepo} isPrivate={isPrivate} onPrivate={setPrivate} />}
+        </>
+      )}
     </ProjectDialog>
   );
 }

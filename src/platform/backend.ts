@@ -2,8 +2,8 @@ import type { ErrorCode, EventName, Events, OpArgs, OpName, OpResult } from './t
 
 export class BackendError extends Error {
   readonly code: ErrorCode;
-  readonly detail?: string;
-  constructor(code: ErrorCode, message: string, detail?: string) {
+  readonly detail?: unknown;
+  constructor(code: ErrorCode, message: string, detail?: unknown) {
     super(message);
     this.name = 'BackendError';
     this.code = code;
@@ -16,7 +16,7 @@ export function toBackendError(raw: unknown): BackendError {
   if (raw instanceof BackendError) return raw;
   if (typeof raw === 'object' && raw !== null && 'code' in raw && 'message' in raw) {
     const r = raw as { code: ErrorCode; message: unknown; detail?: unknown };
-    return new BackendError(r.code, String(r.message), r.detail == null ? undefined : String(r.detail));
+    return new BackendError(r.code, String(r.message), r.detail ?? undefined);
   }
   return new BackendError('io', raw instanceof Error ? raw.message : String(raw));
 }
@@ -27,7 +27,13 @@ export function errorCode(e: unknown): ErrorCode {
 
 export function errorMessage(e: unknown): string {
   const b = toBackendError(e);
-  return b.detail ? `${b.message} (${b.detail})` : b.message;
+  return typeof b.detail === 'string' && b.detail ? `${b.message} (${b.detail})` : b.message;
+}
+
+/** A GitHub operation was refused because sign-in is missing or no longer accepted. */
+export function isAuthRequired(e: unknown): boolean {
+  const { detail } = toBackendError(e);
+  return typeof detail === 'object' && detail !== null && (detail as { reason?: unknown }).reason === 'authRequired';
 }
 
 export interface Backend {

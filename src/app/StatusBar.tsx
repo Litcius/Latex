@@ -1,6 +1,7 @@
 import { documentStats } from '@litcius/latex-model';
 import { useEffect, useState } from 'react';
 import { useElapsed } from '../features/build';
+import { SyncStatusItem } from '../features/github/project';
 import { useBuild } from '../state/build';
 import { type Doc, getBuffer, useDocuments } from '../state/documents';
 import { useEditor } from '../state/editor';
@@ -54,6 +55,7 @@ export function StatusBar() {
       {words !== null && <span>{words.toLocaleString()} words</span>}
       <span>{engine}</span>
       <span className={state.tone ? `status-${state.tone}` : ''} data-testid="save-state" role="status">{state.text}</span>
+      <SyncStatusItem />
     </footer>
   );
 }

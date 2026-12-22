@@ -1,0 +1,41 @@
+import { useEffect } from 'react';
+import { RecoveryDialogs } from '../features/editor';
+import { ConflictDialog, ConnectDialog } from '../features/github/project';
+import { setupMonaco } from '../monaco/setup';
+import { useUi } from '../state/ui';
+import { Button } from '../ui/controls';
+import { BuilderHost } from './BuilderHost';
+import { StatusBar } from './StatusBar';
+import { Toolbar } from './Toolbar';
+import { Workspace } from './Workspace';
+
+// Loaded before the first document opens: buffers are Monaco models.
+setupMonaco();
+
+export function ProjectDialogs({ dialog }: { dialog: 'githubConnect' | 'syncConflicts' }) {
+  return dialog === 'githubConnect' ? <ConnectDialog /> : <ConflictDialog />;
+}
+
+export function ProjectView() {
+  const focusMode = useUi((s) => s.focusMode);
+
+  useEffect(() => {
+    if (focusMode) void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    else if (document.fullscreenElement) void document.exitFullscreen();
+  }, [focusMode]);
+
+  return (
+    <>
+      <div className={`app ${focusMode ? 'is-focus' : ''}`}>
+        {!focusMode && <Toolbar />}
+        <Workspace />
+        {!focusMode && <StatusBar />}
+        {focusMode && (
+          <Button className="focus-exit" onClick={() => useUi.getState().toggleFocusMode()}>Exit writing mode</Button>
+        )}
+      </div>
+      <BuilderHost />
+      <RecoveryDialogs />
+    </>
+  );
+}

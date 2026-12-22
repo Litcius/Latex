@@ -1,4 +1,4 @@
-import { exportPdf } from '../features/pdf';
+import { exportPdf } from '../features/pdf/export';
 import { newFile } from '../features/explorer';
 import { platform } from '../platform/platform';
 import { errorMessage } from '../platform/backend';
@@ -12,6 +12,7 @@ import { closeProject, useProject } from '../state/project';
 import { useSettings } from '../state/settings';
 import { syncForward } from '../state/synctex';
 import { type SidebarView, useUi } from '../state/ui';
+import { isConnected, notifySaved, syncNow } from '../state/sync';
 
 export interface Command {
   id: string;
@@ -46,6 +47,19 @@ function cycleTab(by: 1 | -1): void {
   if (next) activate(next.id);
 }
 
+/** Ctrl+S commits and pushes at once, also when autosave already wrote the file. */
+async function save(): Promise<void> {
+  const doc = activeDoc();
+  if (!doc) return;
+  // A dirty buffer reports its own explicit save once the write succeeds.
+  const reportsItself = doc.dirty && !doc.saving;
+  if ((await saveDocument(doc.id, { explicit: true })) && !reportsItself) notifySaved(true);
+}
+
+async function saveEverything(): Promise<void> {
+  if (await saveAll()) notifySaved(true);
+}
+
 const edit = (action: EditorAction, title: string, key?: string): Command => ({
   id: `edit.${action}`, title, category: 'Edit', key, enabled: hasText, run: () => runEditorAction(action),
 });
@@ -58,9 +72,9 @@ const view = (id: SidebarView, title: string, key?: string): Command => ({
 export const commandList: Command[] = [
   {
     id: 'file.save', title: 'Save', category: 'File', key: 'Mod+S', enabled: hasText,
-    run: () => void saveDocument(useDocuments.getState().activeId!, { explicit: true }),
+    run: () => void save(),
   },
-  { id: 'file.saveAll', title: 'Save all', category: 'File', key: 'Mod+Alt+S', enabled: hasProject, run: () => void saveAll() },
+  { id: 'file.saveAll', title: 'Save all', category: 'File', key: 'Mod+Alt+S', enabled: hasProject, run: () => void saveEverything() },
   { id: 'file.new', title: 'New file', category: 'File', key: 'Mod+Alt+N', enabled: hasProject, run: () => void newFile('') },
   {
     id: 'file.close', title: 'Close tab', category: 'File', key: 'Mod+W', enabled: () => activeDoc() !== undefined,
@@ -95,6 +109,9 @@ export const commandList: Command[] = [
   view('search', 'Search in project', 'Mod+Shift+F'),
   view('check', 'Show references and problems check'),
   view('snapshots', 'Show snapshots'),
+  view('history', 'Show GitHub history'),
+  { id: 'github.connect', title: 'Connect to GitHub', category: 'Project', enabled: () => hasProject() && !isConnected(), run: () => ui().openDialog('githubConnect') },
+  { id: 'github.syncNow', title: 'Sync with GitHub now', category: 'Project', enabled: isConnected, run: () => void syncNow() },
   { id: 'view.sidebar', title: 'Toggle sidebar', category: 'View', key: 'Mod+Shift+B', enabled: hasProject, run: () => ui().setLayout({ sidebar: !ui().sidebar }) },
   { id: 'view.panel', title: 'Toggle bottom panel', category: 'View', key: 'Mod+J', enabled: hasProject, run: () => ui().setLayout({ bottom: !ui().bottom }) },
   { id: 'view.source', title: 'Source mode', category: 'View', enabled: hasProject, run: () => ui().setLayout({ mode: 'source' }) },

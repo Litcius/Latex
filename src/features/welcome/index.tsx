@@ -1,13 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { labelFor } from '../../commands/keybindings';
 import { commandList } from '../../commands/registry';
 import { basename } from '../../lib/paths';
 import { errorMessage } from '../../platform/backend';
 import { backend, platform } from '../../platform/platform';
+import { useGithub } from '../../state/github';
 import { loadRecents, openProject, useProject } from '../../state/project';
 import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Icon, type IconName } from '../../ui/icons';
+import { Account } from '../github';
 import { ImportZipDialog, NewProjectDialog } from './ProjectDialogs';
 
 export async function openFolder(): Promise<void> {
@@ -17,6 +19,19 @@ export async function openFolder(): Promise<void> {
   } catch (e) {
     useUi.getState().notify(`Cannot open the folder: ${errorMessage(e)}`, 'error');
   }
+}
+
+/** Quiet and collapsed unless asked for: the app is complete without an account. */
+function GithubSection() {
+  const signedIn = useGithub((s) => s.auth?.account != null);
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <section className="welcome-github" aria-label="GitHub account">
+      {signedIn || expanded ? <Account /> : (
+        <Button tone="quiet" aria-expanded={false} onClick={() => setExpanded(true)}>Sync with GitHub (optional)…</Button>
+      )}
+    </section>
+  );
 }
 
 function Action({ icon, title, detail, onClick }: { icon: IconName; title: string; detail: string; onClick: () => void }) {
@@ -39,7 +54,7 @@ export function Welcome() {
       <div className="welcome-inner" aria-busy={busy}>
         <header>
           <h1>Litcius <span>TeX</span></h1>
-          <p className="hint">LaTeX writing and typesetting on your own computer. No account, no network.</p>
+          <p className="hint">LaTeX writing and typesetting on your own computer. No account or network needed.</p>
         </header>
         <div className="welcome-columns">
           <section aria-labelledby="start">
@@ -66,6 +81,7 @@ export function Welcome() {
             </ul>
           </section>
         </div>
+        <GithubSection />
         <footer className="welcome-footer">
           <Button tone="quiet" icon="gear" onClick={() => open('settings')}>Settings</Button>
           <Button tone="quiet" icon="info" onClick={() => open('toolchain')}>Check TeX installation</Button>

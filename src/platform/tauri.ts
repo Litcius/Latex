@@ -2,7 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { type Backend, toBackendError } from './backend';
+import { useUi } from '../state/ui';
+import { type Backend, errorMessage, toBackendError } from './backend';
 import type { Platform } from './platform';
 import type { EventName, Events, OpArgs, OpName, OpResult } from './types';
 
@@ -29,6 +30,10 @@ export function createTauriPlatform(): Platform {
       pickDirectory: async (title) => (await open({ title, directory: true })) as string | null,
       pickFile: async (title, filters) => (await open({ title, filters, multiple: false })) as string | null,
       saveFile: (title, defaultPath, filters) => save({ title, defaultPath, filters }),
+    },
+    openExternal: (url) => {
+      invoke('open_external', { url }).catch((e: unknown) =>
+        useUi.getState().notify(`Cannot open ${url}: ${errorMessage(e)}`, 'error'));
     },
     onCloseRequested(handler) {
       const pending = getCurrentWindow().onCloseRequested(async (event) => {

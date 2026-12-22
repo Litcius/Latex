@@ -47,13 +47,14 @@ const opening = new Map<string, Promise<Doc | null>>();
 let factory: BufferFactory = createMemoryBuffer;
 export let projectId = '';
 let nextId = 1;
-const savedListeners = new Set<(path: string) => void>();
+type SavedListener = (path: string, explicit: boolean) => void;
+const savedListeners = new Set<SavedListener>();
 
 export function setBufferFactory(f: BufferFactory): void {
   factory = f;
 }
 
-export function onDocumentSaved(listener: (path: string) => void): () => void {
+export function onDocumentSaved(listener: SavedListener): () => void {
   savedListeners.add(listener);
   return () => savedListeners.delete(listener);
 }
@@ -199,7 +200,7 @@ export function saveDocument(id: number, options: { explicit?: boolean } = {}): 
       } else {
         scheduleAutosave(id);
       }
-      savedListeners.forEach((l) => l(doc.path));
+      savedListeners.forEach((l) => l(doc.path, options.explicit === true));
       return !dirty;
     } catch (e) {
       patch(id, { saving: false });

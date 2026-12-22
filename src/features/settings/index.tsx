@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Account } from '../github';
 import { bindingFor, chordLabel, chordOf, conflictFor } from '../../commands/keybindings';
 import { commandList } from '../../commands/registry';
 import { type ThemePreference, useSettings } from '../../state/settings';
@@ -68,6 +69,11 @@ export function SettingsDialog() {
         label="Autosave delay (milliseconds)" min={200} max={60000} step={100} disabled={!settings.autosave}
         value={settings.autosaveDelayMs} onCommit={(autosaveDelayMs) => settings.update({ autosaveDelayMs })}
       />
+      <section className="settings-section" aria-label="GitHub account">
+        <h3>GitHub</h3>
+        <p className="hint">Optional. Keeps a copy of a project in your own GitHub repository.</p>
+        <Account />
+      </section>
     </Dialog>
   );
 }

@@ -1,6 +1,7 @@
 import { base64ToBytes, bytesToBase64 } from '../lib/base64';
 import { basename, dirname, isWithin, joinPath, remapPath } from '../lib/paths';
 import { type Backend, BackendError } from './backend';
+import { type GithubHandlers, MemoryGithub } from './memoryGithub';
 import type { Platform } from './platform';
 import type {
   BuildConfig, BuildResult, EventName, Events, FileNode, OpArgs, OpName, OpResult,
@@ -18,7 +19,7 @@ const defaultConfig: BuildConfig = {
   timeoutSecs: 120, autoCompile: false, shellEscape: false,
 };
 
-type Handlers = { [N in OpName]: (args: OpArgs<N>) => OpResult<N> | Promise<OpResult<N>> };
+type Handlers = { [N in Exclude<OpName, keyof GithubHandlers>]: (args: OpArgs<N>) => OpResult<N> | Promise<OpResult<N>> };
 
 /** In-memory Backend used by unit and component tests. */
 export class MemoryBackend implements Backend {
@@ -32,6 +33,7 @@ export class MemoryBackend implements Backend {
   /** Per-operation hooks that may delay or throw. */
   before: Partial<Record<OpName, (args: unknown) => void | Promise<void>>> = {};
   buildResult: Partial<BuildResult> = {};
+  github = new MemoryGithub();
   private listeners = new Map<EventName, Set<(p: never) => void>>();
 
   constructor(files: Record<string, string> = { 'main.tex': '' }) {
@@ -57,7 +59,8 @@ export class MemoryBackend implements Backend {
   async call<N extends OpName>(name: N, args: OpArgs<N>): Promise<OpResult<N>> {
     this.calls.push({ name, args });
     await this.before[name]?.(args);
-    return (this.handlers[name] as (a: OpArgs<N>) => OpResult<N> | Promise<OpResult<N>>)(args);
+    const all = { ...this.handlers, ...this.github.handlers };
+    return (all[name] as (a: OpArgs<N>) => OpResult<N> | Promise<OpResult<N>>)(args);
   }
 
   private info(): ProjectInfo {
