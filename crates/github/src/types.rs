@@ -1,0 +1,151 @@
+//! Wire types of the contract and the traits the application provides.
+
+use std::any::Any;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubAccount {
+    pub login: String,
+    pub avatar_url: Option<String>,
+    pub persistent: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubAuth {
+    pub account: Option<GithubAccount>,
+    pub device_flow_available: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCode {
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_in_secs: u64,
+    pub interval_secs: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PollState {
+    Pending,
+    Authorized,
+    Expired,
+    Denied,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DevicePollResult {
+    pub state: PollState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SyncState {
+    Disconnected,
+    Idle,
+    Pending,
+    Syncing,
+    Offline,
+    AuthRequired,
+    Conflict,
+    Paused,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncStatus {
+    pub project_id: String,
+    pub state: SyncState,
+    pub repo_url: Option<String>,
+    pub branch: Option<String>,
+    pub ahead: u32,
+    pub last_synced_at: Option<String>,
+    pub message: Option<String>,
+    pub conflicts: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncConfig {
+    pub auto: bool,
+    pub quiet_secs: u32,
+    pub max_wait_secs: u32,
+}
+
+impl Default for SyncConfig {
+    fn default() -> Self {
+        Self {
+            auto: true,
+            quiet_secs: 20,
+            max_wait_secs: 120,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Commit {
+    pub id: String,
+    pub short_id: String,
+    pub message: String,
+    pub author: String,
+    pub time: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConflictContent {
+    pub base: Option<String>,
+    pub ours: Option<String>,
+    pub theirs: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Choice {
+    Ours,
+    Theirs,
+    Merged,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Resolution {
+    pub path: String,
+    pub choice: Choice,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FileText {
+    pub text: String,
+}
+
+/// Looks up the root folder of an open project.
+pub trait ProjectRoots: Send + Sync {
+    fn project_root(&self, project_id: &str) -> Option<PathBuf>;
+}
+
+/// Protects the working files while a merge changes them.
+pub trait MergeGuard: Send + Sync {
+    /// Takes a snapshot. An error aborts the merge before anything is written.
+    /// Runs while the value from [`Self::lock_writes`] is held.
+    fn snapshot_before_merge(&self, project_id: &str, root: &Path) -> Result<(), String>;
+
+    /// Optionally blocks saves to the project while the returned value lives.
+    fn lock_writes(&self, _project_id: &str) -> Option<Box<dyn Any>> {
+        None
+    }
+}
+
+/// Receives `syncChanged` events. Called from background threads, sometimes
+/// while a project is locked: do not call back into `GithubSync` from here.
+pub trait SyncEvents: Send + Sync {
+    fn sync_changed(&self, status: &SyncStatus);
+}

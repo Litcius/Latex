@@ -1,0 +1,21 @@
+(./main.tex
+(./chapters/one.tex
+
+LaTeX Warning: Reference `sec:missing' on page 1 undefined on input line 7.
+
+
+LaTeX Warning: Citation `nokey' on page 1 undefined on input line 8.
+
+)
+Package natbib Warning: Something that is
+(natbib)                continued here on input line 12.
+
+Overfull \hbox (12.0pt too wide) in paragraph at lines 3--5
+[]\OT1/cmr/m/n/10 some (unbalanced text
+ []
+
+Package demo Warning: This is a very long warning message that will definitely 
+be wrapped by TeX at seventy nine columns.
+
+Underfull \vbox (badness 10000) has occurred while \output is active []
+)

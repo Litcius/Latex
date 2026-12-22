@@ -1,0 +1,527 @@
+//! Compilation with latexmk, a manual pass loop, or tectonic.
+use crate::error::{Code, CoreError, Result};
+use crate::fsops::{atomic_write, hash, unique_id, walk};
+use crate::outputs::{files_below, Outputs};
+use crate::process::{self, End};
+use crate::types::*;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
+const MAX_PASSES: usize = 5;
+
+pub struct BuildRequest<'a> {
+    pub root: &'a Path,
+    pub config: &'a BuildConfig,
+    pub trusted: bool,
+    /// Where the last successful output is kept, outside the project.
+    pub keep_dir: &'a Path,
+    pub build_id: String,
+    pub cancel: &'a AtomicBool,
+    pub on_output: &'a dyn Fn(&str),
+}
+
+pub fn new_build_id() -> String {
+    format!("b-{}", unique_id())
+}
+
+pub fn kept_pdf(keep_dir: &Path) -> PathBuf {
+    keep_dir.join("last.pdf")
+}
+
+pub fn kept_synctex(keep_dir: &Path) -> PathBuf {
+    keep_dir.join("last.synctex.gz")
+}
+
+/// A result for a build that was superseded before it started.
+pub fn cancelled(build_id: String, keep_dir: &Path) -> BuildResult {
+    let pdf = std::fs::read(kept_pdf(keep_dir)).ok();
+    BuildResult {
+        build_id,
+        status: BuildStatus::Cancelled,
+        duration_ms: 0,
+        pdf_available: pdf.is_some(),
+        pdf_rev: pdf.map(|b| hash(&b)),
+        diagnostics: Vec::new(),
+        log: String::new(),
+        command: String::new(),
+    }
+}
+
+fn require(name: &str) -> Result<PathBuf> {
+    crate::toolchain::find(name)
+        .ok_or_else(|| CoreError::new(Code::ToolMissing, format!("{name} was not found")))
+}
+
+fn root_document(root: &Path, config: &BuildConfig) -> Result<String> {
+    let chosen = match &config.root_document {
+        Some(doc) if crate::paths::resolve(root, doc).is_ok_and(|p| p.is_file()) => doc.clone(),
+        _ => crate::rootdoc::candidates(root, None)
+            .into_iter()
+            .next()
+            .ok_or_else(|| {
+                CoreError::invalid_input("no root document: no file contains \\documentclass")
+            })?,
+    };
+    if !crate::config::shell_safe(&chosen) {
+        return Err(CoreError::invalid_input(format!(
+            "rename {chosen:?}: characters such as $ ` \" \\ # % are not allowed in the root file"
+        )));
+    }
+    Ok(chosen)
+}
+
+/// TeX follows links, so an untrusted project may not contain any that leave it.
+fn check_links(root: &Path, config: &BuildConfig) -> Result<()> {
+    // Links in Litcius' own build directory are removed by `prepare` instead.
+    let own = crate::config::is_private_build_dir(&config.build_dir)
+        .then(|| root.join(&config.build_dir));
+    let links = crate::fsops::escaping_links(root, own.as_deref(), 5)?;
+    if links.is_empty() {
+        return Ok(());
+    }
+    Err(CoreError::new(
+        Code::NotTrusted,
+        format!(
+            "links pointing outside the project ({}); remove them or trust this project",
+            links.join(", ")
+        ),
+    )
+    .with_detail(serde_json::json!({ "links": links })))
+}
+
+/// Creates the build directory, drops escaping links from Litcius' own one, and
+/// mirrors source folders so `\include{dir/file}` can write its `.aux`.
+fn prepare(root: &Path, config: &BuildConfig) -> Result<PathBuf> {
+    let build = crate::paths::resolve(root, &config.build_dir)?;
+    std::fs::create_dir_all(&build)?;
+    let private = crate::config::is_private_build_dir(&config.build_dir);
+    let mut stack: Vec<PathBuf> = private.then(|| build.clone()).into_iter().collect();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir)?.flatten() {
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                stack.push(entry.path());
+            } else if kind.is_symlink()
+                && !dunce::canonicalize(entry.path()).is_ok_and(|t| t.starts_with(root))
+            {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+    }
+    for (_, rel) in walk(root, None) {
+        if !rel.ends_with(".tex") {
+            continue;
+        }
+        if let Some((dir, _)) = rel.rsplit_once('/') {
+            if dir.split('/').any(|p| p.starts_with('.')) {
+                continue;
+            }
+            // Folders with names unusable on some platform are simply not mirrored.
+            if let Ok(target) = crate::paths::resolve(root, &format!("{}/{dir}", config.build_dir))
+            {
+                std::fs::create_dir_all(target)?;
+            }
+        }
+    }
+    Ok(build)
+}
+
+struct Runner<'a> {
+    req: &'a BuildRequest<'a>,
+    path_env: std::ffi::OsString,
+    deadline: Instant,
+    output: String,
+    commands: Vec<String>,
+}
+
+impl Runner<'_> {
+    fn run(
+        &mut self,
+        program: &Path,
+        args: &[String],
+        cwd: &Path,
+        envs: &[(&str, String)],
+    ) -> Result<End> {
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .current_dir(cwd)
+            .env("PATH", &self.path_env);
+        // TeX may only read and write inside the project and output directories.
+        command.env("openin_any", "p").env("openout_any", "p");
+        command
+            .env("max_print_line", "10000")
+            .env("error_line", "254")
+            .env("half_error_line", "238");
+        if cfg!(windows) {
+            command.env("NoDefaultCurrentDirectoryInExePath", "1");
+        }
+        if !self.req.trusted {
+            command.env("shell_escape", "f");
+            // A project-local dvipdfmx.cfg can name external commands.
+            command.env("XDVIPDFMXINPUTS", "$TEXMF/dvipdfmx//");
+        }
+        command.envs(envs.iter().map(|(k, v)| (*k, v.as_str())));
+        let name = program.file_stem().unwrap_or_default().to_string_lossy();
+        self.commands.push(format!("{name} {}", args.join(" ")));
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        let outcome = process::run(command, left, self.req.cancel, self.req.on_output)?;
+        self.output.push_str(&outcome.output);
+        Ok(outcome.end)
+    }
+}
+
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| s.to_string()).collect()
+}
+
+fn read_lossy(path: &Path) -> String {
+    std::fs::read(path)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default()
+}
+
+/// Hash of everything a further pass would read back.
+fn aux_state(build: &Path) -> String {
+    let mut all = Vec::new();
+    for (path, rel) in walk(build, None) {
+        if [".aux", ".toc", ".lof", ".lot", ".out", ".nav"]
+            .iter()
+            .any(|e| rel.ends_with(e))
+        {
+            all.extend(std::fs::read(path).unwrap_or_default());
+        }
+    }
+    hash(&all)
+}
+
+/// Engine passes plus bibliography and index tools, for use without latexmk.
+fn manual(
+    runner: &mut Runner,
+    engine: &Path,
+    args: &[String],
+    build: &Path,
+    stem: &str,
+) -> Result<(End, bool)> {
+    let root = runner.req.root;
+    let depth = crate::paths::to_relative(root, build).map_or(1, |r| r.split('/').count());
+    let up = vec![".."; depth].join("/");
+    let search = format!("{up}{}", if cfg!(windows) { ";" } else { ":" });
+    let mut previous = aux_state(build);
+    let _ = std::fs::remove_file(build.join(format!("{stem}.bcf")));
+    let mut tool_failed = false;
+    let mut end = End::Exited(true);
+    for pass in 0..MAX_PASSES {
+        end = runner.run(engine, args, root, &[])?;
+        if end != End::Exited(true) {
+            break;
+        }
+        let mut again = false;
+        if pass == 0 {
+            let uses_bibtex = walk(build, None)
+                .iter()
+                .any(|(p, r)| r.ends_with(".aux") && read_lossy(p).contains("\\bibdata"));
+            let tool = if build.join(format!("{stem}.bcf")).is_file() {
+                let mut a = if runner.req.trusted {
+                    vec![]
+                } else {
+                    strings(&["--noconf"])
+                };
+                let relative = crate::paths::to_relative(root, build).unwrap_or_default();
+                a.push(format!("--input-directory={relative}"));
+                a.push(format!("--output-directory={relative}"));
+                a.push(stem.to_string());
+                Some(("biber", a, root.to_path_buf(), Vec::new()))
+            } else if uses_bibtex {
+                let envs = vec![("BIBINPUTS", search.clone()), ("BSTINPUTS", search.clone())];
+                Some(("bibtex", vec![stem.to_string()], build.to_path_buf(), envs))
+            } else {
+                None
+            };
+            if let Some((name, a, cwd, envs)) = tool {
+                let tool_end = runner.run(&require(name)?, &a, &cwd, &envs)?;
+                if matches!(tool_end, End::Cancelled | End::TimedOut) {
+                    return Ok((tool_end, false));
+                }
+                // BibTeX exits 1 for mere warnings; its log tells errors apart.
+                tool_failed = crate::logparse::parse_blg(
+                    &read_lossy(&build.join(format!("{stem}.blg"))),
+                    root,
+                )
+                .iter()
+                .any(|d| d.severity == Severity::Error);
+                again = true;
+            }
+            let idx = format!("{stem}.idx");
+            if std::fs::metadata(build.join(&idx)).is_ok_and(|m| m.len() > 0) {
+                let index_end = runner.run(&require("makeindex")?, &[idx], build, &[])?;
+                if matches!(index_end, End::Cancelled | End::TimedOut) {
+                    return Ok((index_end, false));
+                }
+                again = true;
+            }
+        }
+        let log = read_lossy(&build.join(format!("{stem}.log")));
+        let state = aux_state(build);
+        again |= state != previous
+            || [
+                "Rerun to get",
+                "rerun LaTeX",
+                "Please rerun",
+                "Please (re)run",
+            ]
+            .iter()
+            .any(|m| log.contains(m));
+        previous = state;
+        if !again {
+            break;
+        }
+    }
+    Ok((end, tool_failed))
+}
+
+/// Removes compiler output with one of `extensions`; other files are never touched.
+fn remove_intermediates(root: &Path, outputs: &BTreeSet<String>, extensions: &[&str]) {
+    for rel in outputs {
+        if extensions.iter().any(|e| rel.ends_with(&format!(".{e}"))) {
+            if let Ok(path) = crate::paths::resolve_entry(root, rel) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+}
+
+/// Deletes build output: Litcius' own directory wholesale, otherwise only the
+/// files a compiler was seen to create.
+pub fn clean(root: &Path, config: &BuildConfig, generated: &BTreeSet<String>) -> Result<()> {
+    if crate::config::is_private_build_dir(&config.build_dir) {
+        let build = crate::paths::resolve(root, &config.build_dir)?;
+        if build.is_dir() {
+            std::fs::remove_dir_all(build)?;
+        }
+    }
+    for rel in generated {
+        let path = crate::paths::resolve_entry(root, rel)?;
+        if path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            std::fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn run(req: &BuildRequest) -> Result<BuildResult> {
+    let started = Instant::now();
+    let root = req.root;
+    let config = req.config;
+    if !req.trusted {
+        check_links(root, config)?;
+    }
+    let mut outputs = Outputs::load(req.keep_dir);
+    outputs.check(root, &config.build_dir)?;
+    let document = root_document(root, config)?;
+    let engine = crate::rootdoc::program_of(&crate::paths::resolve(root, &document)?)
+        .unwrap_or(config.engine);
+    if !req.trusted && matches!(engine, Engine::Lualatex | Engine::Tectonic) {
+        return Err(CoreError::new(
+            Code::NotTrusted,
+            format!(
+                "{} can access your files; trust this project to use it",
+                engine.name()
+            ),
+        ));
+    }
+    let engine_path = require(engine.name())?;
+    let build = prepare(root, config)?;
+    let private = crate::config::is_private_build_dir(&config.build_dir);
+    // Whatever is already there is not ours, so only new files count as output.
+    let before = if private {
+        BTreeSet::new()
+    } else {
+        files_below(root, &build)
+    };
+    outputs.claim(&config.build_dir);
+    outputs.save(req.keep_dir)?;
+    let stem = Path::new(&document)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    let mut path_dirs: Vec<PathBuf> = engine_path
+        .parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .collect();
+    path_dirs.extend(crate::toolchain::search_dirs());
+    let mut runner = Runner {
+        req,
+        path_env: std::env::join_paths(path_dirs)
+            .map_err(|e| CoreError::invalid_input(format!("unusable PATH: {e}")))?,
+        deadline: started + Duration::from_secs(config.timeout_secs),
+        output: String::new(),
+        commands: Vec::new(),
+    };
+    let extra = if req.trusted {
+        config.extra_args.clone()
+    } else {
+        Vec::new()
+    };
+    let escape = if req.trusted && config.shell_escape {
+        "-shell-escape"
+    } else {
+        "-no-shell-escape"
+    };
+    let target = format!("./{document}");
+    let out_dir = &config.build_dir;
+    let mut common = strings(&["-synctex=1", "-interaction=nonstopmode", "-file-line-error"]);
+
+    let latexmk = if config.use_latexmk && engine != Engine::Tectonic {
+        crate::toolchain::find("latexmk")
+    } else {
+        None
+    };
+    let (end, tool_failed) = if engine == Engine::Tectonic {
+        let mut args = strings(&[
+            "--synctex",
+            "--keep-logs",
+            "--keep-intermediates",
+            "--outdir",
+        ]);
+        args.push(out_dir.clone());
+        if escape == "-shell-escape" {
+            args.extend(strings(&["-Z", "shell-escape"]));
+        }
+        args.extend(extra);
+        args.push(target);
+        (runner.run(&engine_path, &args, root, &[])?, false)
+    } else if let Some(latexmk) = latexmk {
+        // -norc must come first so no latexmkrc (Perl code) is ever read.
+        let mut args = if req.trusted {
+            Vec::new()
+        } else {
+            strings(&["-norc"])
+        };
+        let (mode, variable) = match engine {
+            Engine::Xelatex => ("-xelatex", "xelatex"),
+            Engine::Lualatex => ("-lualatex", "lualatex"),
+            _ => ("-pdf", "pdflatex"),
+        };
+        args.push(mode.to_string());
+        args.append(&mut common);
+        args.push(format!("-{variable}={variable} {escape} %O %S"));
+        args.push(format!("-outdir={out_dir}"));
+        if !req.trusted {
+            args.extend(strings(&["-e", "$biber=q/biber --noconf %O %S/"]));
+        }
+        args.extend(extra);
+        args.push(target);
+        (runner.run(&latexmk, &args, root, &[])?, false)
+    } else {
+        common.push(escape.to_string());
+        common.push(format!("-output-directory={out_dir}"));
+        common.extend(extra);
+        common.push(target);
+        let _ = std::fs::remove_file(build.join(format!("{stem}.log")));
+        manual(&mut runner, &engine_path, &common, &build, &stem)?
+    };
+
+    let pdf = build.join(format!("{stem}.pdf"));
+    let status = match end {
+        End::Cancelled => BuildStatus::Cancelled,
+        End::TimedOut => BuildStatus::Timeout,
+        End::Exited(true) if !tool_failed && pdf.is_file() => BuildStatus::Success,
+        End::Exited(_) => BuildStatus::Failed,
+    };
+
+    let mut log = read_lossy(&build.join(format!("{stem}.log")));
+    let mut diagnostics = crate::logparse::parse_tex(&log, root, Some(&document));
+    // Only consult the bibliography log if this document still uses one.
+    if log.contains("biblatex")
+        || read_lossy(&build.join(format!("{stem}.aux"))).contains("\\bibdata")
+    {
+        let blg = read_lossy(&build.join(format!("{stem}.blg")));
+        diagnostics.extend(crate::logparse::parse_blg(&blg, root));
+    }
+    if status == BuildStatus::Failed && !diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        let tail: Vec<&str> = runner
+            .output
+            .lines()
+            .rev()
+            .filter(|l| !l.trim().is_empty())
+            .take(8)
+            .collect();
+        diagnostics.insert(
+            0,
+            Diagnostic {
+                severity: Severity::Error,
+                message: "The compiler failed without reporting a LaTeX error".into(),
+                file: None,
+                line: None,
+                source: Source::Engine,
+                hint: Some("See the build log for details.".into()),
+                context: Some(tail.into_iter().rev().collect::<Vec<_>>().join("\n")),
+            },
+        );
+        log = format!("{}\n{log}", runner.output);
+    }
+    if status == BuildStatus::Timeout {
+        diagnostics.insert(
+            0,
+            Diagnostic {
+                severity: Severity::Error,
+                message: format!("Compilation exceeded {} seconds", config.timeout_secs),
+                file: None,
+                line: None,
+                source: Source::Engine,
+                hint: Some("Look for an infinite loop, or raise the timeout.".into()),
+                context: None,
+            },
+        );
+    }
+    if log.is_empty() {
+        log = runner.output.clone();
+    }
+
+    let mut produced = files_below(root, &build);
+    if !private {
+        produced.retain(|f| !before.contains(f));
+        outputs.files.append(&mut produced);
+        outputs.files.retain(|f| root.join(f).is_file());
+        outputs.save(req.keep_dir)?;
+        produced = outputs.files.clone();
+    }
+
+    match status {
+        BuildStatus::Success => {
+            std::fs::create_dir_all(req.keep_dir)?;
+            atomic_write(&kept_pdf(req.keep_dir), &std::fs::read(&pdf)?)?;
+            match std::fs::read(build.join(format!("{stem}.synctex.gz"))) {
+                Ok(bytes) => atomic_write(&kept_synctex(req.keep_dir), &bytes)?,
+                Err(_) => {
+                    let _ = std::fs::remove_file(kept_synctex(req.keep_dir));
+                }
+            }
+        }
+        // Make latexmk run again even if no source changes.
+        BuildStatus::Failed => remove_intermediates(root, &produced, &["fdb_latexmk"]),
+        // A half-written .aux would break the next run.
+        BuildStatus::Cancelled | BuildStatus::Timeout => remove_intermediates(
+            root,
+            &produced,
+            &["fdb_latexmk", "aux", "toc", "out", "bcf"],
+        ),
+    }
+    let kept = std::fs::read(kept_pdf(req.keep_dir)).ok();
+    Ok(BuildResult {
+        build_id: req.build_id.clone(),
+        status,
+        duration_ms: started.elapsed().as_millis() as u64,
+        pdf_available: kept.is_some(),
+        pdf_rev: kept.map(|b| hash(&b)),
+        diagnostics,
+        log,
+        command: runner.commands.join("\n"),
+    })
+}

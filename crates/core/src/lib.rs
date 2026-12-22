@@ -1,0 +1,589 @@
+//! Litcius TeX core: everything behind the backend contract, without any UI.
+pub mod build;
+pub mod config;
+mod dispatch;
+pub mod error;
+pub mod event;
+pub mod fsops;
+pub mod logparse;
+pub mod outputs;
+pub mod paths;
+pub mod process;
+pub mod rootdoc;
+pub mod search;
+pub mod snapshot;
+pub mod store;
+pub mod synctex;
+pub mod templates;
+pub mod toolchain;
+pub mod types;
+pub mod watch;
+pub mod zipio;
+
+pub use error::{Code, CoreError, Result};
+pub use event::{CoreEvent, EventSink};
+pub use types::*;
+
+use base64::Engine as _;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+const MAX_TEXT: u64 = 32 << 20;
+const MAX_BINARY: u64 = 256 << 20;
+
+pub struct CoreOptions {
+    pub data_dir: PathBuf,
+    /// Delete to the OS trash; otherwise into `.litcius/trash`.
+    pub os_trash: bool,
+    pub zip_limits: zipio::ZipLimits,
+}
+
+impl Default for CoreOptions {
+    fn default() -> Self {
+        Self {
+            data_dir: store::default_data_dir(),
+            os_trash: std::env::var_os("LITCIUS_NO_OS_TRASH").is_none(),
+            zip_limits: Default::default(),
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct Project {
+    id: String,
+    root: PathBuf,
+    write_lock: Mutex<()>,
+    build_lock: Mutex<()>,
+    cancel: Mutex<Arc<AtomicBool>>,
+    _watch: Option<watch::WatchHandle>,
+}
+
+impl Project {
+    fn file(&self, rel: &str, limit: u64) -> Result<Vec<u8>> {
+        let path = paths::resolve(&self.root, rel)?;
+        let meta = std::fs::metadata(&path)
+            .map_err(|_| CoreError::not_found(format!("{rel} does not exist")))?;
+        if !meta.is_file() {
+            return Err(CoreError::invalid_input(format!("{rel} is not a file")));
+        }
+        if meta.len() > limit {
+            return Err(CoreError::invalid_input(format!("{rel} is too large")));
+        }
+        Ok(std::fs::read(path)?)
+    }
+}
+
+fn absolute(path: &str) -> Result<PathBuf> {
+    let path = PathBuf::from(path);
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Err(CoreError::invalid_path("an absolute path is required"))
+    }
+}
+
+pub struct Core {
+    store: store::Store,
+    options: CoreOptions,
+    sink: Arc<dyn EventSink>,
+    projects: Mutex<HashMap<String, Arc<Project>>>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct Binary {
+    pub base64: String,
+    pub rev: Rev,
+}
+
+fn binary(bytes: &[u8]) -> Binary {
+    Binary {
+        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        rev: fsops::hash(bytes),
+    }
+}
+
+impl Core {
+    pub fn new(options: CoreOptions, sink: Arc<dyn EventSink>) -> Self {
+        Self {
+            store: store::Store::new(options.data_dir.clone()),
+            options,
+            sink,
+            projects: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn project(&self, id: &str) -> Result<Arc<Project>> {
+        lock(&self.projects)
+            .get(id)
+            .cloned()
+            .ok_or_else(|| CoreError::not_found("the project is not open"))
+    }
+
+    fn keep_dir(&self, project: &Project) -> PathBuf {
+        self.options.data_dir.join("builds").join(&project.id)
+    }
+
+    /// Files a compiler created in a user-visible build directory.
+    fn generated(&self, project: &Project) -> BTreeSet<String> {
+        outputs::Outputs::load(&self.keep_dir(project)).files
+    }
+
+    fn info(&self, project: &Project) -> ProjectInfo {
+        let config = config::load(&project.root);
+        let root = project.root.to_string_lossy().into_owned();
+        ProjectInfo {
+            id: project.id.clone(),
+            name: project_name(&project.root),
+            trusted: self.store.is_trusted(&root),
+            root_candidates: rootdoc::candidates(&project.root, None),
+            root,
+            config,
+        }
+    }
+
+    pub fn project_open(&self, root: &str) -> Result<ProjectInfo> {
+        let root = dunce::canonicalize(absolute(root)?)
+            .map_err(|_| CoreError::not_found(format!("{root} does not exist")))?;
+        if !root.is_dir() {
+            return Err(CoreError::invalid_input("a project is a folder"));
+        }
+        let text = root.to_string_lossy().into_owned();
+        let id = project_id(&text);
+        let project = lock(&self.projects)
+            .entry(id.clone())
+            .or_insert_with(|| {
+                Arc::new(Project {
+                    _watch: watch::start(root.clone(), id.clone(), self.sink.clone()),
+                    id: id.clone(),
+                    root: root.clone(),
+                    write_lock: Mutex::new(()),
+                    build_lock: Mutex::new(()),
+                    cancel: Mutex::new(Arc::default()),
+                })
+            })
+            .clone();
+        self.store.add_recent(&text, &project_name(&root))?;
+        Ok(self.info(&project))
+    }
+
+    /// A new folder under `parent`; trust left over from an earlier one is revoked.
+    fn new_root(&self, parent: &str, name: &str) -> Result<PathBuf> {
+        paths::check_name(name)?;
+        let parent = dunce::canonicalize(absolute(parent)?)
+            .map_err(|_| CoreError::not_found(format!("{parent} does not exist")))?;
+        let root = parent.join(name);
+        if root.symlink_metadata().is_ok() {
+            return Err(CoreError::new(
+                Code::Exists,
+                format!("{name} already exists"),
+            ));
+        }
+        let text = root.to_string_lossy();
+        self.store.set_trusted(&text, false)?;
+        // Ignored if absent.
+        let _ =
+            std::fs::remove_dir_all(self.options.data_dir.join("builds").join(project_id(&text)));
+        Ok(root)
+    }
+
+    pub fn project_create(&self, parent: &str, name: &str, template: &str) -> Result<ProjectInfo> {
+        let files = templates::get(template)
+            .ok_or_else(|| CoreError::invalid_input(format!("unknown template {template:?}")))?;
+        let root = self.new_root(parent, name)?;
+        std::fs::create_dir(&root)?;
+        for (rel, content) in files {
+            let path = root.join(rel);
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            fsops::atomic_write(&path, content.as_bytes())?;
+        }
+        self.project_open(&root.to_string_lossy())
+    }
+
+    pub fn project_import_zip(&self, zip: &str, parent: &str, name: &str) -> Result<ProjectInfo> {
+        let root = self.new_root(parent, name)?;
+        zipio::import(&absolute(zip)?, &root, self.options.zip_limits)?;
+        self.project_open(&root.to_string_lossy())
+    }
+
+    pub fn project_export_zip(&self, id: &str, dest: &str) -> Result<usize> {
+        let p = self.project(id)?;
+        let generated = self.generated(&p);
+        let mut files = fsops::walk(&p.root, None);
+        files.retain(|(_, rel)| !generated.contains(rel));
+        zipio::export(&files, &absolute(dest)?)
+    }
+
+    pub fn project_close(&self, id: &str) {
+        if let Some(p) = lock(&self.projects).remove(id) {
+            lock(&p.cancel).store(true, Ordering::SeqCst);
+        }
+    }
+
+    pub fn project_recent(&self) -> Vec<RecentProject> {
+        self.store.recent()
+    }
+
+    pub fn project_set_config(&self, id: &str, config: BuildConfig) -> Result<ProjectInfo> {
+        let p = self.project(id)?;
+        {
+            let _g = lock(&p.write_lock);
+            config::check_build_dir(&p.root, &config.build_dir)?;
+            // An unchanged directory stays savable; building checks it again.
+            if config.build_dir != config::load(&p.root).build_dir {
+                outputs::Outputs::load(&self.keep_dir(&p)).check(&p.root, &config.build_dir)?;
+            }
+            config::save(&p.root, &config)?;
+        }
+        Ok(self.info(&p))
+    }
+
+    pub fn project_set_trust(&self, id: &str, trusted: bool) -> Result<ProjectInfo> {
+        let p = self.project(id)?;
+        self.store.set_trusted(&p.root.to_string_lossy(), trusted)?;
+        Ok(self.info(&p))
+    }
+
+    pub fn fs_tree(&self, id: &str) -> Result<FileNode> {
+        let p = self.project(id)?;
+        Ok(fsops::tree(&p.root, None))
+    }
+
+    pub fn fs_read_text(&self, id: &str, path: &str) -> Result<TextFile> {
+        let bytes = self.project(id)?.file(path, MAX_TEXT)?;
+        let (text, encoding) = fsops::decode(&bytes)?;
+        Ok(TextFile {
+            path: path.into(),
+            text,
+            rev: fsops::hash(&bytes),
+            encoding,
+        })
+    }
+
+    pub fn fs_read_binary(&self, id: &str, path: &str) -> Result<Binary> {
+        Ok(binary(&self.project(id)?.file(path, MAX_BINARY)?))
+    }
+
+    /// `base_rev: None` means the file must not exist yet.
+    pub fn fs_write_text(
+        &self,
+        id: &str,
+        path: &str,
+        text: &str,
+        base_rev: Option<&str>,
+        encoding: Option<Encoding>,
+    ) -> Result<Rev> {
+        let p = self.project(id)?;
+        let _g = lock(&p.write_lock);
+        let target = paths::resolve(&p.root, path)?;
+        let current = match std::fs::read(&target) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        let disk_rev = current.as_deref().map(fsops::hash);
+        if disk_rev.as_deref() != base_rev {
+            return Err(
+                CoreError::new(Code::Conflict, format!("{path} changed on disk"))
+                    .with_detail(serde_json::json!({ "diskRev": disk_rev })),
+            );
+        }
+        let encoding = encoding.unwrap_or_else(|| {
+            current
+                .and_then(|b| fsops::decode(&b).ok())
+                .map_or(Encoding::Utf8, |d| d.1)
+        });
+        let bytes = fsops::encode(text, encoding)?;
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        fsops::atomic_write(&target, &bytes)?;
+        Ok(fsops::hash(&bytes))
+    }
+
+    pub fn fs_write_binary(
+        &self,
+        id: &str,
+        path: &str,
+        base64: &str,
+        overwrite: bool,
+    ) -> Result<Rev> {
+        let p = self.project(id)?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(base64)
+            .map_err(|e| CoreError::invalid_input(format!("invalid base64: {e}")))?;
+        let _g = lock(&p.write_lock);
+        let target = paths::resolve(&p.root, path)?;
+        if !overwrite && target.exists() {
+            return Err(CoreError::new(
+                Code::Exists,
+                format!("{path} already exists"),
+            ));
+        }
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        fsops::atomic_write(&target, &bytes)?;
+        Ok(fsops::hash(&bytes))
+    }
+
+    pub fn fs_create_dir(&self, id: &str, path: &str) -> Result<()> {
+        let p = self.project(id)?;
+        let target = paths::resolve(&p.root, path)?;
+        if target.exists() {
+            return Err(CoreError::new(
+                Code::Exists,
+                format!("{path} already exists"),
+            ));
+        }
+        Ok(std::fs::create_dir_all(target)?)
+    }
+
+    pub fn fs_delete(&self, id: &str, path: &str) -> Result<()> {
+        let p = self.project(id)?;
+        let _g = lock(&p.write_lock);
+        let target = paths::resolve_entry(&p.root, path)?;
+        target
+            .symlink_metadata()
+            .map_err(|_| CoreError::not_found(format!("{path} does not exist")))?;
+        if self.options.os_trash && trash::delete(&target).is_ok() {
+            return Ok(());
+        }
+        let bin = paths::resolve(&p.root, ".litcius/trash")?.join(fsops::unique_id());
+        std::fs::create_dir_all(&bin)?;
+        let name = target.file_name().unwrap_or_default();
+        Ok(std::fs::rename(&target, bin.join(name))?)
+    }
+
+    pub fn fs_rename(&self, id: &str, from: &str, to: &str) -> Result<()> {
+        let p = self.project(id)?;
+        let _g = lock(&p.write_lock);
+        let source = paths::resolve_entry(&p.root, from)?;
+        let target = paths::resolve_entry(&p.root, to)?;
+        source
+            .symlink_metadata()
+            .map_err(|_| CoreError::not_found(format!("{from} does not exist")))?;
+        // A case-only rename on a case-insensitive filesystem targets itself.
+        let same = from.to_lowercase() == to.to_lowercase()
+            && dunce::canonicalize(&source).ok() == dunce::canonicalize(&target).ok();
+        if target.symlink_metadata().is_ok() && !same {
+            return Err(CoreError::new(Code::Exists, format!("{to} already exists")));
+        }
+        if target.starts_with(&source) && !same {
+            return Err(CoreError::invalid_input(
+                "a folder cannot be moved into itself",
+            ));
+        }
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        Ok(std::fs::rename(source, target)?)
+    }
+
+    pub fn fs_duplicate(&self, id: &str, path: &str) -> Result<String> {
+        let p = self.project(id)?;
+        let _g = lock(&p.write_lock);
+        let source = paths::resolve_entry(&p.root, path)?;
+        if !source.exists() {
+            return Err(CoreError::not_found(format!("{path} does not exist")));
+        }
+        let (dir, name) = match path.rsplit_once('/') {
+            Some((d, n)) => (format!("{d}/"), n),
+            None => (String::new(), path),
+        };
+        let (stem, ext) = match name.rfind('.') {
+            Some(i) if i > 0 && !source.is_dir() => name.split_at(i),
+            _ => (name, ""),
+        };
+        for n in 1..1000 {
+            let suffix = if n == 1 {
+                "-copy".to_string()
+            } else {
+                format!("-copy-{n}")
+            };
+            let candidate = format!("{dir}{stem}{suffix}{ext}");
+            let target = paths::resolve_entry(&p.root, &candidate)?;
+            if target.symlink_metadata().is_err() {
+                fsops::copy_recursive(&source, &target)?;
+                return Ok(candidate);
+            }
+        }
+        Err(CoreError::new(Code::Exists, "too many copies"))
+    }
+
+    pub fn search_project(
+        &self,
+        id: &str,
+        query: &str,
+        regex: bool,
+        case_sensitive: bool,
+        whole_word: bool,
+    ) -> Result<SearchResult> {
+        let p = self.project(id)?;
+        search::search(&p.root, None, query, regex, case_sensitive, whole_word)
+    }
+
+    fn snapshots(&self, id: &str) -> Result<(Arc<Project>, snapshot::Snapshots)> {
+        let p = self.project(id)?;
+        let s = snapshot::Snapshots::new(&self.options.data_dir, &p.id);
+        Ok((p, s))
+    }
+
+    pub fn snapshot_create(&self, id: &str, label: Option<String>) -> Result<Snapshot> {
+        let (p, s) = self.snapshots(id)?;
+        let _g = lock(&p.write_lock);
+        s.create(&p.root, &self.generated(&p), label, SnapshotReason::Manual)
+    }
+
+    pub fn snapshot_list(&self, id: &str) -> Result<Vec<Snapshot>> {
+        Ok(self.snapshots(id)?.1.list())
+    }
+
+    pub fn snapshot_read_file(&self, id: &str, snapshot: &str, path: &str) -> Result<String> {
+        let bytes = self.snapshots(id)?.1.read(snapshot, path)?;
+        Ok(fsops::decode(&bytes)?.0)
+    }
+
+    pub fn snapshot_files(&self, id: &str, snapshot: &str) -> Result<Vec<String>> {
+        self.snapshots(id)?.1.files(snapshot)
+    }
+
+    pub fn snapshot_restore(&self, id: &str, snapshot: &str) -> Result<()> {
+        let (p, s) = self.snapshots(id)?;
+        let _g = lock(&p.write_lock);
+        s.restore(&p.root, &self.generated(&p), snapshot)
+    }
+
+    pub fn recovery_save(
+        &self,
+        id: &str,
+        path: &str,
+        text: String,
+        base: Option<Rev>,
+    ) -> Result<()> {
+        self.project(id)?;
+        paths::check_relative(path)?;
+        self.store.recovery_save(id, path, text, base)
+    }
+
+    pub fn recovery_list(&self, id: &str) -> Result<Vec<RecoveryEntry>> {
+        let p = self.project(id)?;
+        let mut list = self.store.recovery_list(&p.id);
+        for entry in &mut list {
+            entry.disk_rev = p.file(&entry.path, MAX_TEXT).ok().map(|b| fsops::hash(&b));
+        }
+        Ok(list)
+    }
+
+    pub fn recovery_discard(&self, id: &str, path: &str) -> Result<()> {
+        self.project(id)?;
+        self.store.recovery_discard(id, path)
+    }
+
+    pub fn build_run(&self, id: &str) -> Result<BuildResult> {
+        let p = self.project(id)?;
+        let token = Arc::new(AtomicBool::new(false));
+        std::mem::replace(&mut *lock(&p.cancel), token.clone()).store(true, Ordering::SeqCst);
+        let _running = lock(&p.build_lock);
+        let keep_dir = self.keep_dir(&p);
+        let build_id = build::new_build_id();
+        if token.load(Ordering::SeqCst) {
+            return Ok(build::cancelled(build_id, &keep_dir));
+        }
+        let config = config::load(&p.root);
+        let output = |chunk: &str| {
+            self.sink.emit(CoreEvent::BuildOutput {
+                project_id: p.id.clone(),
+                build_id: build_id.clone(),
+                chunk: chunk.to_string(),
+            })
+        };
+        build::run(&build::BuildRequest {
+            root: &p.root,
+            config: &config,
+            trusted: self.store.is_trusted(&p.root.to_string_lossy()),
+            keep_dir: &keep_dir,
+            build_id: build_id.clone(),
+            cancel: &token,
+            on_output: &output,
+        })
+    }
+
+    pub fn build_cancel(&self, id: &str) -> Result<()> {
+        lock(&self.project(id)?.cancel).store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// Kills every running compiler; call before the application exits.
+    pub fn shutdown(&self) {
+        let projects: Vec<_> = lock(&self.projects).values().cloned().collect();
+        for p in projects {
+            lock(&p.cancel).store(true, Ordering::SeqCst);
+            // Wait until the running build has killed its process tree.
+            drop(lock(&p.build_lock));
+        }
+    }
+
+    fn last_pdf(&self, id: &str) -> Result<Vec<u8>> {
+        let p = self.project(id)?;
+        std::fs::read(build::kept_pdf(&self.keep_dir(&p)))
+            .map_err(|_| CoreError::not_found("no successful build yet"))
+    }
+
+    pub fn build_read_pdf(&self, id: &str) -> Result<Binary> {
+        Ok(binary(&self.last_pdf(id)?))
+    }
+
+    pub fn build_export_pdf(&self, id: &str, dest: &str) -> Result<()> {
+        fsops::atomic_write(&absolute(dest)?, &self.last_pdf(id)?)
+    }
+
+    pub fn build_clean(&self, id: &str) -> Result<()> {
+        let p = self.project(id)?;
+        lock(&p.cancel).store(true, Ordering::SeqCst);
+        let _running = lock(&p.build_lock);
+        let keep_dir = self.keep_dir(&p);
+        build::clean(&p.root, &config::load(&p.root), &self.generated(&p))?;
+        match std::fs::remove_dir_all(keep_dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    fn synctex(&self, p: &Project) -> Result<synctex::SyncTex> {
+        synctex::SyncTex::load(&build::kept_synctex(&self.keep_dir(p)))
+    }
+
+    pub fn synctex_forward(&self, id: &str, path: &str, line: u32) -> Result<Vec<PdfRect>> {
+        let p = self.project(id)?;
+        paths::check_relative(path)?;
+        Ok(self.synctex(&p)?.forward(&p.root, path, line))
+    }
+
+    pub fn synctex_inverse(
+        &self,
+        id: &str,
+        page: u32,
+        x: f64,
+        y: f64,
+    ) -> Result<Option<SourcePos>> {
+        let p = self.project(id)?;
+        Ok(self.synctex(&p)?.inverse(&p.root, page, x, y))
+    }
+}
+
+fn project_id(root: &str) -> String {
+    fsops::hash(root.as_bytes())[..16].to_string()
+}
+
+fn project_name(root: &Path) -> String {
+    root.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "project".into())
+}

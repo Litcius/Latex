@@ -1,0 +1,40 @@
+This is pdfTeX, Version 3.141592653 (TeX Live 2023)
+(./main.tex
+LaTeX2e <2023-11-01>
+(/usr/share/texlive/texmf-dist/tex/latex/base/article.cls
+Document Class: article 2023/05/17 v1.4n Standard LaTeX document class
+(/usr/share/texlive/texmf-dist/tex/latex/base/size10.clo))
+(./chapters/one.tex
+./chapters/one.tex:5: Undefined control sequence.
+l.5 Some \badmacro
+                   (with a paren
+./chapters/one.tex:5: Undefined control sequence.
+l.5 Some \badmacro
+                   (with a paren
+)
+./main.tex:9: Missing $ inserted.
+<inserted text>
+                $
+l.9 a_
+      b
+./main.tex:11: LaTeX Error: Environment itemise undefined.
+
+See the LaTeX manual or LaTeX Companion for explanation.
+Type  H <return>  for immediate help.
+ ...
+
+l.11 \begin{itemise}
+
+./main.tex:12: LaTeX Error: File `nothere.sty' not found.
+Runaway argument?
+{bold text
+./main.tex:14: Paragraph ended before \textbf was complete.
+<to be read again>
+                   \par
+l.14
+
+(./chapters/two.tex
+! Too many }'s.
+l.3 }
+
+))

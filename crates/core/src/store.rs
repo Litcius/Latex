@@ -1,0 +1,147 @@
+//! Application data: trust, recents and recovery. Never stored in a project.
+use crate::error::Result;
+use crate::fsops::{atomic_write, hash, now_rfc3339};
+use crate::types::{RecentProject, RecoveryEntry, Rev};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub struct Store {
+    pub dir: PathBuf,
+    lock: Mutex<()>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Recovery {
+    path: String,
+    text: String,
+    base_rev: Option<Rev>,
+    saved_at: String,
+}
+
+pub fn default_data_dir() -> PathBuf {
+    std::env::var_os("LITCIUS_DATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            dirs::data_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("litcius-tex")
+        })
+}
+
+fn read_json<T: DeserializeOwned + Default>(path: &Path) -> T {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    atomic_write(path, &serde_json::to_vec_pretty(value)?)
+}
+
+impl Store {
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            lock: Mutex::new(()),
+        }
+    }
+
+    fn guard(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn is_trusted(&self, root: &str) -> bool {
+        read_json::<Vec<String>>(&self.dir.join("trust.json"))
+            .iter()
+            .any(|r| r == root)
+    }
+
+    pub fn set_trusted(&self, root: &str, trusted: bool) -> Result<()> {
+        let _g = self.guard();
+        let file = self.dir.join("trust.json");
+        let mut roots: Vec<String> = read_json(&file);
+        roots.retain(|r| r != root);
+        if trusted {
+            roots.push(root.to_string());
+        }
+        write_json(&file, &roots)
+    }
+
+    pub fn recent(&self) -> Vec<RecentProject> {
+        read_json(&self.dir.join("recent.json"))
+    }
+
+    pub fn add_recent(&self, root: &str, name: &str) -> Result<()> {
+        let _g = self.guard();
+        let mut list = self.recent();
+        list.retain(|r| r.root != root);
+        list.insert(
+            0,
+            RecentProject {
+                root: root.into(),
+                name: name.into(),
+                opened_at: now_rfc3339(),
+            },
+        );
+        list.truncate(20);
+        write_json(&self.dir.join("recent.json"), &list)
+    }
+
+    fn recovery_file(&self, project: &str, path: &str) -> PathBuf {
+        self.dir
+            .join("recovery")
+            .join(project)
+            .join(format!("{}.json", hash(path.as_bytes())))
+    }
+
+    pub fn recovery_save(
+        &self,
+        project: &str,
+        path: &str,
+        text: String,
+        base_rev: Option<Rev>,
+    ) -> Result<()> {
+        let entry = Recovery {
+            path: path.into(),
+            text,
+            base_rev,
+            saved_at: now_rfc3339(),
+        };
+        write_json(&self.recovery_file(project, path), &entry)
+    }
+
+    /// `disk_rev` is filled in by the caller.
+    pub fn recovery_list(&self, project: &str) -> Vec<RecoveryEntry> {
+        let Ok(entries) = std::fs::read_dir(self.dir.join("recovery").join(project)) else {
+            return Vec::new();
+        };
+        let mut list: Vec<RecoveryEntry> = entries
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| serde_json::from_slice::<Recovery>(&std::fs::read(e.path()).ok()?).ok())
+            .map(|r| RecoveryEntry {
+                path: r.path,
+                text: r.text,
+                base_rev: r.base_rev,
+                saved_at: r.saved_at,
+                disk_rev: None,
+            })
+            .collect();
+        list.sort_by(|a, b| a.path.cmp(&b.path));
+        list
+    }
+
+    pub fn recovery_discard(&self, project: &str, path: &str) -> Result<()> {
+        match std::fs::remove_file(self.recovery_file(project, path)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+}

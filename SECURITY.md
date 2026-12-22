@@ -15,6 +15,10 @@ entries, file names and `.litcius/project.json`.
 | ZIP traversal, symlinks, bombs | Entry validation, links skipped, size and count limits |
 | Path traversal through IPC | Every path is relative, normalized and checked after resolving links |
 | Runaway compiler | Timeout and cancellation kill the whole process tree |
+| Links in an opened folder that lead outside it | Untrusted builds are refused and the links listed |
+| Build directory pointing at user files | Must be empty or already used by Litcius; clean deletes only compiler output |
+| Tectonic cannot enforce TeX's file limits | Requires trust |
+| Project `biber.conf` | `biber --noconf` unless trusted |
 | Script in the webview | Strict CSP, no remote content, no `eval` in PDF.js |
 
 Trust is per project root, off by default, and stored outside the project.

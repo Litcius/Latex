@@ -1,0 +1,53 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[numbers]{natbib}
+\usepackage{hyperref}
+
+\title{Article Title}
+\author{Author Name}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+State the question, the method and the main result in a few sentences.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+Motivate the problem and cite earlier work~\citep{example2024}.
+
+\section{Method}
+\label{sec:method}
+Equation~\eqref{eq:model} defines the model used in Section~\ref{sec:results}.
+\begin{equation}
+  y = \alpha x + \beta
+  \label{eq:model}
+\end{equation}
+
+\section{Results}
+\label{sec:results}
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Case & $x$ & $y$ \\
+    \midrule
+    A & 1 & 3 \\
+    B & 2 & 5 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Example measurements.}
+  \label{tab:results}
+\end{table}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}
