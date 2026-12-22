@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "litcius-tex",
+  "bundle": {
+    "linux": {
+      "deb": {
+        "desktopTemplate": "litcius-tex.desktop"
+      }
+    }
+  }
+}

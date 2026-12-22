@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use litcius_app::{App, AppOptions, CLOSE_WAIT};
+use litcius_app::{external_url, App, AppOptions, CLOSE_WAIT};
 use litcius_core::{Code, CoreError, CoreOptions};
 use serde_json::Value;
 use std::sync::Arc;
@@ -19,6 +19,28 @@ async fn rpc(
         .map_err(|e| CoreError::new(Code::Io, format!("operation failed: {e}")))?
 }
 
+/// Opens a link in the system browser or mail program. The webview has no
+/// other way to do so: no permission of the opener plugin is granted.
+#[tauri::command]
+async fn open_external(url: String) -> Result<(), CoreError> {
+    let url = external_url(&url)?;
+    let failed = |e: String| CoreError::new(Code::Io, format!("cannot open the link: {e}"));
+    tauri::async_runtime::spawn_blocking(move || tauri_plugin_opener::open_url(url, None::<&str>))
+        .await
+        .map_err(|e| failed(e.to_string()))?
+        .map_err(|e| failed(e.to_string()))
+}
+
+/// The desktop suite's fake GitHub on this computer. Only loopback addresses
+/// are accepted, and the feature is never part of a released build.
+#[cfg(feature = "mock-github")]
+fn use_mock_github(options: &mut AppOptions) {
+    let var = |name| std::env::var(name).ok();
+    options.github = var("LITCIUS_TEST_GITHUB_API").zip(var("LITCIUS_TEST_GITHUB_GIT"));
+    // A stored real token is never offered to anything but GitHub.
+    options.tokens = Box::new(litcius_app::KeyringStore::for_tests());
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -27,7 +49,10 @@ fn main() {
             let sink = move |name: &'static str, payload: Value| {
                 let _ = handle.emit(name, payload);
             };
-            let options = AppOptions::new(CoreOptions::default());
+            #[allow(unused_mut)]
+            let mut options = AppOptions::new(CoreOptions::default());
+            #[cfg(feature = "mock-github")]
+            use_mock_github(&mut options);
             app.manage(Arc::new(App::new(options, Arc::new(sink))?));
             #[cfg(all(feature = "webview-console", target_os = "linux"))]
             if let Some(window) = app.get_webview_window("main") {
@@ -40,7 +65,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![rpc])
+        .invoke_handler(tauri::generate_handler![rpc, open_external])
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|handle, event| {

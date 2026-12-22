@@ -78,6 +78,14 @@ impl Default for KeyringStore {
 }
 
 impl KeyringStore {
+    /// A separate slot, so tests against a fake GitHub never see a real token.
+    #[cfg(feature = "test-endpoints")]
+    pub fn for_tests() -> Self {
+        Self {
+            service: "dev.litcius.tex.test".into(),
+        }
+    }
+
     fn entry(&self) -> std::result::Result<keyring::v1::Entry, String> {
         keyring::v1::Entry::new(&self.service, "github").map_err(|e| e.to_string())
     }

@@ -1,6 +1,11 @@
 //! The one place where the core and GitHub sync are put together. Both the
 //! desktop shell and the development server go through [`App`].
 
+mod doi;
+mod external;
+
+pub use external::external_url;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -35,6 +40,9 @@ pub struct AppOptions {
     /// API and Git base URLs of a fake GitHub on this computer.
     #[cfg(feature = "test-endpoints")]
     pub github: Option<(String, String)>,
+    /// Base URL of a fake DOI service on this computer.
+    #[cfg(feature = "test-endpoints")]
+    pub doi: Option<String>,
 }
 
 impl AppOptions {
@@ -44,6 +52,8 @@ impl AppOptions {
             tokens: Box::new(KeyringStore::default()),
             #[cfg(feature = "test-endpoints")]
             github: None,
+            #[cfg(feature = "test-endpoints")]
+            doi: None,
         }
     }
 }
@@ -131,6 +141,7 @@ fn changes_files(name: &str, args: &Value) -> bool {
 pub struct App {
     core: Arc<Core>,
     sync: GithubSync,
+    doi: doi::Doi,
     closed: AtomicBool,
 }
 
@@ -161,9 +172,17 @@ impl App {
         };
         #[cfg(not(feature = "test-endpoints"))]
         let sync = GithubSync::new(sync);
+        #[cfg(feature = "test-endpoints")]
+        let doi = match options.doi {
+            Some(service) => doi::Doi::local(&service)?,
+            None => doi::Doi::default(),
+        };
+        #[cfg(not(feature = "test-endpoints"))]
+        let doi = doi::Doi::default();
         Ok(Self {
             core,
             sync,
+            doi,
             closed: AtomicBool::new(false),
         })
     }
@@ -175,6 +194,13 @@ impl App {
                 Some(result) => result.map_err(convert),
                 None => Err(CoreError::not_found(format!("unknown operation {name:?}"))),
             };
+        }
+        // Here rather than in the core, which never uses the network.
+        if name == "referenceLookupDoi" {
+            let input = args["doi"]
+                .as_str()
+                .ok_or_else(|| CoreError::invalid_input("doi is missing"))?;
+            return Ok(json!({ "bibtex": self.doi.lookup(input)? }));
         }
         let project = args["projectId"].as_str().map(str::to_owned);
         if let (Some(id), "projectClose") = (&project, name) {

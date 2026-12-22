@@ -13,12 +13,14 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 
 mod mock;
+mod mock_doi;
 
 pub use mock::MOCK_TOKEN;
 
@@ -28,6 +30,8 @@ pub struct Github {
     /// Keep the token in memory instead of the OS credential store.
     pub memory_tokens: bool,
     pub target: Target,
+    /// Answer DOI lookups from a few fixed entries instead of doi.org.
+    pub mock_doi: bool,
 }
 
 #[derive(Default)]
@@ -76,6 +80,7 @@ pub struct Config {
 struct Server {
     app: App,
     mock: Option<Arc<mock::Mock>>,
+    mock_doi: Option<Arc<mock_doi::MockDoi>>,
     events: broadcast::Sender<(&'static str, String)>,
     token: String,
     /// Allowed `Origin` values: the configured one and the server itself.
@@ -120,7 +125,16 @@ async fn rpc(
     let result = tokio::task::spawn_blocking(move || match &server.mock {
         // Controls of the fake GitHub, which the desktop application never has.
         Some(mock) if name.starts_with("mockGithub") => mock.control(&name, args),
-        _ => server.app.dispatch(&name, args),
+        _ => match &server.mock_doi {
+            Some(doi) if name == "mockDoiSetOnline" => match args["online"].as_bool() {
+                Some(online) => {
+                    doi.online.store(online, Ordering::SeqCst);
+                    Ok(Value::Null)
+                }
+                None => Err(CoreError::invalid_input("online is missing")),
+            },
+            _ => server.app.dispatch(&name, args),
+        },
     })
     .await;
     match result {
@@ -227,6 +241,8 @@ pub async fn serve_with(
         Target::Local { api, git } => Some((api, git)),
         Target::Mock => {
             let (fake, api, git) = mock::start(&options.data_dir.join("mock-github")).await?;
+            // Read by the desktop suite, which shares this fake.
+            println!("litcius-devserver mock github api={api} git={git}");
             mock = Some(fake);
             Some((api, git))
         }
@@ -240,11 +256,18 @@ pub async fn serve_with(
     let mut app_options = AppOptions::new(options);
     app_options.tokens = tokens;
     app_options.github = endpoints;
+    let mut mock_doi = None;
+    if github.mock_doi {
+        let (fake, url) = mock_doi::start().await?;
+        app_options.doi = Some(url);
+        mock_doi = Some(fake);
+    }
     let backend = App::new(app_options, Arc::new(sink))
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.message))?;
     let server = Arc::new(Server {
         app: backend,
         mock,
+        mock_doi,
         events: events_tx,
         token: config.token,
         origins,

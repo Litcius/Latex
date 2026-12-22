@@ -5,13 +5,15 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
-# Development server only: a fake GitHub on loopback.
+# Development server only: fake GitHub and DOI services on loopback.
 test-endpoints = ["litcius-github/test-endpoints"]
 
 [dependencies]
 litcius-core = { path = "../core" }
 litcius-github = { path = "../github" }
 serde_json.workspace = true
+url = "2"
+ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [dev-dependencies]
 # The routing test must never be able to reach the real GitHub.

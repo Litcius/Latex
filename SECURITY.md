@@ -19,6 +19,8 @@ entries, file names and `.litcius/project.json`.
 | Build directory pointing at user files | Must be empty or already used by Litcius; clean deletes only compiler output |
 | Tectonic cannot enforce TeX's file limits | Requires trust |
 | Project `biber.conf` | `biber --noconf` unless trusted |
+| Links in documents opening local programs or files | Only http, https and mailto reach the system, without attachments or embedded credentials |
+| DOI lookup | Sent only on request, over HTTPS to an allowlist of resolvers, size-limited; the result is previewed as untrusted text |
 | Script in the webview | Strict CSP, no remote content, no `eval` in PDF.js |
 
 Trust is per project root, off by default, and stored outside the project.

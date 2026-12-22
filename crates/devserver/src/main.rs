@@ -10,6 +10,14 @@
 //!   base: `http://127.0.0.1:PORT/...` or `file:///...`). Implies memory tokens.
 //! * `--github-memory-tokens`: do not use the OS credential store.
 //!
+//! DOI lookups:
+//!
+//! * `--mock-doi`: `referenceLookupDoi` is answered by a fake on loopback,
+//!   never by doi.org. Known: `10.5555/12345678` (article), `10.5555/book`
+//!   (book), `10.5555/malformed` (unclosed BibTeX); anything else is
+//!   `notFound`. `mockDoiSetOnline {"online": false}` gives `io` with
+//!   `detail.reason` "offline".
+//!
 //! With `--mock-github`, `POST /rpc/{name}` (same token header) also accepts:
 //!
 //! * `mockGithubSetOnline {"online": false}`: API and repositories unreachable.
@@ -25,7 +33,7 @@ use litcius_devserver::{serve_with, Config, Github, Target};
 
 const USAGE: &str = "usage: litcius-devserver [--port N] [--token T] [--origin URL] \
 [--static DIR] [--data-dir DIR] [--mock-github | --github-api URL --github-remote-base URL] \
-[--github-memory-tokens]\nThe token may also come from LITCIUS_TOKEN.";
+[--github-memory-tokens] [--mock-doi]\nThe token may also come from LITCIUS_TOKEN.";
 
 fn parse() -> Result<(Config, litcius_core::CoreOptions, Github), String> {
     let mut config = Config {
@@ -50,6 +58,7 @@ fn parse() -> Result<(Config, litcius_core::CoreOptions, Github), String> {
             "--github-api" => api = Some(value()?),
             "--github-remote-base" => git = Some(value()?),
             "--github-memory-tokens" => github.memory_tokens = true,
+            "--mock-doi" => github.mock_doi = true,
             _ => return Err(format!("unknown argument {flag}")),
         }
     }
