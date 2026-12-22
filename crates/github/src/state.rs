@@ -60,7 +60,8 @@ impl Account {
 }
 
 pub(crate) fn load<T: DeserializeOwned>(path: &Path) -> Option<T> {
-    serde_json::from_slice(&fs::read(path).ok()?).ok()
+    // A scanner holding the file must not look like "never connected".
+    serde_json::from_slice(&litcius_core::retry::read(path).ok()?).ok()
 }
 
 pub(crate) fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
@@ -71,9 +72,22 @@ pub(crate) fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     let json = serde_json::to_vec_pretty(value).map_err(|e| SyncError::io(e.to_string()))?;
     temp.write_all(&json)?;
-    temp.persist(path)
-        .map_err(|e| SyncError::io(e.error.to_string()))?;
-    Ok(())
+    persist(temp, path)
+}
+
+/// `NamedTempFile::persist`, repeated while the target is held open.
+pub(crate) fn persist(temp: tempfile::NamedTempFile, path: &Path) -> Result<()> {
+    let mut temp = Some(temp);
+    litcius_core::retry::on_busy(|| {
+        let Some(file) = temp.take() else {
+            return Err(std::io::ErrorKind::NotFound.into());
+        };
+        file.persist(path).map(drop).map_err(|e| {
+            temp = Some(e.file);
+            e.error
+        })
+    })
+    .map_err(|e| SyncError::io(e.to_string()))
 }
 
 /// RFC 3339 in UTC, for seconds since 1970.

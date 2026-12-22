@@ -149,6 +149,18 @@ impl Api {
         }
     }
 
+    /// One more attempt when the connection dropped, typically a kept-alive
+    /// one the server had closed. Only for requests that are safe to repeat:
+    /// never for creating a repository.
+    fn again_if_dropped(
+        send: impl Fn() -> std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+        match send() {
+            Err(ureq::Error::Io(_)) => send(),
+            other => other,
+        }
+    }
+
     fn read<T: DeserializeOwned>(
         response: std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
         token: Option<&Token>,
@@ -183,12 +195,13 @@ impl Api {
     }
 
     pub fn user(&self, token: &Token) -> Result<User> {
-        let response = self
-            .agent
-            .get(format!("{}/user", self.endpoints.api))
-            .header("Authorization", format!("Bearer {}", token.expose()))
-            .header("Accept", "application/vnd.github+json")
-            .call();
+        let response = Self::again_if_dropped(|| {
+            self.agent
+                .get(format!("{}/user", self.endpoints.api))
+                .header("Authorization", format!("Bearer {}", token.expose()))
+                .header("Accept", "application/vnd.github+json")
+                .call()
+        });
         let user: User = Self::read(response, Some(token))?;
         if !valid_part(&user.login) {
             return Err(SyncError::io("Unexpected reply from GitHub"));
@@ -223,22 +236,24 @@ impl Api {
         if !valid_part(owner) || !valid_part(name) {
             return Err(SyncError::invalid("Invalid repository name"));
         }
-        let response = self
-            .agent
-            .get(format!("{}/repos/{owner}/{name}", self.endpoints.api))
-            .header("Authorization", format!("Bearer {}", token.expose()))
-            .header("Accept", "application/vnd.github+json")
-            .call();
+        let response = Self::again_if_dropped(|| {
+            self.agent
+                .get(format!("{}/repos/{owner}/{name}", self.endpoints.api))
+                .header("Authorization", format!("Bearer {}", token.expose()))
+                .header("Accept", "application/vnd.github+json")
+                .call()
+        });
         Self::read(response, Some(token))
     }
 
     pub fn device_start(&self, client_id: &str) -> Result<DeviceStart> {
-        let response = self
-            .agent
-            .post(format!("{}/login/device/code", self.endpoints.web))
-            .header("Accept", "application/json")
-            .header("Content-Type", "application/json")
-            .send(json!({ "client_id": client_id, "scope": "repo" }).to_string());
+        let response = Self::again_if_dropped(|| {
+            self.agent
+                .post(format!("{}/login/device/code", self.endpoints.web))
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .send(json!({ "client_id": client_id, "scope": "repo" }).to_string())
+        });
         Self::read(response, None)
     }
 
@@ -268,5 +283,60 @@ impl Api {
             other => Err(SyncError::io("GitHub sign-in failed")
                 .with_detail(scrub(other.unwrap_or("no error code"), None))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// Closes the first connection unanswered and answers the later ones.
+    fn flaky(body: &'static str) -> (Api, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = count.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut head = [0; 4096];
+                let _ = stream.read(&mut head);
+                if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                    continue;
+                }
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let endpoints = Endpoints {
+            api: url.clone(),
+            web: url.clone(),
+            git: url,
+        };
+        (Api::new(endpoints), count)
+    }
+
+    #[test]
+    fn a_dropped_connection_is_retried_once() {
+        let (api, count) = flaky(r#"{"login":"someone","id":1}"#);
+        let token = Token::new("ghp_test").unwrap();
+        assert_eq!(api.user(&token).unwrap().login, "someone");
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn creating_a_repository_is_never_repeated() {
+        let (api, count) = flaky("{}");
+        let token = Token::new("ghp_test").unwrap();
+        let failed = api.create_repo(&token, "paper", true).err().unwrap();
+        assert!(failed.unknown);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 }

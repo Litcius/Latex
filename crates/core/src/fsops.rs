@@ -36,21 +36,6 @@ pub fn now_rfc3339() -> String {
         .unwrap_or_default()
 }
 
-/// Renames over `to`. On Windows a scanner or another reader can hold the
-/// target open for a moment, so a refusal is retried briefly.
-fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut attempts = if cfg!(windows) { 20 } else { 1 };
-    loop {
-        attempts -= 1;
-        match std::fs::rename(from, to) {
-            Err(e) if attempts > 0 && e.kind() == std::io::ErrorKind::PermissionDenied => {
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-            other => return other,
-        }
-    }
-}
-
 /// Writes through a temporary file in the same directory, keeping permissions.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path
@@ -68,7 +53,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         }
         file.sync_all()?;
         drop(file);
-        replace(&tmp, path)
+        crate::retry::rename(&tmp, path)
     };
     write().map_err(|e| {
         let _ = std::fs::remove_file(&tmp);

@@ -2380,6 +2380,7 @@ dependencies = [
  "fastrand",
  "git2",
  "keyring",
+ "litcius-core",
  "serde",
  "serde_json",
  "tempfile",

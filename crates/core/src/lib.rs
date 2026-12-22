@@ -9,6 +9,7 @@ pub mod logparse;
 pub mod outputs;
 pub mod paths;
 pub mod process;
+pub mod retry;
 pub mod rootdoc;
 pub mod search;
 pub mod snapshot;
@@ -74,7 +75,7 @@ impl Project {
         if meta.len() > limit {
             return Err(CoreError::invalid_input(format!("{rel} is too large")));
         }
-        Ok(std::fs::read(path)?)
+        Ok(retry::read(path)?)
     }
 }
 
@@ -283,7 +284,7 @@ impl Core {
         let p = self.project(id)?;
         let _g = lock(&p.write_lock);
         let target = paths::resolve(&p.root, path)?;
-        let current = match std::fs::read(&target) {
+        let current = match retry::read(&target) {
             Ok(bytes) => Some(bytes),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
@@ -359,7 +360,7 @@ impl Core {
         let bin = paths::resolve(&p.root, ".litcius/trash")?.join(fsops::unique_id());
         std::fs::create_dir_all(&bin)?;
         let name = target.file_name().unwrap_or_default();
-        Ok(std::fs::rename(&target, bin.join(name))?)
+        Ok(retry::rename(&target, bin.join(name))?)
     }
 
     pub fn fs_rename(&self, id: &str, from: &str, to: &str) -> Result<()> {
@@ -384,7 +385,7 @@ impl Core {
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        Ok(std::fs::rename(source, target)?)
+        Ok(retry::rename(source, target)?)
     }
 
     pub fn fs_duplicate(&self, id: &str, path: &str) -> Result<String> {

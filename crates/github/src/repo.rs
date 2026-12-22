@@ -319,7 +319,7 @@ impl Scan<'_> {
                     Some(e) if cfg!(windows) && e.mode == LINK => LINK,
                     _ => file_mode(&meta, previous),
                 };
-                let Some(bytes) = existing(fs::read(&path))? else {
+                let Some(bytes) = existing(litcius_core::retry::read(&path))? else {
                     continue;
                 };
                 (bytes, mode)
@@ -503,7 +503,7 @@ fn on_disk(root: &Path, relative: &Path) -> Result<OnDisk> {
         } else if meta.is_file() {
             return Ok(OnDisk::Content(Oid::hash_object(
                 ObjectType::Blob,
-                &fs::read(&path)?,
+                &litcius_core::retry::read(&path)?,
             )?));
         }
     }
@@ -523,7 +523,7 @@ pub(crate) fn read_working(root: &Path, path: &str) -> Result<Option<Vec<u8>>> {
         }
     }
     Ok(if full.is_file() {
-        Some(fs::read(full)?)
+        Some(litcius_core::retry::read(full)?)
     } else {
         None
     })
@@ -595,9 +595,7 @@ fn write_atomic(root: &Path, relative: &Path, bytes: &[u8], mode: u32) -> Result
     #[cfg(not(unix))]
     let _ = mode;
     temp.as_file().sync_all()?;
-    temp.persist(&target)
-        .map_err(|e| SyncError::io(e.error.to_string()))?;
-    Ok(())
+    crate::state::persist(temp, &target)
 }
 
 /// Turns the working files from `from` into `to`. Nothing is touched unless every
@@ -659,7 +657,7 @@ pub(crate) fn apply(
                 if !change.untouched(root, &changes)? {
                     return Ok(Applied::Changed(change.name.clone()));
                 }
-                fs::remove_file(root.join(&change.path))?;
+                litcius_core::retry::remove_file(root.join(&change.path))?;
                 written.push(change.name.clone());
                 for dir in change.path.ancestors().skip(1) {
                     if dir.as_os_str().is_empty() || fs::remove_dir(root.join(dir)).is_err() {
@@ -712,7 +710,7 @@ pub(crate) fn ensure_gitignore(root: &Path) -> Result<()> {
         Ok(m) if !m.is_file() => return Ok(()),
         _ => {}
     }
-    let mut content = match fs::read(&path) {
+    let mut content = match litcius_core::retry::read(&path) {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(e.into()),

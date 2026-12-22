@@ -11,6 +11,8 @@ use url::Url;
 const SERVICE: &str = "https://doi.org";
 /// Redirects may only lead to these hosts and their subdomains.
 const HOSTS: [&str; 3] = ["doi.org", "crossref.org", "datacite.org"];
+/// DataCite's content negotiation, this host only.
+const EXACT_HOST: &str = "data.crosscite.org";
 const MAX_REDIRECTS: usize = 4;
 const MAX_BYTES: u64 = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -83,10 +85,11 @@ fn redirect_target(from: &Url, location: &str) -> Option<Url> {
         url.set_scheme("https").ok()?;
     }
     let host = url.host_str()?;
-    let allowed = HOSTS.iter().any(|h| {
-        host.strip_suffix(h)
-            .is_some_and(|sub| sub.is_empty() || sub.ends_with('.'))
-    });
+    let allowed = host == EXACT_HOST
+        || HOSTS.iter().any(|h| {
+            host.strip_suffix(h)
+                .is_some_and(|sub| sub.is_empty() || sub.ends_with('.'))
+        });
     (url.scheme() == "https"
         && allowed
         && url.port().is_none()
@@ -274,6 +277,7 @@ mod tests {
             "https://api.crossref.org/v1/works/x/transform",
             "https://api.datacite.org/dois/x",
             "https://dx.doi.org/x",
+            "https://data.crosscite.org/x",
         ] {
             assert!(to(good).is_some(), "{good}");
         }
@@ -284,6 +288,8 @@ mod tests {
         for bad in [
             "https://example.org/x",
             "https://evildoi.org/x",
+            "https://crosscite.org/x",
+            "https://a.data.crosscite.org/x",
             "https://doi.org.example.org/x",
             "https://user@doi.org/x",
             "https://doi.org:8443/x",

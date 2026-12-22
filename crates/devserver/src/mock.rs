@@ -304,6 +304,14 @@ async fn access_token(State(mock): State<Arc<Mock>>) -> Json<Value> {
 }
 
 async fn network(State(mock): State<Arc<Mock>>, request: Request, next: Next) -> Response {
+    // Read the whole body first. Answering with some of it still in flight
+    // makes the server close the socket on it, and Windows then resets the
+    // connection before the client has read the reply.
+    let (parts, body) = request.into_parts();
+    let Ok(body) = axum::body::to_bytes(body, 1 << 20).await else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let request = Request::from_parts(parts, axum::body::Body::from(body));
     if !mock.state().online {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }

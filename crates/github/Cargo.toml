@@ -13,6 +13,7 @@ test-endpoints = []
 fastrand = "2"
 git2 = { version = "0.22", default-features = false, features = ["https", "vendored-libgit2"] }
 keyring = "4.2"
+litcius-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

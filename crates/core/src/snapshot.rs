@@ -27,7 +27,7 @@ impl Snapshots {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
             return Err(CoreError::invalid_input("malformed snapshot id"));
         }
-        let bytes = std::fs::read(self.dir.join("index").join(format!("{id}.json")))
+        let bytes = crate::retry::read(self.dir.join("index").join(format!("{id}.json")))
             .map_err(|_| CoreError::not_found(format!("snapshot {id} not found")))?;
         Ok(serde_json::from_slice(&bytes)?)
     }
@@ -50,7 +50,7 @@ impl Snapshots {
             if generated.contains(&rel) {
                 continue;
             }
-            let bytes = std::fs::read(&path)?;
+            let bytes = crate::retry::read(&path)?;
             let rev = hash(&bytes);
             let blob = self.blob(&rev);
             if !blob.is_file() {
@@ -83,7 +83,9 @@ impl Snapshots {
         };
         let mut list: Vec<Snapshot> = entries
             .flatten()
-            .filter_map(|e| serde_json::from_slice::<Manifest>(&std::fs::read(e.path()).ok()?).ok())
+            .filter_map(|e| {
+                serde_json::from_slice::<Manifest>(&crate::retry::read(e.path()).ok()?).ok()
+            })
             .map(|m| m.info)
             .collect();
         list.sort_by(|a, b| b.id.cmp(&a.id));
@@ -101,7 +103,7 @@ impl Snapshots {
             .iter()
             .find(|f| f.0 == path)
             .ok_or_else(|| CoreError::not_found(format!("{path} is not in this snapshot")))?;
-        Ok(std::fs::read(self.blob(rev))?)
+        Ok(crate::retry::read(self.blob(rev))?)
     }
 
     /// Snapshots the current state, then makes the project match `id`.
@@ -122,17 +124,17 @@ impl Snapshots {
             .iter()
             .filter(|f| !wanted.contains(f.0.as_str()))
         {
-            std::fs::remove_file(crate::paths::resolve_entry(root, rel)?)?;
+            crate::retry::remove_file(crate::paths::resolve_entry(root, rel)?)?;
         }
         for (rel, rev) in &manifest.files {
             let target = crate::paths::resolve(root, rel)?;
-            if std::fs::read(&target).is_ok_and(|b| hash(&b) == *rev) {
+            if crate::retry::read(&target).is_ok_and(|b| hash(&b) == *rev) {
                 continue;
             }
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            atomic_write(&target, &std::fs::read(self.blob(rev))?)?;
+            atomic_write(&target, &crate::retry::read(self.blob(rev))?)?;
         }
         Ok(())
     }

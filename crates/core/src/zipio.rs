@@ -146,7 +146,7 @@ pub fn export(files: &[(std::path::PathBuf, String)], dest: &Path) -> Result<usi
             count += 1;
         }
         writer.finish().map_err(zip_err)?.sync_all()?;
-        std::fs::rename(&tmp, dest)?;
+        crate::retry::rename(&tmp, dest)?;
         Ok(count)
     };
     let result = write();

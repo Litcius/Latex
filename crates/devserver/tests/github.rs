@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -124,6 +125,41 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The fake must read a request before answering it, also when the body
+/// arrives after the headers. Otherwise the reply is lost to a reset.
+#[test]
+fn the_fake_github_waits_for_the_request_body() {
+    let server = Server::start();
+    let code = server.ok("githubDeviceStart", json!({}));
+    let url = code["verificationUri"].as_str().unwrap();
+    let address = url
+        .strip_prefix("http://")
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap();
+    for path in ["/login/device/code", "/login/oauth/access_token"] {
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 2\r\n\r\n"
+        )
+        .unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        assert!(
+            stream.read(&mut [0; 1]).is_err(),
+            "{path} answered before reading the body"
+        );
+        stream.set_read_timeout(None).unwrap();
+        stream.write_all(b"{}").unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
     }
 }
 
@@ -299,9 +335,19 @@ fn stress() {
 
     const SAVES: u32 = 60;
     const REMOTE: u32 = 25;
+    // The two are paced against each other, so that they interleave however
+    // fast the machine is: every remote change is followed by a local save
+    // before the sync asked for here, and the saves do not run far ahead.
+    let saved = AtomicU32::new(0);
+    let rounds = AtomicU32::new(0);
+    // What failed syncs reported, to explain a low merge count.
+    let problems = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         scope.spawn(|| {
             for n in 1..=SAVES {
+                eventually("the remote to catch up", || {
+                    n <= rounds.load(Ordering::SeqCst) * 3 + 1
+                });
                 loop {
                     let file = read(&server);
                     let text = file["text"].as_str().unwrap();
@@ -318,6 +364,7 @@ fn stress() {
                     "syncNotifySaved",
                     json!({ "projectId": id, "manual": true }),
                 );
+                saved.store(n, Ordering::SeqCst);
                 if n % 10 == 0 {
                     server.ok("snapshotCreate", json!({ "projectId": id, "label": null }));
                 }
@@ -326,9 +373,19 @@ fn stress() {
         });
         scope.spawn(|| {
             for n in 1..=REMOTE {
+                let before = saved.load(Ordering::SeqCst);
+                rounds.store(n, Ordering::SeqCst);
                 edit_remote_header(&bare, n);
-                server.ok("syncNow", json!({ "projectId": id }));
+                eventually("a local save", || {
+                    before == SAVES || saved.load(Ordering::SeqCst) > before
+                });
+                let status = server.ok("syncNow", json!({ "projectId": id }));
+                if status["state"] != "idle" && status["state"] != "pending" {
+                    problems.lock().unwrap().push(status);
+                }
             }
+            // Lets the saves finish when they outnumber three per round.
+            rounds.store(SAVES, Ordering::SeqCst);
         });
     });
     eventually("everything to be synced", || {
@@ -346,5 +403,9 @@ fn stress() {
         .iter()
         .filter(|m| m.as_str().unwrap().starts_with("Merge changes"))
         .count();
-    assert!(merges > 3, "only {merges} merges");
+    assert!(
+        merges > 3,
+        "only {merges} merges; syncs reported {:?}",
+        problems.lock().unwrap()
+    );
 }
