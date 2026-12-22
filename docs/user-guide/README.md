@@ -108,9 +108,14 @@ Projects are not trusted at first: shell escape, `.latexmkrc`, extra compiler
 arguments, LuaLaTeX and Tectonic are not available. Trust a project in **Build
 settings** only if you trust its authors.
 
-With MiKTeX, and on Windows also with TeX Live, TeX cannot stop a document from
-reading files outside its folder: a document you trust can read other files on
-this computer while compiling. When an untrusted project cannot be compiled for
-this reason, you are told and asked whether to trust it.
+On Windows, with MiKTeX and with TeX Live 2026 or later, TeX cannot stop a
+document from reading files outside its folder: a document you trust can read
+other files on this computer while compiling. A bibliography built with Biber
+(biblatex) can also run code. In these cases an untrusted project is not
+compiled; you are told why and asked whether to trust it.
+
+Projects you created in Litcius on this computer need no trust as long as
+Litcius wrote every file in them. Adding or importing files, syncing changes
+from another computer or editing them in another program ends this.
 
 Trust is not a sandbox. See [SECURITY.md](../../SECURITY.md).

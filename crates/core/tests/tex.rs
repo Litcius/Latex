@@ -63,7 +63,8 @@ fn overleaf(env: &Env) -> ProjectInfo {
         .core
         .project_import_zip(&env.path("o.zip"), &env.path(""), "imported")
         .unwrap();
-    env.trust_on_windows(&p.id);
+    // Its bibliography needs Biber.
+    env.trust(&p.id);
     p
 }
 
@@ -186,11 +187,7 @@ fn failed_build_reports_the_line_and_keeps_the_last_pdf() {
     let p = e.project("p", &[("main.tex", &main), ("part.tex", "fine\n")]);
     let good = build(&e, &p);
     assert_success(&good);
-    std::fs::write(
-        Path::new(&p.root).join("part.tex"),
-        "one\n\n\\nosuchcommand two\n",
-    )
-    .unwrap();
+    e.edit(&p.id, "part.tex", "one\n\n\\nosuchcommand two\n");
     let bad = build(&e, &p);
     assert_eq!(bad.status, BuildStatus::Failed);
     assert_eq!(bad.pdf_rev, good.pdf_rev, "the successful PDF must survive");
@@ -208,14 +205,10 @@ fn failed_build_reports_the_line_and_keeps_the_last_pdf() {
     assert!(d.context.as_deref().unwrap().contains("nosuchcommand"));
     // Unchanged sources fail again with the same diagnostics.
     assert_eq!(build(&e, &p).status, BuildStatus::Failed);
-    std::fs::write(Path::new(&p.root).join("part.tex"), "fixed\n").unwrap();
+    e.edit(&p.id, "part.tex", "fixed\n");
     assert_success(&build(&e, &p));
 
-    std::fs::write(
-        Path::new(&p.root).join("part.tex"),
-        "\\usepackage{nothing}\n",
-    )
-    .unwrap();
+    e.edit(&p.id, "part.tex", "\\usepackage{nothing}\n");
     assert_eq!(build(&e, &p).status, BuildStatus::Failed);
 }
 
@@ -674,7 +667,7 @@ fn hostile_biber_conf_is_ignored_when_untrusted() {
         for latexmk in [true, false] {
             let e = &e;
             scope.spawn(move || {
-                let p = e.project(
+                let p = e.own(
                     &format!("latexmk-{latexmk}"),
                     &[("main.tex", main), ("r.bib", bib), ("biber.conf", conf)],
                 );
@@ -702,4 +695,113 @@ fn hostile_biber_conf_is_ignored_when_untrusted() {
             });
         }
     });
+}
+
+/// A bibliography through Biber, naming `bib`, with `preamble` before it.
+fn biblatex(preamble: &str, bib: &str) -> String {
+    format!(
+        "\\documentclass{{article}}\n\\usepackage[backend=biber]{{biblatex}}\n{preamble}\
+         \\addbibresource{{{bib}}}\n\\begin{{document}}\n\\cite{{k}}\\printbibliography\n\
+         \\end{{document}}\n"
+    )
+}
+
+const BIB: &str = "@article{k,author={A B},title={Honest},journal={J},year={2000}}\n";
+
+/// Asserts that the build is refused for Biber and that it never ran.
+fn assert_refused_for_biber(e: &Env, p: &ProjectInfo) {
+    let refused = e.core.build_run(&p.id).unwrap_err();
+    assert_eq!(refused.code, Code::NotTrusted, "{refused:?}");
+    // Where TeX cannot be confined, that refusal comes first.
+    let reason = if cfg!(windows) { "unconfined" } else { "biber" };
+    assert_eq!(refused.detail.unwrap()["reason"], reason);
+    let build_dir = Path::new(&p.root).join(".litcius/build");
+    assert!(!build_dir.join("main.bbl").exists() && !build_dir.join("main.blg").exists());
+}
+
+/// Biber evaluates replacement strings of a source map as Perl, and a document
+/// can declare one: an untrusted document must never reach Biber.
+#[test]
+fn a_document_cannot_run_code_through_biber() {
+    if !tex(&["pdflatex", "latexmk", "biber"]) {
+        return;
+    }
+    let map = "\\DeclareSourcemap{\\maps[datatype=bibtex]{\\map{\\step[fieldsource=title, \
+               match=\\regexp{Honest}, \
+               replace=\\regexp{@{[ do { open(my $f, q(>), q(biber-ran)); q(Run) } ]}}]}}}\n";
+    let main = biblatex(map, "r.bib");
+    let e = env();
+    // Below the project wherever Biber runs.
+    let ran = |p: &ProjectInfo| {
+        walk_files(Path::new(&p.root))
+            .iter()
+            .any(|f| f.file_name().is_some_and(|n| n == "biber-ran"))
+    };
+    for latexmk in [true, false] {
+        let name = format!("latexmk-{latexmk}");
+        let p = e.opened(&name, &[("main.tex", &main), ("r.bib", BIB)]);
+        configure(&e, &p, |c| c.use_latexmk = latexmk);
+        assert_refused_for_biber(&e, &p);
+        assert!(!ran(&p), "latexmk={latexmk}: untrusted code ran");
+        // Positive control: the code does run when Biber is allowed to.
+        e.trust(&p.id);
+        assert_success(&build(&e, &p));
+        assert!(ran(&p), "latexmk={latexmk}: the probe no longer works");
+    }
+}
+
+#[test]
+fn biber_runs_only_for_trusted_or_own_projects() {
+    if !tex(&["pdflatex", "latexmk", "biber", "bibtex"]) {
+        return;
+    }
+    let e = env();
+    // Whatever the data source is: the .bcf is not trusted at all.
+    for (n, bib) in ["r.bib", "/etc/hostname", "https://example.invalid/r.bib"]
+        .iter()
+        .enumerate()
+    {
+        let p = e.opened(
+            &format!("elsewhere-{n}"),
+            &[("main.tex", &biblatex("", bib)), ("r.bib", BIB)],
+        );
+        assert_refused_for_biber(&e, &p);
+    }
+    // A .bcf written by the document itself does not get Biber started either.
+    let forged = "\\documentclass{article}\n\\newwrite\\b\n\\immediate\\openout\\b=\\jobname.bcf\n\
+                  \\immediate\\write\\b{<bcf/>}\n\\immediate\\closeout\\b\n\
+                  \\begin{document}x\\end{document}\n";
+    assert_refused_for_biber(&e, &e.opened("forged", &[("main.tex", forged)]));
+    // BibTeX cannot run code, so it needs no trust where TeX is confined.
+    let classic = "\\documentclass{article}\n\\begin{document}\\cite{k}\n\
+                   \\bibliographystyle{plain}\\bibliography{r}\\end{document}\n";
+    let p = e.project("classic", &[("main.tex", classic), ("r.bib", BIB)]);
+    assert_success(&build(&e, &p));
+
+    let p = e.own(
+        "mine",
+        &[("main.tex", &biblatex("", "r.bib")), ("r.bib", BIB)],
+    );
+    let r = build(&e, &p);
+    assert_success(&r);
+    no_undefined(&r);
+    e.edit(&p.id, "r.bib", &BIB.replace("Honest", "Edited"));
+    assert_success(&build(&e, &p));
+    std::fs::write(Path::new(&p.root).join("pulled.bib"), "@misc{x}").unwrap();
+    let refused = e.core.build_run(&p.id).unwrap_err();
+    assert_eq!(refused.detail.unwrap()["changed"][0], "pulled.bib");
+}
+
+fn walk_files(dir: &Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .flat_map(|e| {
+            if e.path().is_dir() {
+                walk_files(&e.path())
+            } else {
+                vec![e.path()]
+            }
+        })
+        .collect()
 }

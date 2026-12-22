@@ -7,7 +7,8 @@ pub mod error;
 pub mod event;
 pub mod fsops;
 pub mod logparse;
-pub mod outputs;
+pub mod origin;
+mod outputs;
 pub mod paths;
 pub mod process;
 pub mod retry;
@@ -26,6 +27,7 @@ pub use error::{Code, CoreError, Result};
 pub use event::{CoreEvent, EventSink};
 pub use types::*;
 
+use crate::build::Ownership;
 use base64::Engine as _;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -200,6 +202,7 @@ impl Core {
         let text = root.to_string_lossy();
         self.store.set_trusted(&text, false)?;
         self.store.set_created_here(&root, false)?;
+        self.store.forget_written(&project_id(&text));
         lock(&self.projects).remove(&project_id(&text));
         // Ignored if absent.
         let _ =
@@ -218,6 +221,9 @@ impl Core {
                 std::fs::create_dir_all(dir)?;
             }
             fsops::atomic_write(&path, content.as_bytes())?;
+            let id = project_id(&root.to_string_lossy());
+            self.store
+                .add_written(&id, rel, fsops::hash(content.as_bytes()))?;
         }
         self.store.set_created_here(&root, true)?;
         self.project_open(&root.to_string_lossy())
@@ -256,7 +262,11 @@ impl Core {
             if config.build_dir != config::load(&p.root).build_dir {
                 outputs::Outputs::load(&self.keep_dir(&p)).check(&p.root, &config.build_dir)?;
             }
+            let file = p.root.join(config::CONFIG);
+            let base = retry::read(&file).ok().map(|b| fsops::hash(&b));
             config::save(&p.root, &config)?;
+            let rev = fsops::hash(&retry::read(&file)?);
+            self.note_written(&p, config::CONFIG, base.as_deref(), &rev)?;
         }
         Ok(self.info(&p))
     }
@@ -325,7 +335,9 @@ impl Core {
         if !fsops::atomic_write_if(&target, &bytes, base_rev)? {
             return Err(conflict(retry::read(&target).ok().map(|b| fsops::hash(&b))));
         }
-        Ok(fsops::hash(&bytes))
+        let rev = fsops::hash(&bytes);
+        self.note_written(&p, path, base_rev, &rev)?;
+        Ok(rev)
     }
 
     pub fn fs_write_binary(
@@ -562,7 +574,7 @@ impl Core {
             root: &p.root,
             config: &config,
             trusted: self.store.is_trusted(&p.root.to_string_lossy()),
-            may_run_unconfined: self.may_run_unconfined(&p.root),
+            own: self.ownership(&p.root),
             keep_dir: &keep_dir,
             build_id: build_id.clone(),
             cancel: &token,
@@ -575,11 +587,30 @@ impl Core {
         Ok(())
     }
 
-    /// Where TeX cannot confine what a document reads (MiKTeX, and any
-    /// distribution on Windows), it compiles only what
-    /// the user trusts or started here. This grants nothing else.
-    fn may_run_unconfined(&self, root: &Path) -> bool {
-        self.store.is_trusted(&root.to_string_lossy()) || self.store.is_created_here(root)
+    /// An edit on top of what Litcius wrote, or a new file, is Litcius' own.
+    fn note_written(&self, p: &Project, path: &str, base: Option<&str>, rev: &str) -> Result<()> {
+        if !self.store.is_created_here(&p.root) {
+            return Ok(());
+        }
+        if base.is_some_and(|base| !origin::knows(&self.store.written(&p.id), base)) {
+            return Ok(());
+        }
+        self.store.add_written(&p.id, path, rev.to_string())
+    }
+
+    /// Whether an untrusted project may still run what cannot be confined:
+    /// only one started here that holds nothing from elsewhere.
+    fn ownership(&self, root: &Path) -> Ownership {
+        if !self.store.is_created_here(root) {
+            return Ownership::Elsewhere;
+        }
+        let written = self.store.written(&project_id(&root.to_string_lossy()));
+        let foreign = origin::foreign(root, &written, 5);
+        if foreign.is_empty() {
+            Ownership::Own
+        } else {
+            Ownership::Changed(foreign)
+        }
     }
 
     /// Compiles a small self-contained document, for exporting a plot or a
@@ -598,8 +629,13 @@ impl Core {
             .data_dir
             .join("standalone")
             .join(fsops::unique_id());
-        let allowed = self.may_run_unconfined(&p.root);
-        let result = self.compile_alone(&p.root, &work, source, allowed);
+        // Trust in the project carries over, though the build itself is untrusted.
+        let own = if self.store.is_trusted(&p.root.to_string_lossy()) {
+            Ownership::Own
+        } else {
+            self.ownership(&p.root)
+        };
+        let result = self.compile_alone(&p.root, &work, source, own);
         let _ = std::fs::remove_dir_all(&work);
         result
     }
@@ -609,7 +645,7 @@ impl Core {
         project: &Path,
         work: &Path,
         source: &str,
-        may_run_unconfined: bool,
+        own: Ownership,
     ) -> Result<Standalone> {
         std::fs::create_dir_all(work.join("source"))?;
         let root = dunce::canonicalize(work.join("source"))?;
@@ -630,7 +666,7 @@ impl Core {
             root: &root,
             config: &config,
             trusted: false,
-            may_run_unconfined,
+            own,
             keep_dir: &keep_dir,
             build_id: build::new_build_id(),
             cancel: &self.stopping,

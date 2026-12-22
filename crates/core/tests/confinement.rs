@@ -1,6 +1,7 @@
 //! What TeX lets a document read with `openin_any=p`, for every way of naming a
-//! file outside its folder. Elsewhere than Windows nothing may be read. On
-//! Windows, where Litcius does not rely on it, this prints what each form does.
+//! file outside its folder. An installation that says it refuses such names must
+//! then read none of them. One that allows them (TeX Live 2026, and Windows) is
+//! not relied on by Litcius, and this only prints what each form does.
 mod common;
 use common::*;
 use std::io::Write as _;
@@ -66,6 +67,11 @@ fn what_tex_reads_and_writes_outside_its_folder() {
         "openin_any as kpathsea sees it: {}",
         run("kpsewhich", &dir, &["-var-value=openin_any"]).1.trim()
     ));
+    // As `build.rs` asks before it believes the installation.
+    let claims = !cfg!(windows)
+        && !run("kpsewhich", &dir, &["-safe-in-name=../outside.tex"]).0
+        && !run("kpsewhich", &dir, &["-safe-in-name=/outside.tex"]).0;
+    say(format!("reads are confined by this installation: {claims}"));
     for form in &forms {
         let input = run("kpsewhich", &dir, &[&format!("-safe-in-name={form}")]).0;
         let output = run("kpsewhich", &dir, &[&format!("-safe-out-name={form}")]).0;
@@ -116,7 +122,7 @@ fn what_tex_reads_and_writes_outside_its_folder() {
             say(format!("{tool}: {line}"));
         }
         assert!(log.contains("FORM control READ CONTROL"), "{log}");
-        if !cfg!(windows) {
+        if claims {
             assert_eq!(
                 lines
                     .iter()

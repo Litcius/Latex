@@ -65,11 +65,7 @@ fn a_project_with_hangul_and_spaces_compiles_and_syncs_positions() {
     assert_eq!(inverse["path"], "chapters/서론.tex", "{inverse}");
 
     // An error in the Korean file is reported against it.
-    std::fs::write(
-        env.root.join(PROJECT).join("chapters/서론.tex"),
-        "Fine.\n\\nosuchcommand\n",
-    )
-    .unwrap();
+    env.edit(&p.id, "chapters/서론.tex", "Fine.\n\\nosuchcommand\n");
     let result = env.core.build_run(&p.id).unwrap();
     assert_eq!(result.status, BuildStatus::Failed);
     assert!(

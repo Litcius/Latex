@@ -38,6 +38,16 @@ pub(crate) struct ProjectState {
     pub skipped: Vec<String>,
     /// A repository creation whose outcome is not known yet.
     pub creating: Option<Creating>,
+    /// A merge being written to the working files, until the branch has it.
+    pub merging: Option<Merging>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Merging {
+    pub from: String,
+    pub to: String,
+    /// Every file was written; only the branch is left to move.
+    pub applied: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

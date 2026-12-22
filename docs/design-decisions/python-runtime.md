@@ -1,7 +1,9 @@
-# Shipping the Python runtime (open)
+# Shipping the Python runtime
 
-Data Analysis needs CPython with NumPy, SciPy, pandas and statsmodels, offline, on Windows, macOS
-and Linux. Status: recommendation, not decided.
+Data Analysis needs CPython and the packages in `worker/requirements.txt`, offline, on Windows,
+macOS and Linux. Status: **decided**: the runtime is bundled with Litcius Data Analysis, not with
+Litcius TeX. The sizes and comparison below were made before the decision, with pandas and
+statsmodels included.
 
 ## Sizes
 
@@ -44,12 +46,30 @@ inside out. Apple forum reports show that signed scientific extensions can still
 need entitlement exceptions. **Not verified** with Tauri or this stack; try it early. Windows needs no
 signature to load `.pyd` files, but unsigned installers trigger warnings.
 
-## Recommendation
+## Decision and prototype
 
 Bundle python-build-standalone with packages pinned by hash, installed at build time, only in the
-Data Analysis installer (Litcius TeX stays unchanged). It is the only option that meets offline use
-and reproducibility. Additionally allow an advanced setting that points to the user's interpreter,
-recorded in provenance as an unmanaged environment.
+Data Analysis installer. `packaging/python/build.py` builds it and `.github/workflows/python-runtime.yml`
+(run by hand) builds it on all three systems. **Neither has been run yet**, so nothing below about
+the built runtime is verified.
+
+The host must start it as `python -I -B -m litcius_worker`, and set `MPLCONFIGDIR` to a writable
+folder if a plotting library needs one.
+
+### macOS signing
+
+Every Mach-O file must be signed with the hardened runtime and a timestamp: all extension modules
+(`*.so`), all libraries (`*.dylib`, including those under `scipy/.dylibs` and `numpy/.dylibs` if the
+wheels have them), then the interpreter in `bin/`, then the application. The build writes the exact
+list, in signing order, to `macos-sign.txt` by reading file headers. No list exists until it has run
+on macOS.
+
+### Replacing the LGPL library
+
+On Linux and macOS libquadmath is a separate file beside SciPy; the build fails if it is not. A user
+can replace it; on macOS they must then sign the application again themselves, which is to be
+described in the user guide. On Windows the library may be linked into the OpenBLAS DLL of the SciPy
+wheel: **check the wheel's licence file before release**.
 
 Sources: [python-build-standalone releases](https://github.com/astral-sh/python-build-standalone/releases),
 [distribution notes](https://gregoryszorc.com/docs/python-build-standalone/main/distributions.html),

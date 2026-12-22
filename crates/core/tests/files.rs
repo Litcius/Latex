@@ -352,9 +352,11 @@ fn watcher_reports_changes_but_not_build_output() {
     let p = e.project("p", &[("main.tex", "x"), (".litcius/build/k", "")]);
     std::fs::write(e.root.join("p/.litcius/build/main.log"), "noise").unwrap();
     std::fs::write(e.root.join("p/other.tex"), "y").unwrap();
+    // Events of the files the project was set up with may still arrive first.
     let mut paths = Vec::new();
     for _ in 0..200 {
         std::thread::sleep(std::time::Duration::from_millis(25));
+        paths.clear();
         for event in e.events.lock().unwrap().iter() {
             if let CoreEvent::FsChanged {
                 project_id,
@@ -365,7 +367,7 @@ fn watcher_reports_changes_but_not_build_output() {
                 paths.extend(changed.clone());
             }
         }
-        if !paths.is_empty() {
+        if paths.iter().any(|p| p == "other.tex") {
             break;
         }
     }

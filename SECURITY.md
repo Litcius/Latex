@@ -10,7 +10,8 @@ entries, file names and `.litcius/project.json`.
 | `\write18` shell escape | `-no-shell-escape` always passed; enabling it requires project trust |
 | `.latexmkrc` runs Perl | `latexmk -norc` unless the project is trusted |
 | Malicious `extraArgs` in project config | Ignored unless trusted; the config can never name an executable |
-| TeX reading or writing outside the project | `openin_any=p`, `openout_any=p`; see below for the limits |
+| TeX writing outside the project | `openout_any=p` |
+| TeX reading outside the project | `openin_any=p` where the installation honours it; otherwise trust is required (below) |
 | LuaLaTeX has a Lua runtime with file access | Requires trust |
 | ZIP traversal, symlinks, bombs | Entry validation, links skipped, size and count limits |
 | Path traversal through IPC | Every path is relative, normalized and checked after resolving links |
@@ -25,18 +26,33 @@ entries, file names and `.litcius/project.json`.
 
 Trust is per project root, off by default, and stored outside the project.
 
-**Where reads cannot be confined.** `openin_any=p` is relied on only for TeX Live
-on Linux and macOS. On Windows, CI showed TeX Live opening an absolute
-`C:/...` path despite it (cause not yet established), and MiKTeX has its own
-settings. There, Litcius compiles only projects that are trusted or were created
-by Litcius on this computer (`notTrusted`, `detail.reason` `unconfined` or
-`miktex`); this covers plot and diagram exports too. A project created in Litcius
-can still read outside its folder there, including after content is pasted or
-synced into it: only compile what you trust.
+**Reading is often not confined at all.** TeX Live 2026 made `openin_any` a
+no-op on every system: its `texmf.cnf` says it "no longer has any effect", and
+kpathsea's `tex-file.c` allows every read (`ChangeLog`, 2026-01-06), noting that
+there were already obscure ways around it before. CI on Windows with TeX Live
+2026 confirms this: with `openin_any=p`, every outside name, `../` included, is
+allowed for reading and refused for writing. MiKTeX has its own settings.
 
-**biber does not apply `openin_any`** on any system. An untrusted document using
-biblatex can name a bibliography file outside its folder, and its entries then
-appear in the PDF. Only files that parse as bibliography data are exposed.
+Litcius therefore relies on the read limit only if the installation's own
+`kpsewhich` refuses outside names, never on Windows or with MiKTeX. Otherwise,
+only trusted projects and unchanged projects of the user's own compile
+(`notTrusted`, `detail.reason` `unconfined` or `miktex`), and this covers plot
+and diagram exports. **On older TeX Live the limit that is applied is, by
+upstream's account, not airtight:** compile only documents you have reason to
+trust.
+
+**Biber runs code from documents.** It evaluates source map replacements as
+Perl, and a document can declare them (`\DeclareSourcemap`), so filtering its
+control file is not safe. Biber runs only for trusted projects and the user's
+own unchanged ones (`detail.reason` `biber`). Imported and cloned projects that
+use biblatex with Biber must be trusted to compile; BibTeX needs no trust.
+
+**The user's own projects** are those created in Litcius on this computer whose
+every file Litcius wrote itself, from a template or from the editor. A file
+copied in, imported, pulled by a sync or changed by another program ends this
+(`detail.changed` lists some), also if it is edited afterwards. Pictures and
+PDFs do not count. Text pasted into the editor counts as the user's own, so
+pasted TeX runs with these rights, Biber code included.
 
 These controls are not a sandbox: a compiler vulnerability would run with the
 user's privileges. OS-level sandboxing is on the roadmap.

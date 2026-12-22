@@ -70,6 +70,61 @@ fn miktex_compiles_only_trusted_or_locally_created_projects() {
     assert_eq!(build(&made.id).unwrap_err().code, Code::NotTrusted);
     std::fs::write(env.root.join("made/main.tex"), original).unwrap();
 
+    // The exemption lasts only while everything in it was written here. A
+    // build that is let through fails in the stand-in, not with a refusal.
+    let refused_for = |result: &Result<Value, CoreError>, file: &str| {
+        refused_for_miktex(result)
+            && result.as_ref().unwrap_err().detail.as_ref().unwrap()["changed"]
+                .to_string()
+                .contains(file)
+    };
+    let main = env.root.join("made/main.tex");
+    let edited = "\\documentclass{article}% edited here";
+    env.edit(&made.id, "main.tex", edited);
+    env.call(
+        "fsWriteText",
+        json!({ "projectId": made.id, "path": "part.tex", "text": "new", "baseRev": null }),
+    )
+    .unwrap();
+    std::fs::write(env.root.join("made/figure.png"), b"\x89PNG\r\n\x1a\n...").unwrap();
+    std::fs::write(env.root.join("made/.gitignore"), "*.aux\n").unwrap();
+    assert!(!refused_for_miktex(&build(&made.id)));
+
+    // A file copied in, one under .litcius, and one imported through the app.
+    for foreign in ["copied.tex", ".litcius/pulled.tex"] {
+        let path = env.root.join("made").join(foreign);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "from elsewhere").unwrap();
+        assert!(refused_for(&build(&made.id), foreign), "{foreign}");
+        assert!(refused_for(&alone(&made.id), foreign), "{foreign}");
+        std::fs::remove_file(path).unwrap();
+    }
+    env.call(
+        "fsWriteBinary",
+        json!({ "projectId": made.id, "path": "data.tex", "base64": "aGk=", "overwrite": false }),
+    )
+    .unwrap();
+    assert!(refused_for(&build(&made.id), "data.tex"));
+    env.call(
+        "fsDelete",
+        json!({ "projectId": made.id, "path": "data.tex" }),
+    )
+    .unwrap();
+    assert!(!refused_for_miktex(&build(&made.id)));
+
+    // Changed by a sync or another program: saving on top does not adopt it.
+    std::fs::write(&main, "\\documentclass{article}% theirs").unwrap();
+    assert!(refused_for(&build(&made.id), "main.tex"));
+    env.edit(
+        &made.id,
+        "main.tex",
+        "\\documentclass{article}% theirs and mine",
+    );
+    assert!(refused_for(&build(&made.id), "main.tex"));
+    env.trust(&made.id);
+    assert!(!refused_for_miktex(&build(&made.id)));
+    env.core.project_set_trust(&made.id, false).unwrap();
+
     // An imported archive is not "created here", even at a reused path.
     let dest = env.path("made.zip");
     env.call(

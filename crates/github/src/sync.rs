@@ -13,7 +13,7 @@ use crate::error::{ErrorCode, Result, SyncError};
 use crate::lock;
 use crate::repo::{self, Applied, Entry, Files};
 use crate::scheduler::{Problem, Project, Timing};
-use crate::state::{self, Account, ConflictState, Creating, ProjectState, RemoteRepo};
+use crate::state::{self, Account, ConflictState, Creating, Merging, ProjectState, RemoteRepo};
 use crate::token::{scrub, KeyringStore, Token, TokenStore, Tokens};
 use crate::transport::{RemoteError, Shadow};
 use crate::types::*;
@@ -21,6 +21,18 @@ use crate::types::*;
 const MARKER: &str = "litcius-sync";
 /// The OAuth app of Litcius TeX (public, no secret).
 const CLIENT_ID: &str = "Ov23litDRavwXJ8hEAxM";
+fn move_branch(repository: &Repository, branch: &str, from: Oid, to: Oid) -> Result<()> {
+    repository.reference_matching(
+        &format!("refs/heads/{branch}"),
+        to,
+        true,
+        from,
+        "litcius: merge from GitHub",
+    )?;
+    repo::refresh_index(repository, &repository.find_commit(to)?.tree()?);
+    Ok(())
+}
+
 /// Tries of a cycle that hits a lock or a busy file.
 const ATTEMPTS: u64 = 4;
 const ROUNDS: u32 = 4;
@@ -791,6 +803,8 @@ impl GithubSync {
         let account = self
             .account()
             .ok_or_else(|| SyncError::auth_required("Sign in to GitHub first"))?;
+        // First, or what a merge left in the files would be committed as ours.
+        self.recover(project, repository)?;
         let committed = repo::commit_worktree(
             repository,
             &project.root,
@@ -1003,35 +1017,67 @@ impl GithubSync {
         from: Oid,
         to: Oid,
     ) -> Result<Applied> {
-        let id = project.id();
         let old = repo::files_at(repository, Some(from))?;
         let new = repo::files_at(repository, Some(to))?;
+        let mut merging = Merging {
+            from: from.to_string(),
+            to: to.to_string(),
+            applied: false,
+        };
+        self.update(project, |s| s.merging = Some(merging.clone()))?;
+        self.with_files_locked(project, |snapshot, written| {
+            let applied = repo::apply(repository, &project.root, &old, &new, snapshot, written)?;
+            if matches!(applied, Applied::Done) {
+                merging.applied = true;
+                self.update(project, |s| s.merging = Some(merging.clone()))?;
+                move_branch(repository, branch, from, to)?;
+            }
+            if matches!(applied, Applied::Done) || written.is_empty() {
+                self.update(project, |s| s.merging = None)?;
+            }
+            Ok(applied)
+        })
+    }
+
+    /// Settles a merge that wrote files but never reached the branch, because
+    /// moving it failed, a file changed or the program stopped. Committing
+    /// those files as they are would make the remote's changes look like ours,
+    /// and the next merge would report conflicts that nobody made.
+    fn recover(&self, project: &Project, repository: &Repository) -> Result<()> {
+        let Some(merging) = self.load(project).merging else {
+            return Ok(());
+        };
+        let (from, to) = (Oid::from_str(&merging.from)?, Oid::from_str(&merging.to)?);
+        // Otherwise it did arrive, or the user's own Git has moved on.
+        if repo::head(repository) == Some(from) {
+            let branch = repo::branch(repository)?;
+            let old = repo::files_at(repository, Some(from))?;
+            let new = repo::files_at(repository, Some(to))?;
+            self.with_files_locked(project, |snapshot, written| {
+                if merging.applied {
+                    move_branch(repository, &branch, from, to)
+                } else {
+                    repo::roll_back(repository, &project.root, &old, &new, snapshot, written)
+                }
+            })?;
+        }
+        self.update(project, |s| s.merging = None)
+    }
+
+    /// Runs `body` while nothing else writes to the project, and reports the
+    /// files it wrote.
+    fn with_files_locked<T>(
+        &self,
+        project: &Project,
+        mut body: impl FnMut(&mut dyn FnMut() -> Result<()>, &mut Vec<String>) -> Result<T>,
+    ) -> Result<T> {
+        let id = project.id();
         let mut written = Vec::new();
         let mut outcome = None;
         let guarded = self.0.guard.guard_merge(&id, &project.root, &mut |take| {
             let mut snapshot =
                 || take().map_err(|e| SyncError::io(format!("Could not take a snapshot: {e}")));
-            outcome = Some((|| {
-                let applied = repo::apply(
-                    repository,
-                    &project.root,
-                    &old,
-                    &new,
-                    &mut snapshot,
-                    &mut written,
-                )?;
-                if matches!(applied, Applied::Done) {
-                    repository.reference_matching(
-                        &format!("refs/heads/{branch}"),
-                        to,
-                        true,
-                        from,
-                        "litcius: merge from GitHub",
-                    )?;
-                    repo::refresh_index(repository, &repository.find_commit(to)?.tree()?);
-                }
-                Ok(applied)
-            })());
+            outcome = Some(body(&mut snapshot, &mut written));
         });
         // Also after a partial write, so that open editors reload.
         if !written.is_empty() {

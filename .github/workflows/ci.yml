@@ -110,7 +110,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - id: key
         shell: bash
-        run: echo "key=texlive-windows-$TEXLIVE_YEAR-$(echo "$TEX_PACKAGES" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=texlive-windows-v2-$TEXLIVE_YEAR-$(echo "$TEX_PACKAGES" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - id: texlive
         uses: actions/cache/restore@v4
         with:
@@ -132,6 +132,9 @@ jobs:
           @"
           selected_scheme scheme-basic
           TEXDIR $env:TEXDIR
+          TEXMFLOCAL $env:TEXDIR/texmf-local
+          TEXMFSYSCONFIG $env:TEXDIR/texmf-config
+          TEXMFSYSVAR $env:TEXDIR/texmf-var
           instopt_portable 1
           instopt_adjustpath 0
           tlpdbopt_install_docfiles 0
@@ -144,13 +147,26 @@ jobs:
           if ($release -notmatch $env:TEXLIVE_YEAR) { throw "TeX Live moved on; update TEXLIVE_YEAR" }
           & "$env:TEXDIR/bin/windows/tlmgr.bat" install $env:TEX_PACKAGES.Split(' ')
           if ($LASTEXITCODE -ne 0) { throw "tlmgr failed: $LASTEXITCODE" }
+      - shell: bash
+        run: echo "$TEXDIR/bin/windows" >> "$GITHUB_PATH"
+      # A restored installation must be complete, formats included.
+      - shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          printf '%s\n' '\documentclass{article}\begin{document}x\end{document}' > probe.tex
+          pdflatex -interaction=nonstopmode -halt-on-error probe.tex
+          # Outside the cached folder, formats would be missing on the next run.
+          sysvar=$(kpsewhich -var-value=TEXMFSYSVAR | tr '\\A-Z' '/a-z')
+          case "$sysvar" in
+            "$(echo "$TEXDIR" | tr A-Z a-z)"/*) ;;
+            *) echo "TEXMFSYSVAR is $sysvar, outside $TEXDIR"; exit 1 ;;
+          esac
+      # Only an installation that passed is kept.
       - if: steps.texlive.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.TEXDIR }}
           key: ${{ steps.key.outputs.key }}
-      - shell: bash
-        run: echo "$TEXDIR/bin/windows" >> "$GITHUB_PATH"
       - run: cargo test -p litcius-core --no-fail-fast
         env:
           LITCIUS_REQUIRE_TEX: '1'

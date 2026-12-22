@@ -12,12 +12,23 @@ use std::time::{Duration, Instant};
 
 const MAX_PASSES: usize = 5;
 
+/// Where the content of an untrusted project came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ownership {
+    /// Opened, imported or cloned.
+    Elsewhere,
+    /// Started in Litcius and holding only what was written here.
+    Own,
+    /// Started in Litcius, but these files were not written here.
+    Changed(Vec<String>),
+}
+
 pub struct BuildRequest<'a> {
     pub root: &'a Path,
     pub config: &'a BuildConfig,
     pub trusted: bool,
-    /// Trusted, or a project made in Litcius. See `reads_confined`.
-    pub may_run_unconfined: bool,
+    /// Lets an untrusted project use what cannot be confined. See `refusal`.
+    pub own: Ownership,
     /// Where the last successful output is kept, outside the project.
     pub keep_dir: &'a Path,
     pub build_id: String,
@@ -203,10 +214,21 @@ fn aux_state(build: &Path) -> String {
 }
 
 /// Also through links, as Linux packages install the engines.
+fn refusal(req: &BuildRequest, reason: &str, message: &str) -> CoreError {
+    let detail = match &req.own {
+        Ownership::Changed(files) => {
+            serde_json::json!({ "reason": reason, "changed": files })
+        }
+        _ => serde_json::json!({ "reason": reason }),
+    };
+    CoreError::new(Code::NotTrusted, message).with_detail(detail)
+}
+
 /// Why `openin_any=p` cannot be relied on to keep a document from reading
-/// files outside its folder, if it cannot. On Windows TeX Live has been seen to
-/// open an absolute `C:/...` path despite it.
-fn unconfined(miktex: bool) -> Option<(&'static str, &'static str)> {
+/// files outside its folder, if it cannot. TeX Live 2026 ignores it on every
+/// system (kpathsea `tex-file.c` returns "allowed" for every read), so an
+/// installation is asked before it is believed. Windows is refused outright.
+fn unconfined(engine: &Path, miktex: bool, trusted: bool) -> Option<(&'static str, &'static str)> {
     if miktex {
         Some((
             "miktex",
@@ -219,9 +241,39 @@ fn unconfined(miktex: bool) -> Option<(&'static str, &'static str)> {
             "On Windows TeX cannot be stopped from reading files outside the project; \
              trust this project to compile it",
         ))
+    } else if !trusted && !refuses_outside_reads(engine) {
+        Some((
+            "unconfined",
+            "This TeX installation does not stop a document from reading files outside \
+             the project; trust this project to compile it",
+        ))
     } else {
         None
     }
+}
+
+/// Asks the installation's own `kpsewhich` what TeX would let a document read.
+/// No answer counts as no protection.
+fn refuses_outside_reads(engine: &Path) -> bool {
+    let beside = engine.with_file_name("kpsewhich");
+    let Some(kpsewhich) = Some(beside)
+        .filter(|p| p.is_file())
+        .or_else(|| crate::toolchain::find("kpsewhich"))
+    else {
+        return false;
+    };
+    let allows = |name: &str| {
+        std::process::Command::new(&kpsewhich)
+            .arg(format!("-safe-in-name={name}"))
+            .env("openin_any", "p")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()
+            .map(|out| out.status.success())
+    };
+    allows("chapter.tex") == Some(true)
+        && allows("../outside.tex") == Some(false)
+        && allows("/outside.tex") == Some(false)
 }
 
 fn is_miktex(engine: &Path) -> bool {
@@ -286,7 +338,11 @@ fn manual(
             let uses_bibtex = walk(build, None)
                 .iter()
                 .any(|(p, r)| r.ends_with(".aux") && read_lossy(p).contains("\\bibdata"));
-            let tool = if build.join(format!("{stem}.bcf")).is_file() {
+            let wants_biber = build.join(format!("{stem}.bcf")).is_file();
+            if wants_biber && !runner.req.trusted && runner.req.own != Ownership::Own {
+                return Ok((end, true));
+            }
+            let tool = if wants_biber {
                 let mut a = if runner.req.trusted {
                     vec![]
                 } else {
@@ -397,14 +453,23 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
     }
     let engine_path = require(engine.name())?;
     let miktex = is_miktex(&engine_path);
-    if let Some((reason, message)) = unconfined(miktex) {
-        if !req.may_run_unconfined {
-            return Err(CoreError::new(Code::NotTrusted, message)
-                .with_detail(serde_json::json!({ "reason": reason })));
+    let private = crate::config::is_private_build_dir(&config.build_dir);
+    let vouched = req.trusted || req.own == Ownership::Own;
+    let unconfined = unconfined(&engine_path, miktex, req.trusted);
+    if let Some((reason, message)) = unconfined {
+        // A build folder outside Litcius' own could hold anything.
+        if !vouched || !(req.trusted || private) {
+            return Err(refusal(req, reason, message));
+        }
+        if !req.trusted {
+            // Nothing that another program left there is read.
+            let build = crate::paths::resolve(root, &config.build_dir)?;
+            if build.is_dir() {
+                std::fs::remove_dir_all(build)?;
+            }
         }
     }
     let build = prepare(root, config)?;
-    let private = crate::config::is_private_build_dir(&config.build_dir);
     // Whatever is already there is not ours, so only new files count as output.
     let before = if private {
         BTreeSet::new()
@@ -417,6 +482,14 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
+
+    // Biber must only ever see a control file that this run wrote, and latexmk
+    // must not think that the one it remembers is still there.
+    let bcf = build.join(format!("{stem}.bcf"));
+    if !req.trusted && bcf.symlink_metadata().is_ok() {
+        std::fs::remove_file(&bcf)?;
+        let _ = std::fs::remove_file(build.join(format!("{stem}.fdb_latexmk")));
+    }
 
     let mut path_dirs: Vec<PathBuf> = engine_path
         .parent()
@@ -491,8 +564,14 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
             args.extend(common.clone());
             args.push(format!("-{variable}={variable} {escape} %O %S"));
             args.push(format!("-outdir={out_dir}"));
-            if !req.trusted {
+            if !req.trusted && vouched {
                 args.extend(strings(&["-e", "$biber=q/biber --noconf %O %S/"]));
+            } else if !vouched {
+                // Biber runs Perl code that the document gives it.
+                args.extend(strings(&[
+                    "-e",
+                    "$biber=q/internal litcius_no_biber/; sub litcius_no_biber { return 1 }",
+                ]));
             }
             args.extend(extra.clone());
             args.push(target.clone());
@@ -533,6 +612,23 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
     {
         let blg = read_lossy(&build.join(format!("{stem}.blg")));
         diagnostics.extend(crate::logparse::parse_blg(&blg, root));
+    }
+    if status == BuildStatus::Failed && runner.output.contains("I can't find the format file") {
+        diagnostics.insert(
+            0,
+            Diagnostic {
+                severity: Severity::Error,
+                message: "The TeX installation is missing a format file and could not make it"
+                    .into(),
+                file: None,
+                line: None,
+                source: Source::Engine,
+                hint: Some(
+                    "Run \"fmtutil-sys --all\" (TeX Live), or repair the installation.".into(),
+                ),
+                context: None,
+            },
+        );
     }
     if status == BuildStatus::Failed && !diagnostics.iter().any(|d| d.severity == Severity::Error) {
         let tail: Vec<&str> = runner
@@ -582,7 +678,7 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
             "Install Strawberry Perl if you want latexmk.",
         ));
     }
-    if !req.trusted && unconfined(miktex).is_some() {
+    if !req.trusted && unconfined.is_some() {
         diagnostics.push(note(
             "This TeX installation may not stop a document from reading files outside the project",
             "Compile only documents you trust.",
@@ -596,6 +692,17 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
         outputs.files.retain(|f| root.join(f).is_file());
         outputs.save(req.keep_dir)?;
         produced = outputs.files.clone();
+    }
+
+    if !vouched && bcf.is_file() && matches!(end, End::Exited(_)) {
+        // Or latexmk would remember the failed step after the project is trusted.
+        let _ = std::fs::remove_file(build.join(format!("{stem}.fdb_latexmk")));
+        return Err(refusal(
+            req,
+            "biber",
+            "Biber runs code that a document can give it; trust this project to build \
+             its bibliography",
+        ));
     }
 
     match status {
@@ -645,5 +752,30 @@ mod tests {
         assert!(!super::perl_missing(
             "Latexmk: applying rule 'pdflatex'... file not found"
         ));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod confinement_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    /// A TeX whose `kpsewhich` runs `script`.
+    fn refuses(script: &str) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let kpsewhich = dir.path().join("kpsewhich");
+        std::fs::write(&kpsewhich, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&kpsewhich, std::fs::Permissions::from_mode(0o755)).unwrap();
+        refuses_outside_reads(&dir.path().join("pdflatex"))
+    }
+
+    #[test]
+    fn an_installation_is_believed_only_if_it_refuses_outside_names() {
+        assert!(refuses(
+            "case \"$1\" in *=chapter.tex) exit 0;; esac; exit 1"
+        ));
+        // As TeX Live 2026 answers on Windows, and as a broken tool would.
+        assert!(!refuses("exit 0"));
+        assert!(!refuses("exit 1"));
     }
 }

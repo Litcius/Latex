@@ -1,6 +1,7 @@
 //! Application data: trust, recents and recovery. Never stored in a project.
 use crate::error::Result;
 use crate::fsops::{atomic_write, hash, now_rfc3339};
+use crate::origin::Written;
 use crate::types::{RecentProject, RecoveryEntry, Rev};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -102,6 +103,26 @@ impl Store {
             list.push((path, born(root)));
         }
         write_json(&file, &list)
+    }
+
+    fn written_file(&self, project: &str) -> PathBuf {
+        self.dir.join("written").join(format!("{project}.json"))
+    }
+
+    /// What Litcius itself wrote into a project it created; see `origin`.
+    pub fn written(&self, project: &str) -> Written {
+        read_json(&self.written_file(project))
+    }
+
+    pub fn add_written(&self, project: &str, path: &str, rev: String) -> Result<()> {
+        let _g = self.guard();
+        let mut written = self.written(project);
+        crate::origin::add(&mut written, path, rev);
+        write_json(&self.written_file(project), &written)
+    }
+
+    pub fn forget_written(&self, project: &str) {
+        let _ = std::fs::remove_file(self.written_file(project));
     }
 
     pub fn recent(&self) -> Vec<RecentProject> {

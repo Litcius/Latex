@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 pub const DEFAULT_BUILD_DIR: &str = ".litcius/build";
-const CONFIG: &str = ".litcius/project.json";
+pub const CONFIG: &str = ".litcius/project.json";
 
 /// Whether the build directory is Litcius' own, hence private and disposable.
 pub fn is_private_build_dir(dir: &str) -> bool {

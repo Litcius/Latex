@@ -306,6 +306,39 @@ fn edit_remote_header(bare: &std::path::Path, n: u32) {
 }
 
 #[test]
+fn a_merge_that_cannot_move_the_branch_is_not_taken_for_a_local_change() {
+    let server = Server::start();
+    let (id, root) = server.connected();
+    let base = server.ok("fsReadText", json!({ "projectId": id, "path": "main.tex" }));
+    let filler = "filler\n".repeat(20);
+    let start = format!("header 0\n{filler}footer 0\n");
+    assert_eq!(
+        server.write(&id, "main.tex", &start, base["rev"].clone()).0,
+        200
+    );
+    server.ok("syncNow", json!({ "projectId": id }));
+    let bare = server
+        .dir
+        .path()
+        .join("data/mock-github/remotes/mock-user/paper.git");
+
+    // What another program holding the branch file does, as scanners can.
+    let lock = root.join(".git/refs/heads/main.lock");
+    std::fs::write(&lock, "").unwrap();
+    edit_remote_header(&bare, 1);
+    let status = server.ok("syncNow", json!({ "projectId": id }));
+    assert_ne!(status["state"], "idle", "{status}");
+    let merged = std::fs::read_to_string(root.join("main.tex")).unwrap();
+    assert!(merged.starts_with("header 1\n"), "{merged}");
+    std::fs::remove_file(&lock).unwrap();
+    edit_remote_header(&bare, 2);
+    let status = server.ok("syncNow", json!({ "projectId": id }));
+    assert_eq!(status["state"], "idle", "{status}");
+    let local = std::fs::read_to_string(root.join("main.tex")).unwrap();
+    assert!(local.starts_with("header 2\n"), "{local}");
+}
+
+#[test]
 fn saves_and_merges_at_once_lose_nothing_and_do_not_deadlock() {
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -390,7 +423,12 @@ fn stress() {
     });
     eventually("everything to be synced", || {
         let status = server.ok("syncNow", json!({ "projectId": id }));
-        assert_ne!(status["state"], "conflict", "{status}");
+        assert_ne!(
+            status["state"],
+            "conflict",
+            "{status}; syncs reported {:?}",
+            problems.lock().unwrap()
+        );
         status["state"] == "idle"
     });
     let local = std::fs::read_to_string(root.join("main.tex")).unwrap();

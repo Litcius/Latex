@@ -49,6 +49,15 @@ impl Env {
     pub fn project(&self, name: &str, files: &[(&str, &str)]) -> ProjectInfo {
         let dir = self.root.join(name);
         if cfg!(windows) && !dir.exists() {
+            return self.own(name, files);
+        }
+        self.opened(name, files)
+    }
+
+    /// A project started in Litcius whose files were written with it.
+    pub fn own(&self, name: &str, files: &[(&str, &str)]) -> ProjectInfo {
+        let dir = self.root.join(name);
+        {
             let parent = dir.parent().unwrap();
             std::fs::create_dir_all(parent).unwrap();
             let leaf = dir.file_name().unwrap().to_string_lossy();
@@ -57,6 +66,7 @@ impl Env {
                 .project_create(&parent.to_string_lossy(), &leaf, "blank")
                 .unwrap();
             self.core.project_close(&made.id);
+            let made = self.core.project_open(&self.path(name)).unwrap();
             for entry in std::fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
@@ -65,8 +75,27 @@ impl Env {
                     std::fs::remove_file(path).unwrap();
                 }
             }
+            for (rel, text) in files {
+                // Git's folder is not something the editor writes.
+                if rel.starts_with(".git/") {
+                    std::fs::create_dir_all(dir.join(rel).parent().unwrap()).unwrap();
+                    std::fs::write(dir.join(rel), text).unwrap();
+                } else {
+                    self.core
+                        .fs_write_text(&made.id, rel, text, None, None)
+                        .unwrap();
+                }
+            }
         }
-        self.opened(name, files)
+        self.core.project_open(&self.path(name)).unwrap()
+    }
+
+    /// Changes a file as the editor does.
+    pub fn edit(&self, id: &str, path: &str, text: &str) {
+        let rev = self.core.fs_read_text(id, path).unwrap().rev;
+        self.core
+            .fs_write_text(id, path, text, Some(&rev), None)
+            .unwrap();
     }
 
     /// A folder from elsewhere, opened as it is.

@@ -73,10 +73,17 @@ subdomains) and data.crosscite.org, over HTTPS. It fails with `invalidInput` (no
 a DOI), `notFound` (no record) or `io`, with `detail.reason: "offline"` when the
 service cannot be reached.
 
-TeX's file limits cannot be relied on with MiKTeX, or with any distribution on
-Windows. There `buildRun` and `buildStandalone` fail with `notTrusted` and
-`detail.reason` `"miktex"` or `"unconfined"` unless the project is trusted or was
-created by Litcius on this computer (`projectCreate`, not opened or imported).
+`buildRun` and `buildStandalone` fail with `notTrusted` for a project that is
+neither trusted nor the user's own (created by Litcius on this computer and
+holding only files Litcius wrote; see `SECURITY.md`) when `detail.reason` is:
+
+- `"miktex"` or `"unconfined"`: the TeX installation cannot keep a document from
+  reading outside its folder (always on Windows, with MiKTeX, and with TeX Live
+  2026 or later);
+- `"biber"`: the document needs Biber, which can run code from the document.
+
+For a project created here that no longer qualifies, `detail.changed` names up to
+five files that Litcius did not write.
 
 `fsWriteText` compares `baseRev` again as the new file goes into place, so a
 save from another program while ours was being written ends in `conflict`, not in

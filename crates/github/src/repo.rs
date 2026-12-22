@@ -713,6 +713,41 @@ pub(crate) fn apply(
     Ok(Applied::Done)
 }
 
+/// Takes back what an [`apply`] that did not finish had written. Files that
+/// hold anything else than what it wrote are left alone.
+pub(crate) fn roll_back(
+    repo: &Repository,
+    root: &Path,
+    from: &Files,
+    to: &Files,
+    snapshot: &mut dyn FnMut() -> Result<()>,
+    written: &mut Vec<String>,
+) -> Result<()> {
+    let mut current = from.clone();
+    for path in from.keys().chain(to.keys()) {
+        let (old, new) = (from.get(path), to.get(path));
+        let Ok(name) = std::str::from_utf8(path) else {
+            continue;
+        };
+        if old == new {
+            continue;
+        }
+        let holds_new = match (on_disk(root, &safe_path(name)?)?, new) {
+            (OnDisk::Absent, None) => true,
+            (OnDisk::Content(id), Some(entry)) => id == entry.id,
+            _ => false,
+        };
+        if holds_new {
+            match new {
+                Some(entry) => current.insert(path.clone(), *entry),
+                None => current.remove(path),
+            };
+        }
+    }
+    // A file saved during this is kept, which is what is wanted.
+    apply(repo, root, &current, from, snapshot, written).map(drop)
+}
+
 const IGNORED: &[&str] = &[
     "*.aux",
     "*.log",
@@ -772,4 +807,46 @@ pub(crate) fn ensure_gitignore(root: &Path) -> Result<()> {
     let found = on_disk(root, relative)?;
     // Someone else is writing it: try again on the next save.
     write_atomic(root, relative, &content, FILE, &found).map(drop)
+}
+
+#[cfg(test)]
+mod roll_back_tests {
+    use super::*;
+
+    #[test]
+    fn only_what_the_merge_wrote_is_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let repository = Repository::init(root).unwrap();
+        let files = |contents: &[(&str, &str)]| -> Files {
+            contents
+                .iter()
+                .map(|(name, text)| {
+                    let id = repository.blob(text.as_bytes()).unwrap();
+                    (
+                        name.as_bytes().to_vec(),
+                        Entry {
+                            id,
+                            mode: 0o100_644,
+                        },
+                    )
+                })
+                .collect()
+        };
+        let from = files(&[("a", "old a"), ("b", "old b"), ("gone", "old")]);
+        let to = files(&[("a", "new a"), ("b", "new b"), ("added", "new")]);
+        // As after a merge that stopped half way, with `b` then saved by the user.
+        fs::write(root.join("a"), "new a").unwrap();
+        fs::write(root.join("b"), "typed since").unwrap();
+        fs::write(root.join("added"), "new").unwrap();
+
+        let mut written = Vec::new();
+        roll_back(&repository, root, &from, &to, &mut || Ok(()), &mut written).unwrap();
+
+        let read = |name: &str| fs::read_to_string(root.join(name)).ok();
+        assert_eq!(read("a").as_deref(), Some("old a"));
+        assert_eq!(read("b").as_deref(), Some("typed since"));
+        assert_eq!(read("added"), None);
+        assert_eq!(read("gone").as_deref(), Some("old"));
+    }
 }
