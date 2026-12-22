@@ -110,9 +110,16 @@ function soleCommand(text: string, name: string): SyntaxNode | null {
 
 const inner = (s: string, n: SyntaxNode) => s.slice(n.contentFrom!, n.contentTo!);
 
+/** `trim`, keeping the space of a trailing control space `\\ `. */
+function trimTex(raw: string): string {
+  const out = raw.trim();
+  const slashes = /\\*$/.exec(out)![0].length;
+  return slashes % 2 && raw.trimEnd().length < raw.length ? `${out} ` : out;
+}
+
 export function parseCellContent(raw: string): TableCell {
   const cell = emptyCell();
-  let text = raw.trim();
+  let text = trimTex(raw);
   const peelColor = () => {
     const m = /^\\cellcolor(?:\[([^\]{}]*)\])?\{([^{}]*)\}\s*/.exec(text);
     if (!m || cell.background) return;
@@ -126,7 +133,7 @@ export function parseCellContent(raw: string): TableCell {
     if (Number.isInteger(n) && n >= 1) {
       cell.colspan = n;
       cell.multiSpec = inner(text, spec!);
-      text = inner(text, body!).trim();
+      text = trimTex(inner(text, body!));
     }
   }
   peelColor();
@@ -141,7 +148,7 @@ export function parseCellContent(raw: string): TableCell {
         cell.rowspan = n;
         cell.multirowWidth = inner(text, groups[1]!);
         cell.multirowPos = args[0]!.type === 'optional' ? inner(text, args[0]!) : null;
-        text = inner(text, groups[2]!).trim();
+        text = trimTex(inner(text, groups[2]!));
       }
     }
   }
@@ -149,12 +156,12 @@ export function parseCellContent(raw: string): TableCell {
   const bold = soleCommand(text, 'textbf');
   if (bold?.args!.length === 1) {
     cell.bold = true;
-    text = inner(text, bold.args![0]!).trim();
+    text = trimTex(inner(text, bold.args![0]!));
   }
   const italic = soleCommand(text, 'textit');
   if (italic?.args!.length === 1) {
     cell.italic = true;
-    text = inner(text, italic.args![0]!).trim();
+    text = trimTex(inner(text, italic.args![0]!));
   }
   for (const kind of ['makecell', 'shortstack'] as const) {
     const node = soleCommand(text, kind);
@@ -163,7 +170,7 @@ export function parseCellContent(raw: string): TableCell {
       const align = optionalArgs(node)[0];
       cell.multiline = kind;
       cell.multilineAlign = align ? inner(text, align) : null;
-      text = inner(text, groups[0]!).trim();
+      text = trimTex(inner(text, groups[0]!));
       break;
     }
   }
@@ -305,6 +312,9 @@ function trimRange(source: string, range: Range): Range {
   let { from, to } = range;
   while (from < to && /\s/.test(source[from]!)) from++;
   while (to > from && /\s/.test(source[to - 1]!)) to--;
+  let slashes = 0;
+  while (source[to - 1 - slashes] === '\\') slashes++;
+  if (slashes % 2 && to < range.to) to++;
   if (from === to) {
     from = to = range.from + (range.to > range.from && /[ \t]/.test(source[range.from]!) ? 1 : 0);
   }
@@ -602,6 +612,15 @@ export const indentOf = (source: string, at: number): string => {
   return /^[ \t]*/.exec(source.slice(start, at))![0];
 };
 
+/** `written` with only the content replaced, when nothing else about the cell changed. */
+function withContent(written: string, a: TableCell, b: TableCell): string | null {
+  const rest = (c: TableCell) => ({ ...c, content: '', src: undefined, implicit: undefined });
+  // a comment needs the line end that only rendering the cell afresh provides
+  if (!a.content || !b.content || endsInComment(b.content) || !same(rest(a), rest(b))) return null;
+  const at = written.lastIndexOf(a.content);
+  return at < 0 ? null : written.slice(0, at) + b.content + written.slice(at + a.content.length);
+}
+
 function bodyEdits(source: string, original: TableModel, next: TableModel, eol: string): TextEdit[] {
   const src = original.source!;
   const full = (): TextEdit[] => {
@@ -620,23 +639,50 @@ function bodyEdits(source: string, original: TableModel, next: TableModel, eol: 
       || a.trailing !== b.trailing || a.spacing !== b.spacing || a.newline !== b.newline
       || a.terminated !== b.terminated || a.cells.length !== b.cells.length) return full();
     let column = 0;
-    for (let k = 0; k < a.cells.length; k++) {
+    /* Cells past the last `&` of a row are written after its last cell instead of laying the table out again. */
+    let written = a.cells.length - 1;
+    while (written > 0 && !a.cells[written]!.src) written--;
+    let filled = written;
+    for (let k = written + 1; k < b.cells.length; k++) if (b.cells[k]!.content || !same(a.cells[k], b.cells[k])) filled = k;
+    let appended = '';
+    for (let k = 0, at = 0; k <= filled; k++) {
+      if (k > written) {
+        const cell = renderCell(next, b.cells[k]!, at, eol);
+        appended += cell ? ` & ${cell}` : ' &';
+      }
+      at += b.cells[k]!.colspan;
+    }
+    if (appended) {
+      const last = a.cells[written]!.src;
+      if (!last || endsInComment(source.slice(last.from, last.to)) || endsInComment(appended)) return full();
+    }
+    for (let k = 0; k <= written; k++) {
       const before = renderCell(original, a.cells[k]!, column, eol);
       const after = renderCell(next, b.cells[k]!, column, eol);
       column += b.cells[k]!.colspan;
-      if (before === after) continue;
+      const tail = k === written ? appended : '';
       const range = a.cells[k]!.src;
+      if (before === after) {
+        if (tail) edits.push({ from: range!.to, to: range!.to, insert: tail });
+        continue;
+      }
       if (!range || a.cells[k]!.colspan !== b.cells[k]!.colspan) return full();
-      let insert = after;
+      let insert = withContent(source.slice(range.from, range.to).replace(k === 0 ? /^\{\}(?=[[*])/ : /^$/, ''), a.cells[k]!, b.cells[k]!) ?? after;
       if (k === 0 && /^[[*]/.test(insert)) insert = '{}' + insert;
       // a cell written as `{}[..]` keeps its guard when replaced
+      // the space of a replaced control space `\\ ` still separates what follows
+      if (/(?:^|[^\\])(?:\\\\)*\\\s$/.test(source.slice(range.from, range.to)) && !/\s$/.test(insert)) insert += ' ';
       if (insert) {
-        if (source[range.from - 1] === '&') insert = ' ' + insert;
+        // padding is for a cell that was empty; a written cell keeps the spacing around it
+        const empty = range.from === range.to;
+        const glued = /^[a-zA-Z]/.test(insert) && /\\[a-zA-Z]+$/.test(source.slice(Math.max(0, range.from - 40), range.from));
+        // new text must not run into the `\hline` before it
+        if (glued || (empty && source[range.from - 1] === '&')) insert = ' ' + insert;
         const following = source[range.to] ?? '';
         if (endsInComment(insert) && following !== '\n' && following !== '\r') insert += eol;
-        else if (following === '&' || following === '\\') insert += ' ';
+        else if (empty && (following === '&' || following === '\\')) insert += ' ';
       }
-      edits.push({ from: range.from, to: range.to, insert });
+      edits.push({ from: range.from, to: range.to, insert: insert + tail });
     }
   }
   const spec = renderColumnSpec(next.columns, next.vlines);
@@ -650,6 +696,21 @@ export interface FloatRanges {
   begin: Range; end: Range; placement: Range | null; caption: Range | null; label: Range | null; centering: Range | null;
 }
 export type FloatMeta = Omit<TableFloat, 'env'> & { env: string };
+
+/** Rewrites only what changed inside `\\caption[..]{..}`, keeping the line breaks between its arguments. */
+function captionArgumentEdits(source: string, range: Range, a: FloatMeta, b: FloatMeta): TextEdit[] | null {
+  const node = parse(source.slice(range.from, range.to)).root.children![0]!;
+  if (node.type !== 'command') return null;
+  const edits: TextEdit[] = [];
+  const replace = (arg: SyntaxNode | undefined, insert: string) => {
+    if (!arg) return false;
+    edits.push({ from: range.from + arg.contentFrom!, to: range.from + arg.contentTo!, insert });
+    return true;
+  };
+  if (a.caption !== b.caption && !replace(groupArgs(node)[0], b.caption!)) return null;
+  if (a.shortCaption !== b.shortCaption && !replace(optionalArgs(node)[0], b.shortCaption!)) return null;
+  return edits;
+}
 
 /** Targeted edits for the float-level commands. `body` is the content the caption sits above or below. */
 export function editFloat(source: string, f: FloatRanges, a: FloatMeta, b: FloatMeta, body: Range, eol: string): TextEdit[] {
@@ -681,7 +742,11 @@ export function editFloat(source: string, f: FloatRanges, a: FloatMeta, b: Float
     if (range) edits.push(removeCommand(source, range));
     if (text !== null) added.push(text);
   };
-  update(f.caption, a.caption === b.caption && a.shortCaption === b.shortCaption, caption);
+  const inArguments = f.caption && !moved && b.caption !== null && a.caption !== null
+    && (a.shortCaption === null) === (b.shortCaption === null)
+    ? captionArgumentEdits(source, f.caption, a, b) : null;
+  if (inArguments) edits.push(...inArguments);
+  else update(f.caption, a.caption === b.caption && a.shortCaption === b.shortCaption, caption);
   // a label written inside the caption argument is edited through the caption
   update(f.label, a.label === b.label, label);
   if (added.length) {

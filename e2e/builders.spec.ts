@@ -367,3 +367,91 @@ test('previews PDF images and explains why SVG cannot be included', async ({ pag
   await expect(dialog).toContainText('pdfLaTeX cannot include SVG files');
   await expect(dialog.getByRole('button', { name: 'Insert', exact: true })).toBeDisabled();
 });
+
+/** A real file drag, as from the desktop. */
+async function dropFiles(page: Page, target: Locator, files: string[]): Promise<void> {
+  const box = (await target.boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2, data: { items: [], files, dragOperationsMask: 1 } };
+  for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await session.send('Input.dispatchDragEvent', { type, ...at });
+  await session.detach();
+}
+
+/** Drags with the mouse from the middle of `handle` to a point given as fractions of `frame`. */
+async function dragTo(page: Page, handle: Locator, frame: Locator, x: number, y: number): Promise<void> {
+  await handle.scrollIntoViewIfNeeded();
+  const from = (await handle.boundingBox())!;
+  const box = (await frame.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 });
+  await page.mouse.up();
+}
+
+test('drops image files, crops by dragging and reorders tiles', async ({ page, app }, testInfo) => {
+  await createProject(page, app, 'drops', 'Blank');
+  const file = 'drops/main.tex';
+  writeFileSync(join(app.workspace, file), '\\documentclass{article}\n\\usepackage{graphicx}\n\\graphicspath{{figures/}}\n\\begin{document}\nBody text.\n\n\\end{document}\n');
+  await expect(page.locator('.monaco-editor .view-lines').first()).toContainText('graphicspath');
+  const paths = (['first', 'second'] as const).map((name, i) => {
+    const path = testInfo.outputPath(`${name}.png`);
+    writeFileSync(path, png(200, 120, i ? [60, 160, 60] : [200, 60, 60]));
+    return path;
+  });
+  await goToLine(page, 6);
+  await page.keyboard.press('Control+Alt+F');
+  const dialog = page.getByRole('dialog', { name: 'Insert figure' });
+  await expect(dialog).toBeVisible();
+
+  // a drop that misses the zone leaves the app where it is
+  await dropFiles(page, dialog.getByLabel('Caption', { exact: true }), [paths[0]!]);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('list', { name: 'Images' })).toHaveCount(0);
+
+  await dropFiles(page, dialog.getByRole('group', { name: 'Add images' }), paths);
+  const tiles = dialog.getByRole('list', { name: 'Images' }).getByRole('listitem');
+  await expect(tiles).toHaveCount(2);
+  const source = dialog.getByTestId('builder-source');
+  // \graphicspath makes the folder unnecessary, and the preview still finds the file
+  await expect(source).toContainText('{first.png}');
+  await expect(source).not.toContainText('figures/');
+  const image = dialog.getByRole('img', { name: 'Selected figure' });
+  await expect(image).toBeVisible();
+
+  await tiles.nth(1).dragTo(tiles.nth(0));
+  await expect(tiles.nth(0)).toContainText('second.png');
+  await expect(source).toContainText(/second\.png[\s\S]*first\.png/);
+
+  const frame = dialog.locator('.crop-frame');
+  await dragTo(page, dialog.getByRole('slider', { name: 'Crop left' }), frame, 0.25, 0.5);
+  await dragTo(page, dialog.getByRole('slider', { name: 'Crop top' }), frame, 0.6, 0.25);
+  // 200 × 120 bp: a quarter off the left and the top, to within a pixel of the preview
+  const trim = /trim=([\d.]+) 0 0 ([\d.]+),clip/.exec((await source.textContent())!)!;
+  expect(Math.abs(Number(trim[1]) - 50)).toBeLessThan(2);
+  expect(Math.abs(Number(trim[2]) - 30)).toBeLessThan(2);
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+  const created = await saved(page, app, file);
+  expect(created).toContain('{second.png}');
+  await compile(page);
+});
+
+test('reorders rows and columns by dragging and copies cells out as TSV', async ({ page, app, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openBlank(page, app, 'drag');
+  await insert(page, /Insert table/);
+  const dialog = page.getByRole('dialog', { name: 'Insert table' });
+  for (const [ref, text] of [['A1', 'a'], ['B1', 'b'], ['C1', 'c'], ['A2', 'd'], ['B2', '50\\%'], ['C2', '$x_1$']]) await setCell(dialog, ref!, text!);
+
+  await dialog.getByRole('columnheader', { name: /^A/ }).dragTo(dialog.getByRole('columnheader', { name: /^C/ }));
+  await expect(cell(dialog, 'A1')).toHaveAccessibleName('A1: b');
+  await expect(cell(dialog, 'C1')).toHaveAccessibleName('C1: a');
+  await dialog.getByRole('rowheader', { name: '2', exact: true }).dragTo(dialog.getByRole('rowheader', { name: '1', exact: true }));
+  await expect(cell(dialog, 'A1')).toHaveAccessibleName('A1: 50\\%');
+  await expect(cell(dialog, 'C2')).toHaveAccessibleName('C2: a');
+  await expect(dialog.getByTestId('builder-source')).toContainText('50\\% & $x_1$ & d');
+
+  await select(dialog, 'A1', 'C2');
+  await page.keyboard.press('Control+C');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.replace(/\r/g, '')).toBe('50%\t$x_1$\td\nb\tc\ta');
+});

@@ -1,6 +1,7 @@
 import type { FigureItem, GraphicsOptions, WidthUnit } from '@litcius/latex-model';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../../platform/backend';
+import { backend } from '../../platform/platform';
 import { rootPath } from '../../lib/builderApply';
 import { basename } from '../../lib/paths';
 import type { BuilderRequest } from '../../state/builder';
@@ -8,7 +9,7 @@ import { projectId, refreshTree, useProject } from '../../state/project';
 import { BuilderShell, Unsupported } from '../../ui/BuilderShell';
 import { Button, IconButton } from '../../ui/controls';
 import { addItems, arrange, type Base, build, columnsOf, type Draft, load, moveItem, removeItem } from './draft';
-import { addImage, imagePaths, resolveImage, rootDir, texPath } from './files';
+import { addImage, documentGraphicsPaths, imagePaths, resolveImage, rootDir, texPath } from './files';
 import { cropFromTrim, trimFromCrop } from './image';
 import { CropView, useImage } from './Preview';
 import './figure.css';
@@ -33,11 +34,33 @@ function Builder({ request, base }: { request: BuilderRequest; base: Base }) {
   const files = useMemo(() => imagePaths(tree), [tree]);
   const dir = rootDir(rootPath());
   const id = projectId();
+  const [graphicsDirs, setGraphicsDirs] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = (path: string) => backend().call('fsReadText', { projectId: id, path }).then((r) => r.text, () => null);
+    void documentGraphicsPaths(request.path, request.text, dir, read).then((found) => live && setGraphicsDirs(found));
+    return () => { live = false; };
+  }, [request, dir, id]);
   const result = useMemo(() => build(request, base, draft), [request, base, draft]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(base.draft);
   const index = Math.min(selected, draft.items.length - 1);
   const item: FigureItem | undefined = draft.items[index];
   const several = draft.items.length > 1;
+
+  // a file dropped beside the drop zone must not make the webview open it in place of the app
+  useEffect(() => {
+    const block = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files') || e.defaultPrevented) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'none';
+    };
+    window.addEventListener('dragover', block);
+    window.addEventListener('drop', block);
+    return () => {
+      window.removeEventListener('dragover', block);
+      window.removeEventListener('drop', block);
+    };
+  }, []);
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const setItem = (patch: Partial<FigureItem>) => setDraft((d) => ({ ...d, items: d.items.map((x, i) => (i === index ? { ...x, ...patch } : x)) }));
@@ -45,7 +68,9 @@ function Builder({ request, base }: { request: BuilderRequest; base: Base }) {
 
   const add = (paths: string[]) => {
     setSelected(draft.items.length);
-    setDraft((d) => addItems(d, paths.map((p) => texPath(p, dir))));
+    // read the tree again: an upload has just added files to it
+    const now = imagePaths(useProject.getState().tree);
+    setDraft((d) => addItems(d, paths.map((p) => texPath(p, dir, now, graphicsDirs))));
   };
   const upload = async (list: FileList | null) => {
     if (!list?.length) return;
@@ -60,7 +85,7 @@ function Builder({ request, base }: { request: BuilderRequest; base: Base }) {
     if (added.length) add(added);
   };
 
-  const path = item ? resolveImage(item.path, dir, files) : null;
+  const path = item ? resolveImage(item.path, dir, files, graphicsDirs) : null;
   const { image, error: loadError } = useImage(id, path);
   const crop = item && image ? cropFromTrim(item.options.trim, image.size) : null;
   const width = item?.options.width ?? null;

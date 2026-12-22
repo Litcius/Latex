@@ -252,6 +252,16 @@ export function renderFigure(model: FigureModel, opts: RenderOptions = {}): stri
     .join(eol);
 }
 
+/** The folders of the last \graphicspath in `source`, as written (usually ending in "/"). */
+export function graphicsPaths(source: string): string[] {
+  let out: string[] = [];
+  walk(parse(source).root, (n) => {
+    if (!named(n, 'graphicspath')) return;
+    out = (groupArgs(n)[0]?.children ?? []).filter((g) => g.type === 'group').map((g) => argText(source, g)).filter(Boolean);
+  });
+  return out;
+}
+
 export function requiredFigurePackages(model: FigureModel): string[] {
   const out = new Set<string>();
   if (model.items.length) out.add('graphicx');

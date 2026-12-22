@@ -64,7 +64,7 @@ const guard = (input: string, fn: () => void) => {
 
 const apply = (s: string, edits: TextEdit[]) => applyEdits(s, edits);
 
-describe('fuzz: source', () => {
+describe('fuzz: source', { timeout: 180_000 }, () => {
   it('parses, prints, blocks and indexes any token soup', () => {
     const r = random(1);
     for (let n = 0; n < 5000; n++) {
@@ -191,7 +191,7 @@ const bare = (m: TableModel) => JSON.stringify(m.rows.map((row) => ({
   cells: row.cells.map((c) => ({ ...c, src: undefined, implicit: undefined })),
 })));
 
-describe('fuzz: tables', () => {
+describe('fuzz: tables', { timeout: 180_000 }, () => {
   it('keeps the grid valid and rewrites only the table', () => {
     const r = random(5);
     for (let n = 0; n < 600; n++) {

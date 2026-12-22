@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyEdits, contentPackages, emptyTable, equationRowCore, insertionPoint, mathEquivalent, mergeCells, objectAt, parseEquation,
   parseFigure, parseTable, pasteCells, renderTable, replaceEquation, replaceFigure, replaceTable, setBorders, setCell,
-  setColumnType, setEnvironment, splitLongtable, tableFromMatrix, visualObjects, type EquationModel, type FigureModel,
+  graphicsPaths, setColumnType, setEnvironment, splitLongtable, tableFromMatrix, visualObjects, type EquationModel, type FigureModel,
 } from '../src';
 
 const equation = (source: string): EquationModel => {
@@ -167,5 +167,69 @@ describe('figure spacing and order', () => {
     const next = applyEdits(source, replaceFigure(source, model, right));
     expect(next).toContain('\\raggedleft');
     expect(figure(next).raggedLeft).toBe(true);
+  });
+});
+
+/* Cases found by running parse and replace over the .tex and .sty files of TeX Live. */
+describe('round trip against real-world sources', () => {
+  const table = (source: string) => {
+    const parsed = parseTable(source);
+    if (!parsed.ok) throw new Error(parsed.reason);
+    return parsed.model;
+  };
+  const edit = (source: string, row: number, column: number, content: string) => {
+    const model = table(source);
+    return applyEdits(source, replaceTable(source, model, setCell(model, row, column, { content })));
+  };
+  const tabular = (body: string, columns = 'cc') => `\\begin{tabular}{${columns}}${body}\\end{tabular}`;
+
+  it('does not pad a cell written tight against its neighbours', () => {
+    expect(edit(tabular('#1&#2', 'cc'), 0, 0, 'x')).toBe(tabular('x&#2'));
+    expect(edit(tabular('#1', 'c'), 0, 0, 'x')).toBe(tabular('x', 'c'));
+  });
+
+  it('keeps a trailing control space', () => {
+    const source = tabular('\n\\ \\\\\n', 'c');
+    expect(table(source).rows[0]!.cells[0]!.content).toBe('\\ ');
+    expect(edit(source, 0, 0, 'x')).toBe(tabular('\nx \\\\\n', 'c'));
+  });
+
+  it('leaves the layout around the content of a cell alone', () => {
+    const source = tabular('\n\\cellcolor{red}\n\\centering old\n& b \\\\\n');
+    expect(edit(source, 0, 0, 'new')).toBe(source.replace('\\centering old', 'new'));
+  });
+
+  it('writes a cell the row left out after its last one', () => {
+    const source = tabular('\n  \\legend\n  \\\\ a & b \\\\\n');
+    expect(edit(source, 0, 1, 'x')).toBe(source.replace('\\legend', '\\legend & x'));
+    expect(edit(tabular('\\legend', 'ccc'), 0, 2, 'x')).toBe(tabular('\\legend & & x', 'ccc'));
+  });
+
+  it('does not glue new text onto a rule command', () => {
+    const source = tabular('\\hline#1\\\\', 'c');
+    expect(edit(source, 0, 0, 'x')).toBe(tabular('\\hline x\\\\', 'c'));
+  });
+
+  it('keeps the line break between the short and long caption', () => {
+    const source = '\\begin{figure}\n  \\includegraphics{a}\n  \\caption[short]\n  {long}\n\\end{figure}';
+    const parsed = parseFigure(source);
+    if (!parsed.ok) throw new Error(parsed.reason);
+    const next = { ...parsed.model, caption: 'longer', shortCaption: 'brief' };
+    expect(applyEdits(source, replaceFigure(source, parsed.model, next)))
+      .toBe(source.replace('short', 'brief').replace('{long}', '{longer}'));
+  });
+
+  it('leaves a \\label without braces (plain TeX) in the formula', () => {
+    const source = '$$\\label[my-eq]\n  a = b \\eqmark\n$$';
+    const parsed = parseEquation(source);
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(parsed.model.label).toBeNull();
+    const next = { ...parsed.model, body: `${parsed.model.body} + c` };
+    expect(applyEdits(source, replaceEquation(source, parsed.model, next))).toBe(source.replace('\\eqmark', '\\eqmark + c'));
+  });
+
+  it('reads the last \\graphicspath, ignoring comments', () => {
+    expect(graphicsPaths('% \\graphicspath{{no/}}\n\\graphicspath{{a/}}\n\\graphicspath{ {img/} {./b/} }')).toEqual(['img/', './b/']);
+    expect(graphicsPaths('x')).toEqual([]);
   });
 });

@@ -43,13 +43,23 @@ export function clipboardTable(data: Pick<DataTransfer, 'getData'>): TableModel 
   return matrixTable(matrix, { headerRows: 0, escape: !latex });
 }
 
-export function tsvOf(model: TableModel, range: CellRange): string {
+const NAMED: Record<string, string> = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
+
+/** The inverse of `escapeLatex`; other LaTeX is left as written. */
+const unescapeLatex = (text: string) => text.replace(
+  /\\(textbackslash|textasciitilde|textasciicircum)\{\}|\\([{}$&%#_\\])/g,
+  (all, name: string | undefined, char: string | undefined) => (name ? NAMED[name]! : char === '\\' ? all : char!),
+);
+
+/** `plain` is for other programs: escaped characters are written as themselves. */
+export function tsvOf(model: TableModel, range: CellRange, plain = false): string {
   const lines: string[] = [];
   for (let r = range.r1; r <= range.r2; r++) {
     const line: string[] = [];
     for (let c = range.c1; c <= range.c2; c++) {
       const owner = cellAt(model, r, c);
-      const text = owner.row === r && owner.column === c ? owner.cell.content.replace(/\s+/g, ' ') : '';
+      const latex = owner.row === r && owner.column === c ? owner.cell.content.replace(/\s+/g, ' ') : '';
+      const text = plain ? unescapeLatex(latex) : latex;
       line.push(/[\t"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
     }
     lines.push(line.join('\t'));

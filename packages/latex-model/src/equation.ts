@@ -10,6 +10,8 @@ const isEquation = (n: SyntaxNode) =>
   n.type === 'math' || (n.type === 'environment' && (EQUATION_ENVS.has(n.name!) || n.name === 'math'));
 
 const isCommand = (n: SyntaxNode, ...names: string[]) => n.type === 'command' && names.includes(n.name!);
+/** `\label{..}`; other forms of the command (plain TeX's `\label[..]`) stay part of the formula. */
+const isLabel = (n: SyntaxNode) => isCommand(n, 'label') && groupArgs(n).length > 0;
 
 function trimmed(source: string, from: number, to: number): Range {
   while (from < to && /\s/.test(source[from]!)) from++;
@@ -30,7 +32,7 @@ function splitRows(source: string, node: SyntaxNode, content: Range, starred: bo
   };
   for (const child of node.children!) {
     if (child.from < content.from || child.to > content.to) continue;
-    if (isCommand(child, 'label')) label = argText(source, groupArgs(child)[0]);
+    if (isLabel(child)) label = argText(source, groupArgs(child)[0]);
     else if (isCommand(child, 'nonumber', 'notag')) numbered = false;
     else if (isCommand(child, '\\')) {
       push(child.from);
@@ -61,7 +63,7 @@ export function parseEquation(source: string, range?: Range): ParseResult<Equati
   if (env === 'alignat' && !extraNode) return fail('alignat needs a column count');
   const content = { from: extraNode ? extraNode.to : node.contentFrom!, to: node.contentTo! };
   const body = trimmed(source, content.from, content.to);
-  const labelNode = node.children!.find((c) => c.from >= content.from && isCommand(c, 'label')) ?? null;
+  const labelNode = node.children!.find((c) => c.from >= content.from && isLabel(c)) ?? null;
   if (labelNode && !MULTILINE.has(env)) {
     if (labelNode.from === body.from) body.from = trimmed(source, labelNode.to, body.to).from;
     else if (labelNode.to === body.to) body.to = trimmed(source, body.from, labelNode.from).to;

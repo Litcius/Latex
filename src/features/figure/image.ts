@@ -29,26 +29,64 @@ export function readPng(bytes: Uint8Array): PixelImage | null {
   return out;
 }
 
+const ascii = (bytes: Uint8Array, from: number, length: number) => String.fromCharCode(...bytes.subarray(from, from + length));
+
+/** XResolution, YResolution and ResolutionUnit of the first directory of an Exif block. */
+function exifDensity(tiff: Uint8Array): [number, number] | null {
+  if (tiff.length < 8) return null;
+  const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.byteLength);
+  const little = ascii(tiff, 0, 2) === 'II';
+  const u16 = (at: number) => view.getUint16(at, little);
+  const u32 = (at: number) => view.getUint32(at, little);
+  const directory = u32(4);
+  if (directory + 2 > tiff.length) return null;
+  let x = 0;
+  let y = 0;
+  let unit = 2;
+  for (let i = 0; i < u16(directory); i++) {
+    const entry = directory + 2 + i * 12;
+    if (entry + 12 > tiff.length) break;
+    const tag = u16(entry);
+    if (tag === 0x128) unit = u16(entry + 8);
+    else if ((tag === 0x11a || tag === 0x11b) && u32(entry + 8) + 8 <= tiff.length) {
+      const at = u32(entry + 8);
+      const value = u32(at) / (u32(at + 4) || 1);
+      if (tag === 0x11a) x = value;
+      else y = value;
+    }
+  }
+  const factor = unit === 3 ? 2.54 : 1;
+  return [Math.trunc(x * factor), Math.trunc(y * factor)];
+}
+
+/**
+ * Size and resolution as pdfTeX reads them: a JFIF header counts only when it comes first, and then
+ * Exif is ignored; otherwise Exif gives the resolution. Fractions of a dpi are dropped.
+ */
 export function readJpeg(bytes: Uint8Array): PixelImage | null {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let dpiX = DEFAULT_DPI;
-  let dpiY = DEFAULT_DPI;
+  let jfif = false;
+  let dpiX = 0;
+  let dpiY = 0;
   for (let at = 2; at + 9 < bytes.length;) {
     if (bytes[at] !== 0xff) break;
     const marker = bytes[at + 1]!;
     if (marker === 0xff) { at++; continue; }
     const length = view.getUint16(at + 2);
-    if (marker === 0xe0 && String.fromCharCode(...bytes.subarray(at + 4, at + 8)) === 'JFIF') {
+    if (at === 2 && marker === 0xe0 && ascii(bytes, at + 4, 4) === 'JFIF') {
+      jfif = true;
       const unit = bytes[at + 11];
       const factor = unit === 1 ? 1 : unit === 2 ? 2.54 : 0;
-      if (factor) {
-        dpiX = Math.round(view.getUint16(at + 12) * factor) || DEFAULT_DPI;
-        dpiY = Math.round(view.getUint16(at + 14) * factor) || DEFAULT_DPI;
-      }
+      const x = Math.trunc(view.getUint16(at + 12) * factor);
+      const y = Math.trunc(view.getUint16(at + 14) * factor);
+      [dpiX, dpiY] = [x || y, y || x];
+    } else if (!jfif && marker === 0xe1 && ascii(bytes, at + 4, 4) === 'Exif') {
+      const found = exifDensity(bytes.subarray(at + 10, at + 2 + length));
+      if (found?.[0] && found[1]) [dpiX, dpiY] = found;
     }
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      return { height: view.getUint16(at + 5), width: view.getUint16(at + 7), dpiX, dpiY };
+      return { height: view.getUint16(at + 5), width: view.getUint16(at + 7), dpiX: dpiX || DEFAULT_DPI, dpiY: dpiY || DEFAULT_DPI };
     }
     at += 2 + length;
   }

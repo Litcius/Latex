@@ -3,6 +3,7 @@ import { parse, walk } from './parser';
 import { index } from './outline';
 import { parseBib } from './bib';
 import { DEFINITION_COMMANDS, argText, groupArgs } from './nodes';
+import { graphicsPaths as graphicsPathsOf } from './figure';
 
 export type ProjectFiles = ReadonlyMap<string, string> | readonly { path: string; text: string }[];
 export interface CheckOptions {
@@ -111,13 +112,9 @@ export function checkProject(files: ProjectFiles, options: CheckOptions = {}): I
       else if (n.name === 'bibitem') {
         const key = argText(file.text, groupArgs(n)[0]);
         if (key) { bibKeys.add(key); haveBib = true; }
-      } else if (n.name === 'graphicspath') {
-        const arg = groupArgs(n)[0];
-        for (const g of arg?.children ?? []) {
-          if (g.type === 'group') graphicsPaths.push(argText(file.text, g));
-        }
       }
     });
+    for (const dir of graphicsPathsOf(file.text)) graphicsPaths.push(dir);
   }
 
   const resolve = (from: string, target: string, extensions: string[], prefixes: string[]): boolean => {

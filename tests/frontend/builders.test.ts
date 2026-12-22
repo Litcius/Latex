@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { build as buildEquation, load as loadEquation, withKind } from '../../src/features/equation/draft';
 import { loadLibrary, saveLibrary } from '../../src/features/equation/library';
 import { addItems, build as buildFigure, load as loadFigure } from '../../src/features/figure/draft';
-import { addImage, resolveImage, safeName, texPath } from '../../src/features/figure/files';
+import { addImage, documentGraphicsPaths, resolveImage, safeName, texPath } from '../../src/features/figure/files';
 import { bpSize, cropFromTrim, readJpeg, trimFromCrop } from '../../src/features/figure/image';
 import { clipboardTable, LATEX_TSV, tsvOf } from '../../src/features/table/data';
 import { build as buildTable, load as loadTable } from '../../src/features/table/model';
@@ -147,6 +147,33 @@ describe('figures', () => {
   });
 });
 
+describe('\\graphicspath', () => {
+  const files = ['doc/img/plot.png', 'doc/shared.png', 'doc/img/shared.png', 'art/logo.pdf'];
+  const dirs = ['img/', '../art/'];
+
+  it('resolves images through the listed folders, the root folder first', () => {
+    expect(resolveImage('plot', 'doc', files, dirs)).toBe('doc/img/plot.png');
+    expect(resolveImage('logo.pdf', 'doc', files, dirs)).toBe('art/logo.pdf');
+    expect(resolveImage('shared.png', 'doc', files, dirs)).toBe('doc/shared.png');
+    expect(resolveImage('plot.png', 'doc', files)).toBeNull();
+  });
+
+  it('writes the short path unless another file would be picked up instead', () => {
+    expect(texPath('doc/img/plot.png', 'doc', files, dirs)).toBe('plot.png');
+    expect(texPath('art/logo.pdf', 'doc', files, dirs)).toBe('logo.pdf');
+    expect(texPath('doc/img/shared.png', 'doc', files, dirs)).toBe('img/shared.png');
+    expect(texPath('doc/img/plot.png', 'doc', files)).toBe('img/plot.png');
+  });
+
+  it('reads it from the preamble or a file the preamble inputs, ignoring comments', async () => {
+    const read = async (path: string) => (path === 'setup.tex' ? '\\graphicspath{{a/}{b/}}' : null);
+    const wrap = (preamble: string) => `\\documentclass{article}\n${preamble}\n\\begin{document}\nx\n\\end{document}\n`;
+    expect(await documentGraphicsPaths('main.tex', wrap('% \\graphicspath{{no/}}\n\\graphicspath{ {img/} }'), '', read)).toEqual(['img/']);
+    expect(await documentGraphicsPaths('main.tex', wrap('\\input{setup}'), '', read)).toEqual(['a/', 'b/']);
+    expect(await documentGraphicsPaths('main.tex', wrap(''), '', read)).toEqual([]);
+  });
+});
+
 describe('table data', () => {
   const clipboard = (data: Record<string, string>) => ({ getData: (type: string) => data[type] ?? '' });
 
@@ -154,6 +181,8 @@ describe('table data', () => {
     expect(clipboardTable(clipboard({ 'text/plain': 'a_1\t5%\n' }))!.rows[0]!.cells.map((c) => c.content)).toEqual(['a\\_1', '5\\%']);
     const own = clipboardTable(clipboard({ [LATEX_TSV]: '$a_1$\tx' }))!;
     expect(tsvOf(own, { r1: 0, c1: 0, r2: 0, c2: 1 })).toBe('$a_1$\tx');
+    const escaped = clipboardTable(clipboard({ 'text/plain': '5% a_1 & \\x' }))!;
+    expect(tsvOf(escaped, { r1: 0, c1: 0, r2: 0, c2: 0 }, true)).toBe('5% a_1 & \\x');
     expect(clipboardTable(clipboard({ 'text/plain': '$x^2$' }))!.rows[0]!.cells[0]!.content).toBe('$x^2$');
     expect(() => clipboardTable(clipboard({ 'text/plain': 'a\n'.repeat(3000) }))).toThrow(/Too much data/);
   });

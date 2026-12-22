@@ -134,9 +134,8 @@ export function Grid({ model, selection, header, actions }: {
 
   const onCopy = (e: ClipboardEvent, cut: boolean) => {
     if (editing) return;
-    const tsv = tsvOf(model, range);
-    e.clipboardData.setData('text/plain', tsv);
-    e.clipboardData.setData(LATEX_TSV, tsv);
+    e.clipboardData.setData('text/plain', tsvOf(model, range, true));
+    e.clipboardData.setData(LATEX_TSV, tsvOf(model, range));
     e.preventDefault();
     if (cut) actions.clear(range);
   };

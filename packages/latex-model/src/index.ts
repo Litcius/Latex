@@ -12,7 +12,7 @@ export {
 export type { BorderChange, CellPatch } from './tableOps';
 export { parseDelimited, tableFromMatrix, escapeLatex, tableFromHtml } from './tableImport';
 export { parseEquation, replaceEquation, renderEquation } from './equation';
-export { parseFigure, renderFigure, replaceFigure, requiredFigurePackages, emptyGraphicsOptions } from './figure';
+export { parseFigure, renderFigure, replaceFigure, requiredFigurePackages, emptyGraphicsOptions, graphicsPaths } from './figure';
 export { ensurePackages, contentPackages } from './packages';
 export { equationRowCore, mathEquivalent } from './equation';
 export { visualObjects, objectAt, insertionPoint } from './objects';

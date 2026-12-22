@@ -1,4 +1,6 @@
 /** Project images: locating, loading and copying them in. */
+import { graphicsPaths, index } from '@litcius/latex-model';
+import { preambleSource } from '../../lib/builderApply';
 import { bytesToBase64, base64ToBytes } from '../../lib/base64';
 import { basename, dirname, extension, joinPath } from '../../lib/paths';
 import { errorCode } from '../../platform/backend';
@@ -14,22 +16,58 @@ export function imagePaths(node: FileNode | null): string[] {
   return (node.children ?? []).flatMap(imagePaths);
 }
 
-/** The path to write in \includegraphics: relative to the folder of the root document. */
-export function texPath(path: string, rootDir: string): string {
-  if (!rootDir) return path;
-  if (path.startsWith(`${rootDir}/`)) return path.slice(rootDir.length + 1);
-  return '../'.repeat(rootDir.split('/').length) + path;
-}
-
-/** The project file an \includegraphics path names, trying the usual extensions. */
-export function resolveImage(written: string, rootDir: string, files: string[]): string | null {
+/** Resolves `.` and `..` in a project path. */
+function normalize(path: string): string {
   const parts: string[] = [];
-  for (const part of joinPath(rootDir, written).split('/')) {
-    if (part === '..') parts.pop();
+  for (const part of path.split('/')) {
+    if (part === '..' && parts.length && parts[parts.length - 1] !== '..') parts.pop();
     else if (part && part !== '.') parts.push(part);
   }
-  const path = parts.join('/');
-  return ['', '.pdf', '.png', '.jpg', '.jpeg'].map((e) => path + e).find((p) => files.includes(p)) ?? null;
+  return parts.join('/');
+}
+
+/**
+ * The project file an \includegraphics path names: beside the root document first, then in the
+ * \graphicspath folders, trying the usual extensions.
+ */
+export function resolveImage(written: string, rootDir: string, files: string[], dirs: string[] = []): string | null {
+  for (const dir of ['', ...dirs]) {
+    const path = normalize(joinPath(rootDir, dir + written));
+    const found = ['', '.pdf', '.png', '.jpg', '.jpeg'].map((e) => path + e).find((p) => files.includes(p));
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The path to write in \includegraphics: relative to the root document, or shorter through \graphicspath. */
+export function texPath(path: string, rootDir: string, files: string[] = [], dirs: string[] = []): string {
+  let best = !rootDir ? path
+    : path.startsWith(`${rootDir}/`) ? path.slice(rootDir.length + 1)
+      : '../'.repeat(rootDir.split('/').length) + path;
+  for (const dir of dirs) {
+    const base = normalize(joinPath(rootDir, dir));
+    const short = base && path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null;
+    // only when TeX would find this very file under the short name
+    if (short && short.length < best.length && resolveImage(short, rootDir, files, dirs) === path) best = short;
+  }
+  return best;
+}
+
+/** \graphicspath as the preamble of the document sets it, directly or in a file it inputs. */
+export async function documentGraphicsPaths(
+  path: string, text: string, rootDir: string, read: (path: string) => Promise<string | null>,
+): Promise<string[]> {
+  const preamble = await preambleSource(path, text);
+  if (!preamble) return graphicsPaths(text);
+  const head = preamble.text.split(/^[^%\n]*\\begin\{document\}/m)[0]!;
+  const direct = graphicsPaths(head);
+  if (direct.length) return direct;
+  for (const include of index(head, preamble.path).includes) {
+    const name = include.path.endsWith('.tex') ? include.path : `${include.path}.tex`;
+    const found = graphicsPaths((await read(normalize(joinPath(rootDir, name)))) ?? '');
+    if (found.length) return found;
+  }
+  return [];
 }
 
 export async function readImage(projectId: string, path: string): Promise<Uint8Array<ArrayBuffer>> {
