@@ -13,6 +13,7 @@ env:
 jobs:
   frontend:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,6 +29,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -40,8 +42,19 @@ jobs:
         run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
+      - name: Repeat the sync tests to catch intermittent failures
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          for run in $(seq 15); do
+            echo "::group::run $run"
+            cargo test -q -p litcius-github -- tests::merge tests::schedule tests::connect
+            cargo test -q -p litcius-devserver --test github
+            echo "::endgroup::"
+          done
   e2e:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -54,6 +67,7 @@ jobs:
       - run: npm run e2e
   desktop:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -81,3 +95,62 @@ jobs:
         with:
           name: desktop-screenshots
           path: ${{ runner.temp }}/shots
+  windows-tex:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TEXLIVE_YEAR: '2026'
+      TEXDIR: C:/texlive-ci
+      TEX_PACKAGES: >-
+        latexmk biber synctex makeindex collection-latexrecommended
+        collection-latexextra collection-fontsrecommended collection-mathscience
+        collection-pictures collection-bibtexextra collection-xetex
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - id: key
+        shell: bash
+        run: echo "key=texlive-windows-$TEXLIVE_YEAR-$(echo "$TEX_PACKAGES" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - id: texlive
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.TEXDIR }}
+          key: ${{ steps.key.outputs.key }}
+      - name: Install TeX Live
+        if: steps.texlive.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # One mirror for everything, so that the archive and its checksum agree.
+          $base = curl.exe -fsSLI -o NUL -w '%{url_effective}' https://mirror.ctan.org/systems/texlive/tlnet/
+          $base = $base.TrimEnd('/')
+          curl.exe -fsSL --retry 3 -o install-tl.zip "$base/install-tl.zip"
+          curl.exe -fsSL --retry 3 -o install-tl.zip.sha512 "$base/install-tl.zip.sha512"
+          $expected = (Get-Content install-tl.zip.sha512).Split(' ')[0]
+          if ((Get-FileHash install-tl.zip -Algorithm SHA512).Hash -ne $expected) { throw 'checksum mismatch' }
+          Expand-Archive install-tl.zip -DestinationPath installer
+          @"
+          selected_scheme scheme-basic
+          TEXDIR $env:TEXDIR
+          instopt_portable 1
+          instopt_adjustpath 0
+          tlpdbopt_install_docfiles 0
+          tlpdbopt_install_srcfiles 0
+          "@ | Set-Content texlive.profile -Encoding ascii
+          $setup = (Get-ChildItem installer/*/install-tl-windows.bat).FullName
+          "" | cmd /c $setup -no-gui -profile "$PWD/texlive.profile" -repository $base
+          if ($LASTEXITCODE -ne 0) { throw "install-tl failed: $LASTEXITCODE" }
+          $release = Get-Content "$env:TEXDIR/release-texlive.txt" -Raw
+          if ($release -notmatch $env:TEXLIVE_YEAR) { throw "TeX Live moved on; update TEXLIVE_YEAR" }
+          & "$env:TEXDIR/bin/windows/tlmgr.bat" install $env:TEX_PACKAGES.Split(' ')
+          if ($LASTEXITCODE -ne 0) { throw "tlmgr failed: $LASTEXITCODE" }
+      - if: steps.texlive.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.TEXDIR }}
+          key: ${{ steps.key.outputs.key }}
+      - shell: bash
+        run: echo "$TEXDIR/bin/windows" >> "$GITHUB_PATH"
+      - run: cargo test -p litcius-core --no-fail-fast
+        env:
+          LITCIUS_REQUIRE_TEX: '1'
