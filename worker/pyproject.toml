@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "litcius-worker"
+version = "0.1.0"
+description = "Computation worker of Litcius Data Analysis"
+requires-python = ">=3.13"
+# Exact, hashed versions are in requirements.txt.
+dependencies = ["numpy", "scipy", "openpyxl", "defusedxml"]
+
+[tool.setuptools]
+packages = ["litcius_worker"]
+
+[tool.setuptools.package-data]
+litcius_worker = ["pipeline.schema.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

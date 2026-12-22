@@ -1,0 +1,654 @@
+{
+  "$id": "urn:litcius:worker:v1:pipeline",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "steps": {
+      "items": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "onMissing": {
+                "enum": [
+                  "error",
+                  "keep",
+                  "remove"
+                ]
+              },
+              "op": {
+                "const": "filter"
+              },
+              "where": {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "where"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "by": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "column": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "descending": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "column"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "missing": {
+                "enum": [
+                  "first",
+                  "last"
+                ]
+              },
+              "op": {
+                "const": "sort"
+              }
+            },
+            "required": [
+              "op",
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "columns": {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "op": {
+                "const": "select"
+              }
+            },
+            "required": [
+              "op",
+              "columns"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "columns": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "from": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "to": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "op": {
+                "const": "rename"
+              }
+            },
+            "required": [
+              "op",
+              "columns"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "expression": {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "op": {
+                "const": "derive"
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "unit": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "name",
+              "expression"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "columns": {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "op": {
+                "const": "missing"
+              },
+              "strategy": {
+                "enum": [
+                  "drop_rows",
+                  "fill_value",
+                  "fill_mean",
+                  "fill_median",
+                  "forward_fill",
+                  "interpolate"
+                ]
+              },
+              "value": {
+                "type": [
+                  "number",
+                  "string",
+                  "boolean"
+                ]
+              },
+              "x": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "strategy"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "flag",
+                  "remove"
+                ]
+              },
+              "columns": {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "flagColumn": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "keep": {
+                "enum": [
+                  "first",
+                  "last"
+                ]
+              },
+              "op": {
+                "const": "duplicates"
+              }
+            },
+            "required": [
+              "op",
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "as": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "column": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "from": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "op": {
+                "const": "convert_unit"
+              },
+              "to": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "column",
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "as": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "column": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "ddof": {
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "method": {
+                "enum": [
+                  "minmax",
+                  "zscore",
+                  "max_abs"
+                ]
+              },
+              "op": {
+                "const": "normalize"
+              }
+            },
+            "required": [
+              "op",
+              "column",
+              "method"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "aggregations": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "as": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "column": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "function": {
+                      "enum": [
+                        "count",
+                        "sum",
+                        "mean",
+                        "median",
+                        "min",
+                        "max",
+                        "std",
+                        "var"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "column",
+                    "function",
+                    "as"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "by": {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "op": {
+                "const": "aggregate"
+              }
+            },
+            "required": [
+              "op",
+              "by",
+              "aggregations"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "how": {
+                "enum": [
+                  "inner",
+                  "left"
+                ]
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "input": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "on": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "left": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "right": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "left",
+                    "right"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "op": {
+                "const": "merge"
+              }
+            },
+            "required": [
+              "op",
+              "input",
+              "on"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 100000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "columns": {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "grid": {
+                "additionalProperties": false,
+                "properties": {
+                  "count": {
+                    "maximum": 1000000,
+                    "minimum": 2,
+                    "type": "integer"
+                  },
+                  "start": {
+                    "type": "number"
+                  },
+                  "stop": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "stop",
+                  "count"
+                ],
+                "type": "object"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "op": {
+                "const": "resample"
+              },
+              "x": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "x",
+              "columns"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "flagColumn": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "method": {
+                "enum": [
+                  "iqr",
+                  "zscore",
+                  "mad"
+                ]
+              },
+              "op": {
+                "const": "outliers"
+              },
+              "threshold": {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "op",
+              "column",
+              "method"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 100,
+      "type": "array"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "steps"
+  ],
+  "title": "Processing pipeline",
+  "type": "object"
+}

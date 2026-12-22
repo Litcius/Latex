@@ -4,9 +4,10 @@ use crate::fsio::{self, HashCache, Lock};
 use crate::json::{self, MAX_MANIFEST, MAX_METADATA};
 use crate::model::*;
 use crate::{paths, validate, values::ValueSet};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::Mutex;
 use std::time::Duration;
 
 const DOT: &str = ".litcius";
@@ -84,6 +85,9 @@ pub struct Workspace {
     initialized: bool,
     pub(crate) cache: HashCache,
     pub(crate) crash_after: AtomicUsize,
+    pub(crate) fail_commit: AtomicBool,
+    /// Parsed manifests by file, valid while the revision is unchanged.
+    manifests: Mutex<HashMap<PathBuf, Versioned<Manifest>>>,
 }
 
 impl Workspace {
@@ -101,6 +105,8 @@ impl Workspace {
             initialized: false,
             cache: HashCache::default(),
             crash_after: AtomicUsize::new(usize::MAX),
+            fail_commit: AtomicBool::new(false),
+            manifests: Mutex::default(),
         };
         if let Some(found) =
             ws.read_document::<WorkspaceConfig>(&ws.config_path()?, MAX_METADATA)?
@@ -170,6 +176,12 @@ impl Workspace {
     /// `sha256:<hex>` of a file, or `None` if it does not exist.
     pub fn hash_file(&self, rel: &str) -> Result<Option<String>> {
         fsio::hash_if_present(&self.resolve(rel)?)
+    }
+
+    /// Like [`Self::hash_file`], not reading a file again while its size and
+    /// times are unchanged. For display; publishing always rehashes.
+    pub fn cached_hash_file(&self, rel: &str) -> Result<Option<String>> {
+        self.cache.hash(&self.resolve(rel)?)
     }
 
     fn dir(&self, rel: &str) -> Result<PathBuf> {
@@ -397,7 +409,7 @@ impl Workspace {
             let listed = dir.join(&name);
             let link = std::fs::symlink_metadata(&listed).is_ok_and(|m| m.file_type().is_symlink());
             let read = if link { self.resolve(&rel) } else { Ok(listed) }
-                .and_then(|p| self.read_document::<Manifest>(&p, MAX_MANIFEST));
+                .and_then(|p| self.cached_manifest(&p));
             match read {
                 Ok(Some(m)) if m.value.artifact_id == stem => {
                     catalog.artifacts.insert(stem.into(), m);
@@ -415,6 +427,27 @@ impl Workspace {
             }
         }
         Ok(catalog)
+    }
+
+    /// Parses a manifest again only if its content changed.
+    fn cached_manifest(&self, path: &Path) -> Result<Option<Versioned<Manifest>>> {
+        match std::fs::metadata(path) {
+            Ok(m) if m.len() <= MAX_MANIFEST => {}
+            _ => return self.read_document(path, MAX_MANIFEST),
+        }
+        let revision = self.cache.hash(path)?;
+        let mut cached = self.manifests.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(found) = cached.get(path) {
+            if Some(&found.revision.0) == revision.as_ref() {
+                return Ok(Some(found.clone()));
+            }
+        }
+        let found = self.read_document::<Manifest>(path, MAX_MANIFEST)?;
+        match &found {
+            Some(m) => cached.insert(path.to_path_buf(), m.clone()),
+            None => cached.remove(path),
+        };
+        Ok(found)
     }
 
     /// Every `*.values.json` artifact that can be read.

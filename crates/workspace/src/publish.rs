@@ -94,6 +94,13 @@ impl Workspace {
         self.crash_after.store(step, Ordering::SeqCst);
     }
 
+    /// Makes the next commit record report an error after reaching the disk.
+    /// For tests.
+    #[doc(hidden)]
+    pub fn fail_after_commit_record(&self) {
+        self.fail_commit.store(true, Ordering::SeqCst);
+    }
+
     fn step(&self) -> Result<()> {
         let left = self.crash_after.load(Ordering::SeqCst);
         if left == 0 {
@@ -719,13 +726,25 @@ impl Publication<'_> {
         };
         let committed = replace().and_then(|()| {
             journal.state = COMMITTED.into();
-            write(&journal)
+            write(&journal)?;
+            if ws.fail_commit.swap(false, Ordering::SeqCst) {
+                return Err(Error::new(
+                    Code::Io,
+                    "simulated error after the commit record",
+                ));
+            }
+            Ok(())
         });
         if let Err(e) = committed {
             // Undo at once if possible; otherwise the journal stays for later.
+            // The record on disk may already say committed, so it must say
+            // prepared before any file is restored. If it cannot be written,
+            // nothing is touched and recovery follows whatever it says.
             if !ws.crashed() {
                 journal.state = PREPARED.into();
-                if ws.roll_back(&self.id, &journal, &self.staging).is_ok() {
+                if write(&journal).is_ok()
+                    && ws.roll_back(&self.id, &journal, &self.staging).is_ok()
+                {
                     std::fs::remove_file(&path)?;
                 }
             }

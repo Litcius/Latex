@@ -144,6 +144,35 @@ fn a_crash_at_any_step_of_a_replacement_leaves_old_or_new() {
 }
 
 #[test]
+fn an_error_after_the_commit_record_never_leaves_it_saying_committed() {
+    let mut interrupted = 0;
+    // Fail the rollback at each of its steps (the earlier steps are the publication).
+    for step in 15..23 {
+        let (tmp, ws) = small();
+        publish(&ws, "one").unwrap();
+        let old = snapshot(tmp.path());
+        ws.fail_after_commit_record();
+        ws.crash_after(step);
+        assert!(publish(&ws, "two").is_err());
+        let ws = Workspace::open(tmp.path()).unwrap();
+        if ws.publication_pending().unwrap() {
+            interrupted += 1;
+            let journal = std::fs::read_dir(tmp.path().join(".litcius/journal"))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap();
+            let text = std::fs::read_to_string(journal.path()).unwrap();
+            assert!(text.contains("prepared"), "step {step}: {text}");
+            let done = ws.recover(false).unwrap();
+            assert!(matches!(done[0], Recovery::RolledBack(_)), "{done:?}");
+        }
+        assert!(snapshot(tmp.path()) == old, "step {step}: mixed");
+    }
+    assert!(interrupted > 3, "{interrupted}");
+}
+
+#[test]
 fn half_published_state_is_visible_and_not_overwritten_by_recovery() {
     let (tmp, ws) = small();
     publish(&ws, "one").unwrap();

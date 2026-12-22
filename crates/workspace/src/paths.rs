@@ -1,5 +1,7 @@
 //! Portable workspace-relative paths and containment.
 use crate::error::{Error, Result};
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
@@ -69,18 +71,24 @@ pub(crate) fn is_private(rel: &str) -> bool {
 
 /// Finds the directory entry meant by `name`: the exact one, or the only one that
 /// differs in Unicode normalisation. Refuses names that collide by case or form.
-fn entry_name(dir: &Path, name: &str) -> Result<Option<std::ffi::OsString>> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
-    let key = fold(name);
-    let matches: Vec<_> = entries
-        .filter_map(|e| e.ok().map(|e| e.file_name()))
-        .filter(|n| n.to_str().is_some_and(|n| fold(n) == key))
-        .collect();
-    match matches.as_slice() {
+fn entry_name(dir: &Path, name: &str, seen: &mut Listings) -> Result<Option<OsString>> {
+    if !seen.0.contains_key(dir) {
+        let mut names: HashMap<String, Vec<OsString>> = HashMap::new();
+        match std::fs::read_dir(dir) {
+            Ok(entries) => {
+                for file in entries.filter_map(|e| e.ok().map(|e| e.file_name())) {
+                    if let Some(key) = file.to_str().map(fold) {
+                        names.entry(key).or_default().push(file);
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        seen.0.insert(dir.to_path_buf(), names);
+    }
+    let matches = seen.0[dir].get(&fold(name)).map_or(&[][..], Vec::as_slice);
+    match matches {
         [] => Ok(None),
         [only] => {
             let found = only.to_string_lossy();
@@ -101,10 +109,18 @@ fn entry_name(dir: &Path, name: &str) -> Result<Option<std::ffi::OsString>> {
 /// Resolves `rel` below the canonical `root`. Links are followed only while they
 /// stay inside the workspace and outside `.git` and `.litcius`.
 pub(crate) fn resolve(root: &Path, rel: &str) -> Result<PathBuf> {
+    resolve_with(root, rel, &mut Listings::default())
+}
+
+/// Folder listings shared by many resolutions, so each folder is read once.
+#[derive(Default)]
+pub(crate) struct Listings(HashMap<PathBuf, HashMap<String, Vec<OsString>>>);
+
+pub(crate) fn resolve_with(root: &Path, rel: &str, seen: &mut Listings) -> Result<PathBuf> {
     check_relative(rel)?;
     let mut current = root.to_path_buf();
     for part in rel.split('/') {
-        match entry_name(&current, part)? {
+        match entry_name(&current, part, seen)? {
             Some(found) => current.push(found),
             None => current.push(nfc(part)),
         }
@@ -132,7 +148,7 @@ pub(crate) fn resolve_for_write(root: &Path, rel: &str) -> Result<PathBuf> {
     } else {
         resolve(root, parent)?
     };
-    let literal = match entry_name(&parent, name)? {
+    let literal = match entry_name(&parent, name, &mut Listings::default())? {
         Some(found) => parent.join(found),
         None => parent.join(nfc(name)),
     };

@@ -185,8 +185,10 @@ the staging folder.
    journal to `history/<txid>/record.json` and rename `old/` to
    `history/<txid>/old/`. Delete the journal, then the staging folder.
 
-If step 6 or 7 fails in a running process, roll back immediately; if that fails
-too, leave the journal.
+If step 6 or 7 fails in a running process, first rewrite the journal with
+`"state": "prepared"` (the failed step 7 may have reached the disk), then roll
+back immediately. If the journal cannot be rewritten, touch nothing. If the
+rollback fails, leave the journal.
 
 **History.** Keep, per artifact, the newest `historyLimit` (default and minimum
 1) histories in which its output had an `oldHash`; delete history folders that

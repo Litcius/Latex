@@ -31,6 +31,9 @@ pub struct ArtifactStatus {
     pub reasons: Vec<String>,
     /// Hash of the file now, if it exists.
     pub content_hash: Option<String>,
+    /// Only part of its generation is here (interrupted publication or partial
+    /// sync), so its file must not be consumed with the others.
+    pub incomplete: bool,
 }
 
 #[derive(Debug)]
@@ -73,9 +76,9 @@ impl Workspace {
 
         let mut hashes: BTreeMap<&str, Option<String>> = BTreeMap::new();
         let mut unreadable: BTreeMap<&str, String> = BTreeMap::new();
+        let mut listings = paths::Listings::default();
         for (id, m) in &catalog.artifacts {
-            let hash = self
-                .resolve(&m.value.path)
+            let hash = paths::resolve_with(&self.root, &m.value.path, &mut listings)
                 .and_then(|p| self.cache.hash(&p));
             match hash {
                 Ok(h) => {
@@ -155,7 +158,9 @@ impl Workspace {
             if journal.is_some_and(|p| !p.active) {
                 conflict.push("interrupted publication".into());
             }
+            let before = conflict.len();
             self.check_members(id, m, &catalog, &mut conflict);
+            let incomplete = journal.is_some() || conflict.len() > before;
             let edited = hash.is_some() && m.content_hash.is_some() && hash != m.content_hash;
             if edited {
                 let produced = m.generation.as_ref().is_some_and(|g| g.is_produced());
@@ -235,6 +240,7 @@ impl Workspace {
                     state,
                     reasons,
                     content_hash: hash,
+                    incomplete,
                 },
             );
         }
