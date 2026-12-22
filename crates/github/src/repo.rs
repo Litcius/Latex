@@ -568,7 +568,15 @@ pub(crate) enum Applied {
     Changed(String),
 }
 
-fn write_atomic(root: &Path, relative: &Path, bytes: &[u8], mode: u32) -> Result<()> {
+/// Writes a file, unless what is there is no longer `found` when it goes into
+/// place; then returns `false` and leaves it.
+fn write_atomic(
+    root: &Path,
+    relative: &Path,
+    bytes: &[u8],
+    mode: u32,
+    found: &OnDisk,
+) -> Result<bool> {
     let target = root.join(relative);
     let mut dir = root.to_path_buf();
     for part in relative.parent().into_iter().flat_map(Path::components) {
@@ -595,7 +603,31 @@ fn write_atomic(root: &Path, relative: &Path, bytes: &[u8], mode: u32) -> Result
     #[cfg(not(unix))]
     let _ = mode;
     temp.as_file().sync_all()?;
-    crate::state::persist(temp, &target)
+    let temp = temp.into_temp_path().keep().map_err(|e| e.error)?;
+    let matches = |path: &Path| {
+        let now = match fs::symlink_metadata(path)? {
+            m if m.is_file() => OnDisk::Content(
+                Oid::hash_object(ObjectType::Blob, &fs::read(path)?)
+                    .map_err(std::io::Error::other)?,
+            ),
+            m if m.file_type().is_symlink() => {
+                let link = fs::read_link(path)?;
+                let bytes = os_bytes(link.as_os_str()).unwrap_or_default();
+                OnDisk::Content(
+                    Oid::hash_object(ObjectType::Blob, &bytes).map_err(std::io::Error::other)?,
+                )
+            }
+            _ => OnDisk::Other,
+        };
+        Ok(now == *found)
+    };
+    let expected = (*found != OnDisk::Absent).then_some(&matches as litcius_core::commit::Matches);
+    Ok(litcius_core::commit::replace_if(
+        &temp,
+        &target,
+        expected,
+        &|| {},
+    )?)
 }
 
 /// Turns the working files from `from` into `to`. Nothing is touched unless every
@@ -666,11 +698,14 @@ pub(crate) fn apply(
                 }
             }
             Some(entry) => {
+                let found = on_disk(root, &change.path)?;
                 if !change.untouched(root, &changes)? {
                     return Ok(Applied::Changed(change.name.clone()));
                 }
                 let blob = repo.find_blob(entry.id)?;
-                write_atomic(root, &change.path, blob.content(), entry.mode)?;
+                if !write_atomic(root, &change.path, blob.content(), entry.mode, &found)? {
+                    return Ok(Applied::Changed(change.name.clone()));
+                }
                 written.push(change.name.clone());
             }
         }
@@ -733,5 +768,8 @@ pub(crate) fn ensure_gitignore(root: &Path) -> Result<()> {
         content.extend_from_slice(line.as_bytes());
         content.extend_from_slice(newline.as_bytes());
     }
-    write_atomic(root, Path::new(".gitignore"), &content, FILE)
+    let relative = Path::new(".gitignore");
+    let found = on_disk(root, relative)?;
+    // Someone else is writing it: try again on the next save.
+    write_atomic(root, relative, &content, FILE, &found).map(drop)
 }

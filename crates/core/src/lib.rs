@@ -1,5 +1,6 @@
 //! Litcius TeX core: everything behind the backend contract, without any UI.
 pub mod build;
+pub mod commit;
 pub mod config;
 mod dispatch;
 pub mod error;
@@ -198,6 +199,7 @@ impl Core {
         }
         let text = root.to_string_lossy();
         self.store.set_trusted(&text, false)?;
+        self.store.set_created_here(&root, false)?;
         lock(&self.projects).remove(&project_id(&text));
         // Ignored if absent.
         let _ =
@@ -217,6 +219,7 @@ impl Core {
             }
             fsops::atomic_write(&path, content.as_bytes())?;
         }
+        self.store.set_created_here(&root, true)?;
         self.project_open(&root.to_string_lossy())
     }
 
@@ -301,12 +304,13 @@ impl Core {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         };
+        let conflict = |disk_rev: Option<Rev>| {
+            CoreError::new(Code::Conflict, format!("{path} changed on disk"))
+                .with_detail(serde_json::json!({ "diskRev": disk_rev }))
+        };
         let disk_rev = current.as_deref().map(fsops::hash);
         if disk_rev.as_deref() != base_rev {
-            return Err(
-                CoreError::new(Code::Conflict, format!("{path} changed on disk"))
-                    .with_detail(serde_json::json!({ "diskRev": disk_rev })),
-            );
+            return Err(conflict(disk_rev));
         }
         let encoding = encoding.unwrap_or_else(|| {
             current
@@ -317,7 +321,10 @@ impl Core {
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        fsops::atomic_write(&target, &bytes)?;
+        // Checked again as the file goes into place: writing takes a while.
+        if !fsops::atomic_write_if(&target, &bytes, base_rev)? {
+            return Err(conflict(retry::read(&target).ok().map(|b| fsops::hash(&b))));
+        }
         Ok(fsops::hash(&bytes))
     }
 
@@ -343,7 +350,14 @@ impl Core {
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        fsops::atomic_write(&target, &bytes)?;
+        if overwrite {
+            fsops::atomic_write(&target, &bytes)?;
+        } else if !fsops::atomic_write_if(&target, &bytes, None)? {
+            return Err(CoreError::new(
+                Code::Exists,
+                format!("{path} already exists"),
+            ));
+        }
         Ok(fsops::hash(&bytes))
     }
 
@@ -548,6 +562,7 @@ impl Core {
             root: &p.root,
             config: &config,
             trusted: self.store.is_trusted(&p.root.to_string_lossy()),
+            may_run_unconfined: self.may_run_unconfined(&p.root),
             keep_dir: &keep_dir,
             build_id: build_id.clone(),
             cancel: &token,
@@ -558,6 +573,13 @@ impl Core {
     pub fn build_cancel(&self, id: &str) -> Result<()> {
         lock(&self.project(id)?.cancel).store(true, Ordering::SeqCst);
         Ok(())
+    }
+
+    /// Where TeX cannot confine what a document reads (MiKTeX, and any
+    /// distribution on Windows), it compiles only what
+    /// the user trusts or started here. This grants nothing else.
+    fn may_run_unconfined(&self, root: &Path) -> bool {
+        self.store.is_trusted(&root.to_string_lossy()) || self.store.is_created_here(root)
     }
 
     /// Compiles a small self-contained document, for exporting a plot or a
@@ -576,12 +598,19 @@ impl Core {
             .data_dir
             .join("standalone")
             .join(fsops::unique_id());
-        let result = self.compile_alone(&p.root, &work, source);
+        let allowed = self.may_run_unconfined(&p.root);
+        let result = self.compile_alone(&p.root, &work, source, allowed);
         let _ = std::fs::remove_dir_all(&work);
         result
     }
 
-    fn compile_alone(&self, project: &Path, work: &Path, source: &str) -> Result<Standalone> {
+    fn compile_alone(
+        &self,
+        project: &Path,
+        work: &Path,
+        source: &str,
+        may_run_unconfined: bool,
+    ) -> Result<Standalone> {
         std::fs::create_dir_all(work.join("source"))?;
         let root = dunce::canonicalize(work.join("source"))?;
         // A fixed file name: nothing from the caller reaches a command line.
@@ -601,6 +630,7 @@ impl Core {
             root: &root,
             config: &config,
             trusted: false,
+            may_run_unconfined,
             keep_dir: &keep_dir,
             build_id: build::new_build_id(),
             cancel: &self.stopping,

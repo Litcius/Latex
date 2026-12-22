@@ -85,13 +85,24 @@ const fake = helper(devserverBin, ['--mock-github', '--token', 't', '--data-dir'
 const [, githubApi, githubGit, devserver] = await fake;
 
 let output = '';
+// Every line with when and during which step it appeared.
+const startedAt = Date.now();
+let current = 'start';
+// Set while a page is being torn down, by a reload or by closing.
+let leaving = false;
+const journal = [];
 const env = {
   ...base, LITCIUS_TEST_GITHUB_API: githubApi, LITCIUS_TEST_GITHUB_GIT: githubGit, LITCIUS_DATA_DIR: data, LITCIUS_NO_OS_TRASH: '1',
   NO_AT_BRIDGE: '1', WEBKIT_DISABLE_COMPOSITING_MODE: '1',
 };
 const PORT = 4500 + (process.pid % 1000) * 2;
 const driver = spawn(driverBin, ['--port', String(PORT), '--native-port', String(PORT + 1)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-for (const stream of [driver.stdout, driver.stderr]) stream.on('data', (chunk) => { output += chunk; });
+for (const stream of [driver.stdout, driver.stderr]) stream.on('data', (chunk) => {
+  output += chunk;
+  for (const line of String(chunk).split('\n')) {
+    if (line.trim()) journal.push(`[${((Date.now() - startedAt) / 1000).toFixed(2)}s, ${current}${leaving ? ', leaving' : ''}] ${line}`);
+  }
+});
 
 async function wire(method, path, body) {
   const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
@@ -134,6 +145,12 @@ async function keys(...sequence) {
 /** Records CSP violations, errors and worker activity from here on. */
 const observe = () => js(`
   window.__seen = { problems: [], workers: [], replies: 0 };
+  // Says which command a failed IPC request carried.
+  const fetching = window.fetch;
+  window.fetch = (url, options) => fetching(url, options).catch((e) => {
+    if (String(url).startsWith('ipc:')) console.log('litcius-ipc-failed ' + url + ' ' + e);
+    throw e;
+  });
   const note = (kind, what) => window.__seen.problems.push(kind + ': ' + what);
   addEventListener('securitypolicyviolation', (e) => note('csp', e.violatedDirective + ' ' + e.blockedURI));
   addEventListener('error', (e) => note('error', e.message));
@@ -165,9 +182,11 @@ const openProject = async () => {
   await until('the file to load', async () => (await textOf('.monaco-editor .view-lines')).includes('documentclass'));
 };
 const endSession = async () => {
+  leaving = true;
   await wire('DELETE', `/session/${session}`).catch(() => undefined);
   session = null;
   await until('the application to exit', () => appPids().length === 0);
+  leaving = false;
 };
 const focusEditor = () => js('(document.querySelector(".monaco-editor textarea") ?? document.querySelector(".monaco-editor .native-edit-context")).focus()');
 async function typeAfterTitle(text) {
@@ -179,8 +198,10 @@ async function typeAfterTitle(text) {
 const settings = (patch) => js(`const s = JSON.parse(localStorage.getItem('litcius.settings') ?? '{}');
   localStorage.setItem('litcius.settings', JSON.stringify({ ...s, ...arguments[0] }))`, patch);
 const reload = async () => {
+  leaving = true;
   await js('window.__stale = true; location.reload()');
   await until('the reload', () => js('return !window.__stale && !!document.querySelector("#recent")').catch(() => false));
+  leaving = false;
   await observe();
 };
 const onDisk = (text) => readFileSync(source, 'utf8').includes(text);
@@ -244,6 +265,7 @@ const closeProjectAndReload = async () => {
 
 const step = async (name, run) => {
   const started = Date.now();
+  current = name;
   await run();
   console.log(`ok - ${name} (${Date.now() - started} ms)`);
 };
@@ -263,6 +285,7 @@ try {
     await until('the webview console on stdout', () => output.includes('litcius-console-probe'), 5_000);
     await js('window.__seen.problems.length = 0');
     output = '';
+    journal.length = 0;
   });
 
   await step('a recent project opens, Monaco accepts typing and its worker answers', async () => {
@@ -308,6 +331,7 @@ try {
   await step('closing the window flushes unsaved text and exits', async () => {
     await typeAfterTitle('Flushed on close.');
     assert(!onDisk('Flushed on close.'), 'already autosaved, so closing proves nothing');
+    leaving = true;
     execFileSync('python3', ['-I', join(import.meta.dirname, 'close-window.py'), 'Litcius TeX'], { env });
     await until('the process to exit', () => appPids().length === 0, 20_000);
     assert(onDisk('Flushed on close.'));
@@ -421,7 +445,40 @@ try {
     await endSession();
   });
 
-  const logged = output.split('\n').filter((l) => /Content Security Policy|Refused to|Uncaught|CONSOLE.*(ERROR|WARN)|Could not create web worker/i.test(l));
+  await step('a request cut off by a reload runs once', async () => {
+    await launch();
+    await openProject();
+    const { id } = (await wire('POST', `/session/${session}/execute/sync`, {
+      script: `return window.__TAURI_INTERNALS__.invoke('rpc', { name: 'projectOpen', args: { root: arguments[0] } })`,
+      args: [project],
+    }));
+    const copies = () => readdirSync(project).filter((n) => n.startsWith('references')).length;
+    let resent = 0;
+    // Without the request id, most of the immediate reloads copy twice.
+    for (const [n, delay] of [0, 0, 0, 0, 0, 0, 1, 2, 3].entries()) {
+      const before = copies();
+      const mark = journal.length;
+      leaving = true;
+      await js(`const [id, requestId, delay] = arguments;
+        window.__stale = true;
+        window.__TAURI_INTERNALS__.invoke('rpc', { name: 'fsDuplicate', args: { projectId: id, path: 'references.bib' }, requestId });
+        setTimeout(() => location.reload(), delay);`, id, `probe-${n}`, delay);
+      await until('the reload', () => js('return !window.__stale && !!document.querySelector("#recent")').catch(() => false));
+      await sleep(500);
+      leaving = false;
+      assert(copies() - before <= 1, `copied ${copies() - before} times`);
+      resent += journal.slice(mark).some((l) => l.includes('IPC custom protocol failed')) ? 1 : 0;
+    }
+    console.log(`  (resent by Tauri in ${resent} of 9 reloads)`);
+    await endSession();
+  });
+
+  // Tauri's own notices about a request cut off by a page going away: that it
+  // resends it, and that the reply reached the next page. Only these, only then.
+  const expected = (l) => l.includes(', leaving]') && (
+    l.endsWith('CONSOLE WARN IPC custom protocol failed, Tauri will now use the postMessage interface instead TypeError: Load failed')
+    || /CONSOLE WARN \[TAURI\] Couldn't find callback id \d+\. This might happen when the app is reloaded while Rust is running an asynchronous operation\.$/.test(l));
+  const logged = journal.filter((l) => !expected(l)).filter((l) => /Content Security Policy|Refused to|Uncaught|CONSOLE.*(ERROR|WARN)|Could not create web worker/i.test(l));
   assert.deepEqual(logged, [], 'webview console');
   console.log(`all passed; screenshots in ${shots}`);
 } catch (error) {
@@ -431,7 +488,7 @@ try {
     console.error('problems:', await problems().catch(() => 'unavailable'));
   }
   try { execFileSync('import', ['-window', 'root', join(shots, 'failure-screen.png')], { env }); } catch { /* ImageMagick is optional */ }
-  console.error(output.slice(-3000));
+  console.error(journal.slice(-40).join('\n'));
   console.error(`work directory kept: ${work}`);
   process.exitCode = 1;
 } finally {

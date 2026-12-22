@@ -2446,6 +2446,7 @@ dependencies = [
  "litcius-app",
  "litcius-core",
  "litcius-github",
+ "litcius-workspace",
  "serde_json",
  "tempfile",
  "ureq",
@@ -2469,6 +2470,7 @@ dependencies = [
  "tempfile",
  "time",
  "trash",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

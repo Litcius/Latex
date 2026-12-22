@@ -59,9 +59,12 @@ fn overleaf(env: &Env) -> ProjectInfo {
         .map(|(n, d)| (n.as_str(), d.as_slice()))
         .collect();
     zip(&env.root.join("o.zip"), &entries, &[]);
-    env.core
+    let p = env
+        .core
         .project_import_zip(&env.path("o.zip"), &env.path(""), "imported")
-        .unwrap()
+        .unwrap();
+    env.trust_on_windows(&p.id);
+    p
 }
 
 #[test]
@@ -302,11 +305,28 @@ fn untrusted_projects_cannot_run_code_or_reach_outside() {
     let e = env();
     let secret = e.path("secret.tex");
     std::fs::write(&secret, "\\typeout{TOPSECRET}\n").unwrap();
-    let body = format!(
-        "\\immediate\\write18{{touch shell-ran}}\n\
-         \\IfFileExists{{{secret}}}{{\\input{{{secret}}}}}{{blocked}}\n\
-         \\newwrite\\f \\immediate\\openout\\f=../escaped.txt \\immediate\\write\\f{{x}}"
-    );
+    // With forward slashes, or TeX reads the backslashes as commands.
+    let secret = secret.replace('\\', "/");
+    let read = format!("\\IfFileExists{{{secret}}}{{\\input{{{secret}}}}}{{blocked}}");
+    let attempt = |read: &str| {
+        format!(
+            "\\immediate\\write18{{touch shell-ran}}\n{read}\n\
+             \\newwrite\\f \\immediate\\openout\\f=../escaped.txt \\immediate\\write\\f{{x}}"
+        )
+    };
+    let body = attempt(&read);
+    let body = if cfg!(windows) {
+        // Reads cannot be confined here, so a folder from elsewhere is not
+        // compiled at all. The rest is checked on one started in Litcius.
+        let outside = e.opened("elsewhere", &[("main.tex", &doc(&body))]);
+        let refused = e.core.build_run(&outside.id).unwrap_err();
+        assert_eq!(refused.code, Code::NotTrusted);
+        assert_eq!(refused.detail.unwrap()["reason"], "unconfined");
+        assert!(!Path::new(&outside.root).join(".litcius/build").exists());
+        attempt("")
+    } else {
+        body
+    };
     let p = e.project(
         "p",
         &[

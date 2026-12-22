@@ -1,0 +1,462 @@
+//! The research operations against the synthetic aerodynamic workspace.
+use litcius_app::research::OPERATIONS;
+use litcius_app::{App, AppOptions, Token, TokenStore};
+use litcius_core::{Code, CoreOptions};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+struct NoTokens;
+
+impl TokenStore for NoTokens {
+    fn load(&self) -> Result<Option<Token>, String> {
+        Ok(None)
+    }
+    fn save(&self, _: &Token) -> Result<(), String> {
+        Ok(())
+    }
+    fn delete(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+struct Fixture {
+    tmp: tempfile::TempDir,
+    app: App,
+    events: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A manuscript that uses nothing yet. Korean text comes before every anchor,
+/// so that byte and editor offsets differ.
+const EMPTY: &str = "% 양력 실험 원고 𝛼\r\n\\documentclass{article}\r\n\\begin{document}\r\n\\section{Résultats}\r\nHERE\r\n\\end{document}\r\n";
+
+impl Fixture {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../protocol/fixtures/aerodynamics-synthetic");
+        copy_dir(&example, &tmp.path().join("ws"));
+        std::fs::write(tmp.path().join("ws/manuscript/main.tex"), EMPTY).unwrap();
+        let mut options = AppOptions::new(CoreOptions {
+            data_dir: tmp.path().join("data"),
+            os_trash: false,
+            ..Default::default()
+        });
+        options.tokens = Box::new(NoTokens);
+        options.github = Some(("http://127.0.0.1:9".into(), "http://127.0.0.1:9/git".into()));
+        let events: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let sink = events.clone();
+        let app = App::new(
+            options,
+            Arc::new(move |name: &'static str, payload: Value| {
+                sink.lock().unwrap().push((name.into(), payload));
+            }),
+        )
+        .unwrap();
+        Self { tmp, app, events }
+    }
+
+    fn path(&self, rel: &str) -> PathBuf {
+        self.tmp.path().join("ws").join(rel)
+    }
+
+    fn open(&self, rel: &str) -> String {
+        let root = self.tmp.path().join(rel);
+        let info = self.run("projectOpen", json!({ "root": root }));
+        info["id"].as_str().unwrap().into()
+    }
+
+    fn run(&self, name: &str, args: Value) -> Value {
+        self.app
+            .dispatch(name, args)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
+
+    fn fail(&self, name: &str, args: Value) -> litcius_core::CoreError {
+        self.app.dispatch(name, args).unwrap_err()
+    }
+
+    /// Inserts into `file` at `HERE`, applying the edits as the editor would.
+    fn insert(&self, project: &str, file: &str, id: &str, name: Option<&str>) -> Value {
+        let reply = self.run(
+            "researchInsert",
+            json!({ "projectId": project, "artifactId": id, "path": file, "macroName": name }),
+        );
+        let root = self.run("fsReadText", json!({ "projectId": project, "path": file }));
+        assert_eq!(reply["preamble"]["path"], file, "{reply}");
+        assert_eq!(reply["preamble"]["baseRev"], root["rev"]);
+        let mut units: Vec<u16> = root["text"].as_str().unwrap().encode_utf16().collect();
+        let edits = reply["preamble"]["edits"].as_array().unwrap();
+        for edit in edits.iter().rev() {
+            let at = |k: &str| edit[k].as_u64().unwrap() as usize;
+            let insert: Vec<u16> = edit["insert"].as_str().unwrap().encode_utf16().collect();
+            units.splice(at("from")..at("to"), insert);
+        }
+        let text = String::from_utf16(&units).unwrap().replace(
+            "HERE",
+            &format!("{}\r\nHERE", reply["snippet"].as_str().unwrap().trim_end()),
+        );
+        self.run(
+            "fsWriteText",
+            json!({ "projectId": project, "path": file, "text": text, "baseRev": root["rev"] }),
+        );
+        reply
+    }
+
+    fn insert_all(&self, project: &str, file: &str) {
+        self.insert(project, file, "lift-curve-figure", None);
+        self.insert(project, file, "lift-table", None);
+        self.insert(project, file, "aerodynamics-values", Some("LiftCurveSlope"));
+        let again = self.insert(
+            project,
+            file,
+            "aerodynamics-macros",
+            Some("\\LiftIntercept"),
+        );
+        assert_eq!(
+            again["preamble"]["edits"],
+            json!([]),
+            "nothing is added twice"
+        );
+    }
+
+    fn states(&self, project: &str) -> Value {
+        let status = self.run("researchStatus", json!({ "projectId": project }));
+        status["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                (
+                    a["artifactId"].as_str().unwrap().to_string(),
+                    a["state"].clone(),
+                )
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    }
+
+    fn locate(&self, project: &str, mut args: Value) -> (Value, Value) {
+        args["projectId"] = json!(project);
+        let found = self.run("researchLocate", args);
+        (found["artifactId"].clone(), found["certainty"].clone())
+    }
+}
+
+fn tex() -> bool {
+    let found = Command::new("latexmk")
+        .arg("-version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !found {
+        assert!(
+            std::env::var("LITCIUS_REQUIRE_TEX").as_deref() != Ok("1"),
+            "LITCIUS_REQUIRE_TEX=1 but missing latexmk"
+        );
+        let _ = writeln!(std::io::stderr(), "SKIPPED TeX check: missing latexmk");
+    }
+    found
+}
+
+/// Plain latexmk on a copy of `folder` alone, without Litcius.
+fn compiles_elsewhere(folder: &Path, document: &str) {
+    let away = tempfile::tempdir().unwrap();
+    copy_dir(folder, away.path());
+    let _ = std::fs::remove_dir_all(away.path().join(".litcius"));
+    let out = Command::new("latexmk")
+        .args([
+            "-norc",
+            "-pdf",
+            "-interaction=nonstopmode",
+            "-halt-on-error",
+        ])
+        .arg(document)
+        .env("openin_any", "p")
+        .current_dir(away.path())
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{log}");
+    assert!(!log.contains("undefined"), "{log}");
+}
+
+#[test]
+fn an_ordinary_folder_is_left_alone_until_asked() {
+    let f = Fixture::new();
+    std::fs::create_dir(f.tmp.path().join("plain")).unwrap();
+    std::fs::write(f.tmp.path().join("plain/main.tex"), EMPTY).unwrap();
+    let id = f.open("plain");
+    let status = f.run("researchStatus", json!({ "projectId": id }));
+    assert_eq!(status["workspace"], Value::Null);
+    let register =
+        json!({ "projectId": id, "artifactId": "a", "type": "figure", "path": "main.tex" });
+    assert_eq!(
+        f.fail("researchRegister", register.clone()).code,
+        Code::NotFound
+    );
+    assert!(!f.tmp.path().join("plain/.litcius").exists());
+    assert!(!f.tmp.path().join("plain/results").exists());
+
+    let status = f.run("researchInit", json!({ "projectId": id, "name": "n" }));
+    assert_eq!(status["workspace"]["relation"], "project");
+    assert_eq!(status["workspace"]["name"], "n");
+    let made = f.run("researchRegister", register.clone());
+    assert_eq!(made["state"], "current");
+    assert_eq!(made["generation"], Value::Null);
+    assert!(made["unknown"].as_array().unwrap().contains(&json!("name")));
+    assert_eq!(f.fail("researchRegister", register).code, Code::Conflict);
+    for name in OPERATIONS {
+        let reply = f.app.dispatch(name, json!({}));
+        assert!(
+            !format!("{reply:?}").contains("unknown operation"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_workspace_project_reports_inserts_and_compiles() {
+    let f = Fixture::new();
+    let id = f.open("ws");
+    let status = f.run("researchStatus", json!({ "projectId": id }));
+    assert_eq!(status["workspace"]["relation"], "project");
+    assert_eq!(status["publicationPending"], false);
+    assert_eq!(f.states(&id)["lift-curve-figure"], "current");
+
+    let detail = f.run(
+        "researchArtifact",
+        json!({ "projectId": id, "artifactId": "aerodynamics-values" }),
+    );
+    assert_eq!(detail["values"][0]["name"], "LiftCurveSlope");
+    assert_eq!(detail["generation"]["generator"]["name"], "fixture-script");
+    assert_eq!(detail["inputs"][0]["changed"], false);
+    assert!(detail["upstream"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["artifactId"] == "wind-tunnel-dataset" && a["direct"] == false));
+    assert_eq!(detail["previousOutput"], Value::Null);
+    assert_eq!(detail["manifest"]["schemaVersion"], "1.0");
+
+    let choose = f.fail(
+        "researchInsert",
+        json!({ "projectId": id, "artifactId": "aerodynamics-macros", "path": "manuscript/main.tex" }),
+    );
+    assert_eq!(choose.detail.unwrap()["names"][0], "LiftCurveSlope");
+    let raw = json!({ "projectId": id, "artifactId": "wind-tunnel-dataset", "path": "manuscript/main.tex" });
+    assert_eq!(f.fail("researchInsert", raw).code, Code::InvalidInput);
+
+    f.insert_all(&id, "manuscript/main.tex");
+    let text = std::fs::read_to_string(f.path("manuscript/main.tex")).unwrap();
+    assert!(text.contains("\\usepackage{graphicx}\r\n"), "{text}");
+    assert!(text.contains("\\input{results/values/aerodynamics.tex}\r\n\\begin{document}"));
+    assert_eq!(text.matches("\\input{results/values/").count(), 1);
+    assert!(text.contains("\\label{fig:lift-curve-figure}"));
+    assert!(text.contains("\\label{tab:lift-table}"));
+    assert!(!f.path("linked").exists());
+
+    if tex() {
+        let built = f.run("buildRun", json!({ "projectId": id }));
+        assert_eq!(built["status"], "success", "{}", built["log"]);
+        f.run("buildClean", json!({ "projectId": id }));
+        compiles_elsewhere(&f.path(""), "manuscript/main.tex");
+    }
+}
+
+#[test]
+fn a_parent_workspace_needs_permission_and_links_copies() {
+    let f = Fixture::new();
+    let id = f.open("ws/manuscript");
+    let status = f.run("researchStatus", json!({ "projectId": id }));
+    assert_eq!(status["workspace"]["access"], "required");
+    assert_eq!(status["workspace"]["projectPath"], "manuscript");
+    assert_eq!(status["artifacts"], json!([]));
+    let detail = json!({ "projectId": id, "artifactId": "lift-table" });
+    assert_eq!(
+        f.fail("researchArtifact", detail.clone()).code,
+        Code::NotTrusted
+    );
+    assert_eq!(
+        f.fail("researchInit", json!({ "projectId": id })).code,
+        Code::Exists
+    );
+    let wrong = json!({ "projectId": id, "root": f.tmp.path(), "allow": true });
+    assert_eq!(f.fail("researchAllow", wrong).code, Code::InvalidInput);
+
+    let root = status["workspace"]["root"].clone();
+    let allowed = f.run(
+        "researchAllow",
+        json!({ "projectId": id, "root": root, "allow": true }),
+    );
+    assert_eq!(allowed["workspace"]["access"], "granted");
+    // Project file operations still stop at the project folder.
+    let outside = json!({ "projectId": id, "path": "../data/raw/wind_tunnel.csv" });
+    assert_eq!(f.fail("fsReadText", outside).code, Code::InvalidPath);
+
+    f.insert_all(&id, "main.tex");
+    let text = std::fs::read_to_string(f.path("manuscript/main.tex")).unwrap();
+    assert!(text
+        .contains("\\includegraphics[width=\\linewidth]{linked/results/figures/lift_curve.pdf}"));
+    assert!(text.contains("\\input{linked/results/values/aerodynamics.tex}"));
+    assert!(!text.contains(".."));
+    if tex() {
+        let built = f.run("buildRun", json!({ "projectId": id }));
+        assert_eq!(built["status"], "success", "{}", built["log"]);
+        f.run("buildClean", json!({ "projectId": id }));
+        compiles_elsewhere(&f.path("manuscript"), "main.tex");
+    }
+
+    // A changed source is reported and copied only when asked.
+    let table = f.path("results/tables/lift_coefficients.tex");
+    let copy = f.path("manuscript/linked/results/tables/lift_coefficients.tex");
+    let newer = std::fs::read_to_string(&table)
+        .unwrap()
+        .replace("alpha", "beta");
+    std::fs::write(&table, &newer).unwrap();
+    let link = |status: &Value, path: &str| {
+        status["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["path"].as_str().unwrap().ends_with(path))
+            .unwrap()["state"]
+            .clone()
+    };
+    let status = f.run("researchStatus", json!({ "projectId": id }));
+    assert_eq!(link(&status, "coefficients.tex"), "outdated");
+    assert_eq!(link(&status, "lift_curve.pdf"), "current");
+    assert_ne!(std::fs::read_to_string(&copy).unwrap(), newer);
+    let done = f.run("researchRefresh", json!({ "projectId": id }));
+    assert_eq!(
+        done["updated"],
+        json!(["linked/results/tables/lift_coefficients.tex"])
+    );
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), newer);
+
+    // A copy edited by hand is never overwritten.
+    std::fs::write(&copy, "mine").unwrap();
+    std::fs::write(&table, "newest").unwrap();
+    let done = f.run("researchRefresh", json!({ "projectId": id }));
+    assert_eq!(done["updated"], json!([]));
+    assert_eq!(done["skipped"].as_array().unwrap().len(), 1);
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "mine");
+    let again = json!({ "projectId": id, "artifactId": "lift-table", "path": "main.tex" });
+    assert_eq!(f.fail("researchInsert", again).code, Code::Conflict);
+
+    // Withdrawing permission hides the workspace again.
+    let revoked = f.run(
+        "researchAllow",
+        json!({ "projectId": id, "root": root, "allow": false }),
+    );
+    assert_eq!(revoked["workspace"]["access"], "required");
+}
+
+#[test]
+fn locating_never_guesses() {
+    let f = Fixture::new();
+    let id = f.open("ws");
+    let none = (Value::Null, json!("none"));
+    let found = |id: &str, how: &str| (json!(id), json!(how));
+    let by = |reference: &str| f.locate(&id, json!({ "reference": reference }));
+    assert_eq!(
+        by("results/figures/lift_curve.pdf"),
+        found("lift-curve-figure", "path")
+    );
+    assert_eq!(
+        by("./results/figures/lift_curve"),
+        found("lift-curve-figure", "path")
+    );
+    assert_eq!(by("\\LiftIntercept"), found("aerodynamics-macros", "macro"));
+    assert_eq!(by("\\LiftSlope"), none);
+    assert_eq!(by("lift_curve.pdf"), none);
+
+    let text = "\\input{results/values/aerodynamics.tex}\n\\begin{document}\n\
+        가 \\LiftCurveSlope{} and % \\LiftIntercept\n\
+        \\begin{figure}\n\\includegraphics{results/figures/lift_curve.pdf}\n\
+        \\caption{x}\\label{fig:lift-curve-figure}\n\\end{figure}\n\
+        \\begin{table}\n\\caption{typed}\\label{tab:lift-table}\n\\end{table}\n\
+        \\begin{figure}\n\\includegraphics{other.png}\n\\label{fig:lift-curve-figure}\n\\end{figure}\n\
+        plain words\n\\end{document}\n";
+    let at = |line: u32, column: u32| {
+        f.locate(
+            &id,
+            json!({ "path": "manuscript/main.tex", "line": line, "column": column, "text": text }),
+        )
+    };
+    assert_eq!(at(3, 4), found("aerodynamics-macros", "macro"));
+    assert_eq!(at(3, 30), none, "inside a comment");
+    assert_eq!(at(5, 10), found("lift-curve-figure", "path"));
+    assert_eq!(at(6, 3), found("lift-curve-figure", "marker"));
+    assert_eq!(at(9, 3), found("lift-table", "marker"));
+    assert_eq!(at(13, 3), none, "the label is over another file");
+    assert_eq!(at(15, 3), none);
+    assert_eq!(at(99, 1), none);
+    // Without the \input the macro is not known to be that value.
+    let loose = f.locate(
+        &id,
+        json!({ "path": "manuscript/main.tex", "line": 1, "column": 2, "text": "\\LiftIntercept" }),
+    );
+    assert_eq!(loose, none);
+}
+
+#[test]
+fn changes_are_announced_and_half_publications_are_not_inserted() {
+    let f = Fixture::new();
+    let id = f.open("ws/manuscript");
+    let status = f.run("researchStatus", json!({ "projectId": id }));
+    f.run(
+        "researchAllow",
+        json!({ "projectId": id, "root": status["workspace"]["root"], "allow": true }),
+    );
+    std::fs::write(f.path("results/figures/lift_curve.pdf"), "%PDF changed").unwrap();
+    let start = Instant::now();
+    let changed = || {
+        f.events.lock().unwrap().iter().any(|(name, payload)| {
+            name == "researchChanged"
+                && payload["projectId"] == id.as_str()
+                && payload["paths"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("results/figures/lift_curve.pdf"))
+        })
+    };
+    while !changed() {
+        assert!(start.elapsed() < Duration::from_secs(10), "no event");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(f.states(&id)["lift-curve-figure"], "conflict");
+
+    // A journal left by a publication that stopped part way.
+    let journal = f.path(".litcius/journal/x.json");
+    std::fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    std::fs::write(
+        journal,
+        r#"{"schemaVersion":"1.0","state":"prepared","host":"h","artifacts":["lift-table"],"entries":[]}"#,
+    )
+    .unwrap();
+    let status = f.run("researchStatus", json!({ "projectId": id }));
+    assert_eq!(status["publicationPending"], true);
+    let insert = json!({ "projectId": id, "artifactId": "lift-table", "path": "main.tex" });
+    assert_eq!(f.fail("researchInsert", insert).code, Code::Conflict);
+    assert_eq!(
+        f.fail("researchRefresh", json!({ "projectId": id })).code,
+        Code::Conflict
+    );
+    assert!(!f.path("manuscript/linked").exists());
+}

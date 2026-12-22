@@ -10,7 +10,7 @@ entries, file names and `.litcius/project.json`.
 | `\write18` shell escape | `-no-shell-escape` always passed; enabling it requires project trust |
 | `.latexmkrc` runs Perl | `latexmk -norc` unless the project is trusted |
 | Malicious `extraArgs` in project config | Ignored unless trusted; the config can never name an executable |
-| TeX reading or writing outside the project | `openin_any=p`, `openout_any=p` |
+| TeX reading or writing outside the project | `openin_any=p`, `openout_any=p`; see below for the limits |
 | LuaLaTeX has a Lua runtime with file access | Requires trust |
 | ZIP traversal, symlinks, bombs | Entry validation, links skipped, size and count limits |
 | Path traversal through IPC | Every path is relative, normalized and checked after resolving links |
@@ -25,8 +25,18 @@ entries, file names and `.litcius/project.json`.
 
 Trust is per project root, off by default, and stored outside the project.
 
-MiKTeX may ignore `openin_any`, so with it an untrusted project might read files
-outside its folder; the build log warns about this. TeX Live enforces the limit.
+**Where reads cannot be confined.** `openin_any=p` is relied on only for TeX Live
+on Linux and macOS. On Windows, CI showed TeX Live opening an absolute
+`C:/...` path despite it (cause not yet established), and MiKTeX has its own
+settings. There, Litcius compiles only projects that are trusted or were created
+by Litcius on this computer (`notTrusted`, `detail.reason` `unconfined` or
+`miktex`); this covers plot and diagram exports too. A project created in Litcius
+can still read outside its folder there, including after content is pasted or
+synced into it: only compile what you trust.
+
+**biber does not apply `openin_any`** on any system. An untrusted document using
+biblatex can name a bibliography file outside its folder, and its entries then
+appear in the PDF. Only files that parse as bibliography data are exposed.
 
 These controls are not a sandbox: a compiler vulnerability would run with the
 user's privileges. OS-level sandboxing is on the roadmap.

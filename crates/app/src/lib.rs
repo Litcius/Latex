@@ -3,6 +3,8 @@
 
 mod doi;
 mod external;
+mod once;
+pub mod research;
 
 pub use external::external_url;
 
@@ -142,6 +144,8 @@ pub struct App {
     core: Arc<Core>,
     sync: GithubSync,
     doi: doi::Doi,
+    once: once::Once,
+    research: research::Research,
     closed: AtomicBool,
 }
 
@@ -153,6 +157,8 @@ impl App {
             options.core,
             Arc::new(move |event| forward(sink.as_ref(), event)),
         ));
+        let access = state_dir.with_file_name("research-access.json");
+        let research = research::Research::new(core.clone(), events.clone(), access);
         let mut sync = litcius_github::Options::new(
             state_dir,
             Arc::new(Roots(core.clone())),
@@ -183,8 +189,24 @@ impl App {
             core,
             sync,
             doi,
+            once: once::Once::default(),
+            research,
             closed: AtomicBool::new(false),
         })
+    }
+
+    /// [`App::dispatch`] for a transport that may deliver a request twice: with
+    /// the same `request_id` it runs once and both get the same reply.
+    pub fn dispatch_once(
+        &self,
+        request_id: Option<&str>,
+        name: &str,
+        args: Value,
+    ) -> Result<Value, CoreError> {
+        match request_id {
+            Some(id) => self.once.run(id, name, || self.dispatch(name, args)),
+            None => self.dispatch(name, args),
+        }
     }
 
     /// Runs one contract operation. Blocks; call it off the UI thread.
@@ -194,6 +216,9 @@ impl App {
                 Some(result) => result.map_err(convert),
                 None => Err(CoreError::not_found(format!("unknown operation {name:?}"))),
             };
+        }
+        if research::OPERATIONS.contains(&name) {
+            return self.research.dispatch(name, args);
         }
         // Here rather than in the core, which never uses the network.
         if name == "referenceLookupDoi" {

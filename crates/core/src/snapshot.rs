@@ -1,9 +1,10 @@
 //! Content-addressed project snapshots in the application data directory.
 use crate::error::{CoreError, Result};
-use crate::fsops::{atomic_write, hash, now_rfc3339, unique_id, walk};
+use crate::fsops::{atomic_write, atomic_write_if, hash, now_rfc3339, unique_id, walk};
 use crate::types::{Snapshot, SnapshotReason};
+use crate::Code;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize)]
@@ -119,12 +120,29 @@ impl Snapshots {
         let saved = self.manifest(&before.id)?;
         let wanted: HashSet<&str> = manifest.files.iter().map(|f| f.0.as_str()).collect();
         // Only files captured by the safety snapshot are ever removed.
-        for (rel, _) in saved
+        // A file that another program wrote since the safety snapshot is left
+        // alone: restoring again takes a snapshot that includes it.
+        let changed = |rel: &str| {
+            CoreError::new(
+                Code::Conflict,
+                format!("{rel} changed while restoring; restore again"),
+            )
+        };
+        let taken: HashMap<&str, &str> = saved
+            .files
+            .iter()
+            .map(|f| (f.0.as_str(), f.1.as_str()))
+            .collect();
+        for (rel, rev) in saved
             .files
             .iter()
             .filter(|f| !wanted.contains(f.0.as_str()))
         {
-            crate::retry::remove_file(crate::paths::resolve_entry(root, rel)?)?;
+            let path = crate::paths::resolve_entry(root, rel)?;
+            if crate::retry::read(&path).is_ok_and(|b| hash(&b) != *rev) {
+                return Err(changed(rel));
+            }
+            crate::retry::remove_file(path)?;
         }
         for (rel, rev) in &manifest.files {
             let target = crate::paths::resolve(root, rel)?;
@@ -134,7 +152,10 @@ impl Snapshots {
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            atomic_write(&target, &crate::retry::read(self.blob(rev))?)?;
+            let bytes = crate::retry::read(self.blob(rev))?;
+            if !atomic_write_if(&target, &bytes, taken.get(rel.as_str()).copied())? {
+                return Err(changed(rel));
+            }
         }
         Ok(())
     }

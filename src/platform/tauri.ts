@@ -10,7 +10,9 @@ import type { EventName, Events, OpArgs, OpName, OpResult } from './types';
 class TauriBackend implements Backend {
   async call<N extends OpName>(name: N, args: OpArgs<N>): Promise<OpResult<N>> {
     try {
-      return await invoke<OpResult<N>>('rpc', { name, args });
+      // Tauri sends a request again when its answer does not arrive (for one,
+      // as the page reloads). The id lets the backend run it only once.
+      return await invoke<OpResult<N>>('rpc', { name, args, requestId: crypto.randomUUID() });
     } catch (e) {
       throw toBackendError(e);
     }

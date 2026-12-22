@@ -2,7 +2,11 @@
 
 One operation set, two transports. Tauri: `invoke(name, args)`. Dev server:
 `POST /rpc/{name}` with a JSON body, and `GET /events` (SSE). JSON is camelCase;
-args are a single object. Failures are `{ code, message, detail? }` where `code` is
+args are a single object. The Tauri command is `rpc({ name, args, requestId })`:
+Tauri sends a request a second time when the first answer does not reach the page
+(for one, during a reload), so each call carries a new `requestId` and a repeated
+one gets the first reply without running again. The dev server has no such resend
+and takes no id. Failures are `{ code, message, detail? }` where `code` is
 `notFound | exists | conflict | invalidPath | notTrusted | invalidInput | toolMissing | cancelled | io`.
 
 All `path` values are **project-relative, `/`-separated**. The backend rejects
@@ -58,9 +62,35 @@ interface SearchHit { path: string; line: number; column: number; length: number
 | `buildReadPdf` | `{ projectId }`; last *successful* PDF | `{ base64, rev }` |
 | `buildExportPdf` | `{ projectId, dest }` | `null` |
 | `buildClean` | `{ projectId }` | `null` |
-| `buildStandalone` | `{ projectId, source, name }`; isolated and always untrusted | `{ base64, log }` |
+| `buildStandalone` | `{ projectId, source, name }`; `source` is compiled alone as `figure.tex`, always under untrusted rules | `{ base64, log }`, or `invalidInput` with `detail: { log, diagnostics }` when it does not compile |
 | `synctexForward` | `{ projectId, path, line, column }` | `{ page, x, y, width, height }[]` (PDF points, top-left origin) |
 | `synctexInverse` | `{ projectId, page, x, y }` | `{ path, line, column } \| null` |
+| `referenceLookupDoi` | `{ doi }`, a DOI or a doi.org link | `{ bibtex }` |
+
+`referenceLookupDoi` is the only operation besides GitHub sync that uses the
+network. It contacts only doi.org, crossref.org, datacite.org (and their
+subdomains) and data.crosscite.org, over HTTPS. It fails with `invalidInput` (not
+a DOI), `notFound` (no record) or `io`, with `detail.reason: "offline"` when the
+service cannot be reached.
+
+TeX's file limits cannot be relied on with MiKTeX, or with any distribution on
+Windows. There `buildRun` and `buildStandalone` fail with `notTrusted` and
+`detail.reason` `"miktex"` or `"unconfined"` unless the project is trusted or was
+created by Litcius on this computer (`projectCreate`, not opened or imported).
+
+`fsWriteText` compares `baseRev` again as the new file goes into place, so a
+save from another program while ours was being written ends in `conflict`, not in
+an overwrite. The file is swapped in one step (`renameat2`, `renamex_np`,
+`ReplaceFileW`) and what it replaced is checked, then put back if it was not the
+expected version. Still possible: a program rewriting the file in place through a
+handle it already holds, and, on file systems without an atomic swap, a write in
+the instant between check and rename. The same applies to files written by a
+GitHub merge and by `snapshotRestore` (which fails with `conflict`; restoring
+again keeps the newer version in its safety snapshot).
+
+The desktop app also has the command `open_external({ url })`, outside `rpc`. It
+opens http, https and mailto links in the system browser or mail program and
+refuses everything else.
 
 Events: `fsChanged { projectId, paths }` (external or own writes; the UI compares
 revisions) and `buildOutput { projectId, buildId, chunk }`.

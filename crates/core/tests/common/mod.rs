@@ -44,7 +44,33 @@ impl Env {
     }
 
     /// Writes files into a fresh folder and opens it.
+    /// An untrusted project that compiles. On Windows that is only one started
+    /// in Litcius, so it is made that way before the files are put in.
     pub fn project(&self, name: &str, files: &[(&str, &str)]) -> ProjectInfo {
+        let dir = self.root.join(name);
+        if cfg!(windows) && !dir.exists() {
+            let parent = dir.parent().unwrap();
+            std::fs::create_dir_all(parent).unwrap();
+            let leaf = dir.file_name().unwrap().to_string_lossy();
+            let made = self
+                .core
+                .project_create(&parent.to_string_lossy(), &leaf, "blank")
+                .unwrap();
+            self.core.project_close(&made.id);
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    std::fs::remove_dir_all(path).unwrap();
+                } else {
+                    std::fs::remove_file(path).unwrap();
+                }
+            }
+        }
+        self.opened(name, files)
+    }
+
+    /// A folder from elsewhere, opened as it is.
+    pub fn opened(&self, name: &str, files: &[(&str, &str)]) -> ProjectInfo {
         for (rel, text) in files {
             let path = self.root.join(name).join(rel);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -52,6 +78,13 @@ impl Env {
         }
         std::fs::create_dir_all(self.root.join(name)).unwrap();
         self.core.project_open(&self.path(name)).unwrap()
+    }
+
+    /// For projects from elsewhere that a test only wants compiled.
+    pub fn trust_on_windows(&self, id: &str) {
+        if cfg!(windows) {
+            self.trust(id);
+        }
     }
 
     pub fn trust(&self, id: &str) {

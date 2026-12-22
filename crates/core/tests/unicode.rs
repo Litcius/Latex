@@ -83,6 +83,27 @@ fn a_project_with_hangul_and_spaces_compiles_and_syncs_positions() {
     );
 }
 
+/// The pass loop without latexmk, which is what Windows uses for such names.
+#[test]
+fn a_project_with_hangul_compiles_without_latexmk() {
+    if !tex(&["pdflatex", "bibtex"]) {
+        return;
+    }
+    let env = korean_home();
+    let p = env.project(PROJECT, &files());
+    let mut config = p.config.clone();
+    config.root_document = Some("main.tex".into());
+    config.use_latexmk = false;
+    env.core.project_set_config(&p.id, config).unwrap();
+    let result = env.core.build_run(&p.id).unwrap();
+    assert_eq!(result.status, BuildStatus::Success, "{}", result.log);
+    assert!(
+        !result.log.contains("undefined citations"),
+        "{}",
+        result.log
+    );
+}
+
 #[test]
 fn hangul_names_work_for_files_search_and_archives() {
     let env = korean_home();
@@ -125,17 +146,22 @@ fn a_standalone_document_compiles_alone_and_cannot_read_outside() {
         return;
     }
     let env = korean_home();
-    let p = env.project(PROJECT, &files());
-    let alone = |source: String| {
+    // Where TeX cannot confine reads, a folder from elsewhere does not compile
+    // at all; one started in Litcius does.
+    let p = env.opened(PROJECT, &files());
+    let mine = env.project("mine", &[("main.tex", "x")]);
+    let call = |id: &str, source: String| {
         env.call(
             "buildStandalone",
-            json!({ "projectId": p.id, "source": source, "name": "그림 1" }),
+            json!({ "projectId": id, "source": source, "name": "그림 1" }),
         )
     };
+    let alone = |source: String| call(&p.id, source);
     let doc = |body: &str| {
         format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n")
     };
-    let made = alone(doc("A plot.")).unwrap();
+    let own = if cfg!(windows) { &mine.id } else { &p.id };
+    let made = call(own, doc("A plot.")).unwrap();
     let pdf = base64::engine::general_purpose::STANDARD
         .decode(made["base64"].as_str().unwrap())
         .unwrap();
@@ -150,7 +176,13 @@ fn a_standalone_document_compiles_alone_and_cannot_read_outside() {
         doc("\\immediate\\write18{echo x}\\nosuch"),
     ] {
         let error = alone(source).unwrap_err();
-        assert_eq!(error.code, Code::InvalidInput, "{error:?}");
+        let expected = if cfg!(windows) {
+            Code::NotTrusted
+        } else {
+            Code::InvalidInput
+        };
+        assert_eq!(error.code, expected, "{error:?}");
+        assert!(!format!("{error:?}").contains("SECRET "), "{error:?}");
     }
     // Nothing is left behind, in the project or in the data folder.
     let left = std::fs::read_dir(env.root.join("사용자 홍길동/데이터/standalone")).unwrap();

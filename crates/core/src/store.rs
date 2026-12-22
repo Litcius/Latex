@@ -6,6 +6,17 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+/// When the folder was made, where the file system records it.
+fn born(path: &Path) -> Option<u128> {
+    let created = std::fs::metadata(path).and_then(|m| m.created()).ok()?;
+    Some(
+        created
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_nanos(),
+    )
+}
+
 pub struct Store {
     pub dir: PathBuf,
     lock: Mutex<()>,
@@ -72,6 +83,25 @@ impl Store {
             roots.push(root.to_string());
         }
         write_json(&file, &roots)
+    }
+
+    /// Whether Litcius itself made this folder. Its creation time is kept, so
+    /// that another folder later put at the same path does not count.
+    pub fn is_created_here(&self, root: &Path) -> bool {
+        let entry = (root.to_string_lossy().into_owned(), born(root));
+        read_json::<Vec<(String, Option<u128>)>>(&self.dir.join("created.json")).contains(&entry)
+    }
+
+    pub fn set_created_here(&self, root: &Path, created: bool) -> Result<()> {
+        let _g = self.guard();
+        let file = self.dir.join("created.json");
+        let mut list: Vec<(String, Option<u128>)> = read_json(&file);
+        let path = root.to_string_lossy().into_owned();
+        list.retain(|(r, _)| *r != path);
+        if created {
+            list.push((path, born(root)));
+        }
+        write_json(&file, &list)
     }
 
     pub fn recent(&self) -> Vec<RecentProject> {

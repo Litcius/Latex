@@ -11,12 +11,15 @@ async fn rpc(
     app: State<'_, Arc<App>>,
     name: String,
     args: Option<Value>,
+    request_id: Option<String>,
 ) -> Result<Value, CoreError> {
     let app = app.inner().clone();
     let args = args.unwrap_or_else(|| Value::Object(Default::default()));
-    tauri::async_runtime::spawn_blocking(move || app.dispatch(&name, args))
-        .await
-        .map_err(|e| CoreError::new(Code::Io, format!("operation failed: {e}")))?
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dispatch_once(request_id.as_deref(), &name, args)
+    })
+    .await
+    .map_err(|e| CoreError::new(Code::Io, format!("operation failed: {e}")))?
 }
 
 /// Opens a link in the system browser or mail program. The webview has no

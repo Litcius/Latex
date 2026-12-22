@@ -38,6 +38,36 @@ pub fn now_rfc3339() -> String {
 
 /// Writes through a temporary file in the same directory, keeping permissions.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = write_temp(path, bytes)?;
+    crate::retry::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.into()
+    })
+}
+
+/// Like [`atomic_write`], but only over a file with revision `expected`, or to
+/// a free name for `None`. See [`crate::commit`] for what this guarantees.
+/// Returns `false` if the file is not so, and leaves it alone.
+pub fn atomic_write_if(path: &Path, bytes: &[u8], expected: Option<&str>) -> Result<bool> {
+    write_if(path, bytes, expected, &|| {}, &|| {})
+}
+
+fn write_if(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<&str>,
+    synced: &dyn Fn(),
+    checked: &dyn Fn(),
+) -> Result<bool> {
+    let tmp = write_temp(path, bytes)?;
+    synced();
+    let matches = |p: &Path| Ok(Some(hash(&std::fs::read(p)?).as_str()) == expected);
+    let expected = expected.map(|_| &matches as crate::commit::Matches);
+    Ok(crate::commit::replace_if(&tmp, path, expected, checked)?)
+}
+
+/// The new content, on disk beside `path` and with its permissions.
+fn write_temp(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
     let dir = path
         .parent()
         .ok_or_else(|| CoreError::invalid_path("no parent directory"))?;
@@ -51,14 +81,15 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         if let Ok(meta) = std::fs::metadata(path) {
             file.set_permissions(meta.permissions())?;
         }
-        file.sync_all()?;
-        drop(file);
-        crate::retry::rename(&tmp, path)
+        file.sync_all()
     };
-    write().map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.into()
-    })
+    match write() {
+        Ok(()) => Ok(tmp),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e.into())
+        }
+    }
 }
 
 /// Decodes text bytes. Binary content (containing NUL) is refused.
@@ -260,5 +291,24 @@ mod tests {
         );
         assert_eq!(std::fs::read(&file).unwrap(), b"2");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_write_from_outside_during_the_save_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("main.tex");
+        let old = hash(b"old");
+        let outside = || std::fs::write(&file, "theirs").unwrap();
+        let nothing = || {};
+        // Once after our data is on disk, and once after the last check.
+        type Point<'a> = (&'a dyn Fn(), &'a dyn Fn());
+        let points: [Point; 2] = [(&outside, &nothing), (&nothing, &outside)];
+        for (synced, checked) in points {
+            std::fs::write(&file, "old").unwrap();
+            let done = write_if(&file, b"ours", Some(&old), synced, checked).unwrap();
+            assert!(!done);
+            assert_eq!(std::fs::read(&file).unwrap(), b"theirs");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
     }
 }

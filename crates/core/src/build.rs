@@ -16,6 +16,8 @@ pub struct BuildRequest<'a> {
     pub root: &'a Path,
     pub config: &'a BuildConfig,
     pub trusted: bool,
+    /// Trusted, or a project made in Litcius. See `reads_confined`.
+    pub may_run_unconfined: bool,
     /// Where the last successful output is kept, outside the project.
     pub keep_dir: &'a Path,
     pub build_id: String,
@@ -200,6 +202,33 @@ fn aux_state(build: &Path) -> String {
     hash(&all)
 }
 
+/// Also through links, as Linux packages install the engines.
+/// Why `openin_any=p` cannot be relied on to keep a document from reading
+/// files outside its folder, if it cannot. On Windows TeX Live has been seen to
+/// open an absolute `C:/...` path despite it.
+fn unconfined(miktex: bool) -> Option<(&'static str, &'static str)> {
+    if miktex {
+        Some((
+            "miktex",
+            "MiKTeX cannot stop a document from reading files outside the project; \
+             trust this project or use TeX Live",
+        ))
+    } else if cfg!(windows) {
+        Some((
+            "unconfined",
+            "On Windows TeX cannot be stopped from reading files outside the project; \
+             trust this project to compile it",
+        ))
+    } else {
+        None
+    }
+}
+
+fn is_miktex(engine: &Path) -> bool {
+    let named = |p: &Path| p.to_string_lossy().to_lowercase().contains("miktex");
+    named(engine) || dunce::canonicalize(engine).is_ok_and(|p| named(&p))
+}
+
 fn perl_missing(output: &str) -> bool {
     let text = output.to_lowercase();
     text.contains("perl")
@@ -223,6 +252,12 @@ fn note(message: &str, hint: &str) -> Diagnostic {
         hint: Some(hint.into()),
         context: None,
     }
+}
+
+fn has_latexmkrc(root: &Path) -> bool {
+    ["latexmkrc", ".latexmkrc"]
+        .iter()
+        .any(|name| root.join(name).is_file())
 }
 
 /// Engine passes plus bibliography and index tools, for use without latexmk.
@@ -361,6 +396,13 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
         ));
     }
     let engine_path = require(engine.name())?;
+    let miktex = is_miktex(&engine_path);
+    if let Some((reason, message)) = unconfined(miktex) {
+        if !req.may_run_unconfined {
+            return Err(CoreError::new(Code::NotTrusted, message)
+                .with_detail(serde_json::json!({ "reason": reason })));
+        }
+    }
     let build = prepare(root, config)?;
     let private = crate::config::is_private_build_dir(&config.build_dir);
     // Whatever is already there is not ours, so only new files count as output.
@@ -404,7 +446,14 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
     let out_dir = &config.build_dir;
     let mut common = strings(&["-synctex=1", "-interaction=nonstopmode", "-file-line-error"]);
 
-    let latexmk = if config.use_latexmk && engine != Engine::Tectonic {
+    // latexmk on Windows names the folder in full to BibTeX, which cannot open a
+    // path outside the system code page, and loses track of such file names. The
+    // pass loop below only uses relative paths. A trusted latexmkrc still wins.
+    let unfit_for_latexmk = cfg!(windows)
+        && !(req.trusted && has_latexmkrc(root))
+        && (!root.to_string_lossy().is_ascii()
+            || walk(root, None).iter().any(|(_, rel)| !rel.is_ascii()));
+    let latexmk = if config.use_latexmk && engine != Engine::Tectonic && !unfit_for_latexmk {
         crate::toolchain::find("latexmk")
     } else {
         None
@@ -533,16 +582,10 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
             "Install Strawberry Perl if you want latexmk.",
         ));
     }
-    // MiKTeX has its own settings in place of openin_any and openout_any.
-    if !req.trusted
-        && engine_path
-            .to_string_lossy()
-            .to_lowercase()
-            .contains("miktex")
-    {
+    if !req.trusted && unconfined(miktex).is_some() {
         diagnostics.push(note(
-            "MiKTeX may not stop a document from reading files outside the project",
-            "Compile only documents you trust with this distribution.",
+            "This TeX installation may not stop a document from reading files outside the project",
+            "Compile only documents you trust.",
         ));
     }
 
