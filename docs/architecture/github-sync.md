@@ -36,9 +36,12 @@ authoritative: editing, saving and compiling never wait for the network.
 
 ## Sign-in
 
-OAuth device flow with a client ID set at build time (`LITCIUS_GITHUB_CLIENT_ID`;
-public, no secret), or a personal access token pasted by the user. Without a client
-ID only the token option is shown.
+OAuth device flow with the client ID of the OAuth App owned by the Litcius
+organization, `Ov23litDRavwXJ8hEAxM`, or a personal access token pasted by the user.
+The ID is public and compiled in; there is no client secret. Forks can override it at
+build time with `LITCIUS_GITHUB_CLIENT_ID`; an empty value hides the device flow.
+The requested scope is `repo`, which private repositories require. Repositories are
+created in the signed-in user's personal account.
 
 ## Contract additions
 

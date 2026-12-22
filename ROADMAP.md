@@ -18,6 +18,5 @@ A milestone is complete only when its acceptance scenarios pass; see
 ## Needs the project owner
 
 - License choice ([recommendation](docs/design-decisions/README.md)).
-- A GitHub OAuth App client ID with device flow enabled. Until then users sign in with a personal access token.
 - Google Cloud and Microsoft Entra OAuth registrations, only once M3b resumes.
 - Code-signing certificates for Windows and macOS in M6.
