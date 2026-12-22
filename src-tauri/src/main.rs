@@ -1,19 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use litcius_core::{Code, Core, CoreError, CoreEvent, CoreOptions};
+use litcius_app::{App, AppOptions, CLOSE_WAIT};
+use litcius_core::{Code, CoreError, CoreOptions};
 use serde_json::Value;
 use std::sync::Arc;
 use tauri::{Emitter, Manager, RunEvent, State};
 
 #[tauri::command]
 async fn rpc(
-    core: State<'_, Arc<Core>>,
+    app: State<'_, Arc<App>>,
     name: String,
     args: Option<Value>,
 ) -> Result<Value, CoreError> {
-    let core = core.inner().clone();
+    let app = app.inner().clone();
     let args = args.unwrap_or_else(|| Value::Object(Default::default()));
-    tauri::async_runtime::spawn_blocking(move || core.dispatch(&name, args))
+    tauri::async_runtime::spawn_blocking(move || app.dispatch(&name, args))
         .await
         .map_err(|e| CoreError::new(Code::Io, format!("operation failed: {e}")))?
 }
@@ -23,10 +24,20 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let handle = app.handle().clone();
-            let sink = move |event: CoreEvent| {
-                let _ = handle.emit(event.name(), event.payload());
+            let sink = move |name: &'static str, payload: Value| {
+                let _ = handle.emit(name, payload);
             };
-            app.manage(Arc::new(Core::new(CoreOptions::default(), Arc::new(sink))));
+            let options = AppOptions::new(CoreOptions::default());
+            app.manage(Arc::new(App::new(options, Arc::new(sink))?));
+            #[cfg(all(feature = "webview-console", target_os = "linux"))]
+            if let Some(window) = app.get_webview_window("main") {
+                use webkit2gtk::{SettingsExt, WebViewExt};
+                window.with_webview(|webview| {
+                    if let Some(settings) = webview.inner().settings() {
+                        settings.set_enable_write_console_messages_to_stdout(true);
+                    }
+                })?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![rpc])
@@ -34,8 +45,9 @@ fn main() {
     match app {
         Ok(app) => app.run(|handle, event| {
             if let RunEvent::Exit = event {
-                if let Some(core) = handle.try_state::<Arc<Core>>() {
-                    core.shutdown();
+                // Kills compilers and sends pending commits.
+                if let Some(app) = handle.try_state::<Arc<App>>() {
+                    app.shutdown(CLOSE_WAIT);
                 }
             }
         }),

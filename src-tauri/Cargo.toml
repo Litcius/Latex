@@ -7,9 +7,16 @@ publish.workspace = true
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+# Desktop end-to-end tests only: copies webview console messages to stdout.
+webview-console = ["dep:webkit2gtk"]
+
 [dependencies]
 litcius-app = { path = "../crates/app" }
 litcius-core = { path = "../crates/core" }
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "3", optional = true }

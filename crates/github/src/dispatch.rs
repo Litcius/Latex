@@ -38,6 +38,26 @@ fn reply<T: Serialize>(value: Result<T>) -> Result<Value> {
     serde_json::to_value(value?).map_err(|e| SyncError::io(e.to_string()))
 }
 
+/// Every operation [`GithubSync::dispatch`] handles. Callers route by these
+/// exact names: a prefix test would also catch the core's `synctex*`.
+pub const OPERATIONS: [&str; 15] = [
+    "githubAuthStatus",
+    "githubDeviceStart",
+    "githubDevicePoll",
+    "githubSetToken",
+    "githubSignOut",
+    "syncConnect",
+    "syncStatus",
+    "syncNow",
+    "syncNotifySaved",
+    "syncSetConfig",
+    "syncGetConfig",
+    "syncConflictRead",
+    "syncConflictResolve",
+    "gitLog",
+    "gitReadFile",
+];
+
 impl GithubSync {
     /// Runs a contract operation. `None` when `name` is not one of this crate's.
     pub fn dispatch(&self, name: &str, args: Value) -> Option<Result<Value>> {

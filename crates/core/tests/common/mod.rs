@@ -93,3 +93,23 @@ pub fn tex(tools: &[&str]) -> bool {
 pub fn args(id: &str) -> Value {
     json!({ "projectId": id })
 }
+
+/// A directory link: a symlink, or on Windows a junction, which needs no
+/// privileges. `target` must be absolute.
+pub fn link_dir(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        // `cmd` would read a forward slash as the start of a switch.
+        let native = |p: &Path| p.components().collect::<PathBuf>();
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(native(link))
+            .arg(native(target))
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J failed for {link:?}");
+    }
+}

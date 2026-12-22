@@ -8,8 +8,7 @@ fn path_escapes_are_rejected_through_dispatch() {
     let e = env();
     let p = e.project("p", &[("main.tex", "x")]);
     std::fs::write(e.root.join("secret.txt"), "secret").unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&e.root, e.root.join("p/out")).unwrap();
+    link_dir(&e.root, &e.root.join("p/out"));
     for path in [
         "../secret.txt",
         "/etc/passwd",
@@ -260,6 +259,7 @@ fn trust_is_outside_the_project_and_not_inherited() {
     assert!(!p.trusted);
     e.trust(&p.id);
     assert!(e.core.project_open(&p.root).unwrap().trusted);
+    e.core.project_close(&p.id);
     std::fs::remove_dir_all(&p.root).unwrap();
     assert!(
         !e.core

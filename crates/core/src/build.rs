@@ -107,7 +107,9 @@ fn prepare(root: &Path, config: &BuildConfig) -> Result<PathBuf> {
             } else if kind.is_symlink()
                 && !dunce::canonicalize(entry.path()).is_ok_and(|t| t.starts_with(root))
             {
-                std::fs::remove_file(entry.path())?;
+                // Windows removes directory links and junctions with `remove_dir`.
+                std::fs::remove_file(entry.path())
+                    .or_else(|_| std::fs::remove_dir(entry.path()))?;
             }
         }
     }

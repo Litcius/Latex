@@ -21,6 +21,7 @@ mod tests;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use api::sanitize_repo_name;
+pub use dispatch::OPERATIONS;
 pub use error::{ErrorCode, Result, SyncError};
 pub use sync::{GithubSync, Options};
 pub use token::{KeyringStore, Token, TokenStore};

@@ -12,3 +12,8 @@ test-endpoints = ["litcius-github/test-endpoints"]
 litcius-core = { path = "../core" }
 litcius-github = { path = "../github" }
 serde_json.workspace = true
+
+[dev-dependencies]
+# The routing test must never be able to reach the real GitHub.
+litcius-app = { path = ".", features = ["test-endpoints"] }
+tempfile = "3"

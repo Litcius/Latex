@@ -532,7 +532,6 @@ fn real_logs_give_file_line_and_hint() {
 }
 
 /// TeX follows links whatever `openin_any` says.
-#[cfg(unix)]
 #[test]
 fn links_leaving_an_untrusted_project_block_compilation() {
     let e = env();
@@ -542,17 +541,30 @@ fn links_leaving_an_untrusted_project_block_compilation() {
         "\\typeout{LEAKED-SECRET}\n",
     )
     .unwrap();
-    for (name, link, target, input) in [
-        ("file", "data.tex", "outside/secret.tex", "data"),
+    let mut cases = vec![
         ("dir", "shared", "outside", "shared/secret"),
         // `via` aliases `.git`, hiding the dot component TeX would refuse.
         ("git", ".git/x", "outside", "via/x/secret"),
-    ] {
+    ];
+    // File symlinks need privileges on Windows.
+    if cfg!(unix) {
+        cases.push(("file", "data.tex", "outside/secret.tex", "data"));
+    }
+    for (name, link, target, input) in cases {
         let main = doc(&format!("\\input{{{input}}}x"));
         let p = e.project(name, &[("main.tex", &main), (".git/HEAD", "ref")]);
-        std::os::unix::fs::symlink(e.root.join(target), Path::new(&p.root).join(link)).unwrap();
+        let (from, to) = (Path::new(&p.root).join(link), e.root.join(target));
+        if to.is_dir() {
+            link_dir(&to, &from);
+        } else {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&to, &from).unwrap();
+        }
         if name == "git" {
-            std::os::unix::fs::symlink(".git", Path::new(&p.root).join("via")).unwrap();
+            link_dir(
+                &Path::new(&p.root).join(".git"),
+                &Path::new(&p.root).join("via"),
+            );
         }
         let err = e.core.build_run(&p.id).unwrap_err();
         assert_eq!(err.code, Code::NotTrusted, "{name}: {err}");
@@ -570,11 +582,12 @@ fn links_leaving_an_untrusted_project_block_compilation() {
     }
     // A link that stays inside is fine.
     if tex(BASE) {
-        let p = e.project(
-            "inside",
-            &[("main.tex", &doc("\\input{alias}")), ("real.tex", "ok")],
+        let main = doc("\\input{alias/part}");
+        let p = e.project("inside", &[("main.tex", &main), ("real/part.tex", "ok")]);
+        link_dir(
+            &Path::new(&p.root).join("real"),
+            &Path::new(&p.root).join("alias"),
         );
-        std::os::unix::fs::symlink("real.tex", Path::new(&p.root).join("alias.tex")).unwrap();
         assert_success(&build(&e, &p));
     }
 }

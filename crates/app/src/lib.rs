@@ -170,10 +170,7 @@ impl App {
 
     /// Runs one contract operation. Blocks; call it off the UI thread.
     pub fn dispatch(&self, name: &str, args: Value) -> Result<Value, CoreError> {
-        if ["github", "sync", "git"]
-            .iter()
-            .any(|p| name.starts_with(p))
-        {
+        if litcius_github::OPERATIONS.contains(&name) {
             return match self.sync.dispatch(name, args) {
                 Some(result) => result.map_err(convert),
                 None => Err(CoreError::not_found(format!("unknown operation {name:?}"))),

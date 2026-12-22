@@ -185,6 +185,7 @@ impl Core {
         }
         let text = root.to_string_lossy();
         self.store.set_trusted(&text, false)?;
+        lock(&self.projects).remove(&project_id(&text));
         // Ignored if absent.
         let _ =
             std::fs::remove_dir_all(self.options.data_dir.join("builds").join(project_id(&text)));

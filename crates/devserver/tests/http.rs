@@ -4,12 +4,12 @@ use std::net::TcpStream;
 
 fn request(port: u16, head: &str, headers: &str, body: &str) -> String {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(
-        s,
+    // Sent at once, so an early refusal cannot reset the connection mid-write.
+    let request = format!(
         "{head} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n{body}",
         body.len()
-    )
-    .unwrap();
+    );
+    s.write_all(request.as_bytes()).unwrap();
     let mut out = String::new();
     s.read_to_string(&mut out).unwrap();
     out.to_ascii_lowercase()

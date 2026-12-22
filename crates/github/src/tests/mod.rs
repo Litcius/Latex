@@ -154,7 +154,10 @@ fn service(
     transport: Transport,
 ) -> GithubSync {
     let git = match transport {
-        Transport::File => format!("file://{}", dir.join("remotes").display()),
+        Transport::File => {
+            let remotes = dir.join("remotes").to_string_lossy().replace('\\', "/");
+            format!("file:///{}", remotes.trim_start_matches('/'))
+        }
         Transport::Http => format!("{}/git", server.url),
     };
     GithubSync::for_testing(
@@ -182,7 +185,8 @@ impl Env {
     pub fn new(transport: Transport) -> Self {
         isolate();
         let dir = TempDir::new().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        // Without the `\\?\` prefix, which neither libgit2 nor Git accepts.
+        let root = crate::repo::canonical(dir.path()).unwrap();
         fs::create_dir_all(root.join("projects").join(P)).unwrap();
         fs::create_dir_all(root.join("remotes/alice")).unwrap();
         let server = Server::start(root.join("remotes"));
@@ -226,7 +230,7 @@ impl Env {
     }
 
     pub fn path(&self, rel: &str) -> PathBuf {
-        self.dir.path().canonicalize().unwrap().join(rel)
+        crate::repo::canonical(self.dir.path()).unwrap().join(rel)
     }
 
     pub fn root(&self) -> PathBuf {
