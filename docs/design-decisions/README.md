@@ -10,6 +10,8 @@
 | 6 | Loopback dev server for end-to-end tests | Drives the real UI, core and TeX in a normal browser on CI |
 | 7 | App data as plain files, SQLite deferred | M1 has no query workload; SQLite arrives with the reference library |
 | 8 | Dependencies must be MIT/Apache/BSD/MPL compatible | Keeps the license choice open |
+| 9 | GitHub is the only sync provider at first | Owner decision, 2026-12-22 |
+| 10 | `git2` (vendored libgit2) instead of the Git CLI | Works without Git installed; never runs hooks or configured programs; credentials pass through a callback, not URLs or process arguments. License: GPL-2.0 with a linking exception |
 
 ## License: recommendation pending owner approval
 

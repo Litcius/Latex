@@ -19,7 +19,9 @@ from ARCHITECTURE.md and docs/architecture/ipc-contract.md.
 
 1. Review and integrate wave 1, run every suite, launch the real Tauri window.
 2. M2 builders on the `latex-model` table, equation and figure APIs.
-3. M4 visual mode on `blocks()`; M3 Git; then M5.
+3. M4 visual mode on `blocks()`; then M5.
+4. GitHub sync (`crates/github`) is built in parallel, then wired into both transports and the UI.
+   Google Drive and OneDrive are deferred by the owner.
 
 ## Environment
 

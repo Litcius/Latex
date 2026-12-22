@@ -24,8 +24,8 @@ user's privileges. OS-level sandboxing is on the roadmap.
 
 ## Credentials
 
-No feature currently stores credentials. Remote sync will use the OS credential
-store; tokens must never be written to disk in plain text.
+GitHub tokens live only in the OS credential store and are never written to disk
+in plain text. See [GitHub sync](docs/architecture/github-sync.md).
 
 ## Reporting
 
