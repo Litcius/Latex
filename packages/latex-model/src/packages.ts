@@ -1,0 +1,42 @@
+import type { SyntaxNode, TextEdit } from './types';
+import { parse, walk } from './parser';
+import { detectEol } from './edits';
+import { DEFINITION_COMMANDS, groupArgs, listItems } from './nodes';
+
+/** Position after the line holding `at`, when only blanks or a comment follow on it. */
+function afterLine(source: string, at: number): { at: number; lead: boolean } {
+  const m = /^[ \t]*(?:%[^\r\n]*)?(?:\r\n|\n|\r)/.exec(source.slice(at));
+  return m ? { at: at + m[0].length, lead: false } : { at, lead: true };
+}
+
+/** Adds the missing `\usepackage` lines to the preamble; [] for files without one. */
+export function ensurePackages(source: string, packages: readonly string[]): TextEdit[] {
+  const tree = parse(source);
+  const top = tree.root.children!;
+  const document = top.find((n) => n.type === 'environment' && n.name === 'document');
+  const documentClass = top.find((n) => n.type === 'command' && n.name === 'documentclass');
+  if (!document && !documentClass) return [];
+  const limit = document ? document.from : source.length;
+  const present = new Set<string>();
+  let last: SyntaxNode | null = null;
+  walk(tree.root, (n) => {
+    if (n.from >= limit && n !== tree.root) return false;
+    if (n.type !== 'command') return true;
+    if (DEFINITION_COMMANDS.has(n.name!)) return false;
+    if (n.name === 'usepackage' || n.name === 'RequirePackage') {
+      for (const item of listItems(source, groupArgs(n)[0])) present.add(item.value);
+    }
+    return true;
+  });
+  for (const n of top) {
+    if (n.from < limit && n.type === 'command' && (n.name === 'usepackage' || n.name === 'RequirePackage')) last = n;
+  }
+  const missing = [...new Set(packages)].filter((p) => !present.has(p));
+  if (!missing.length) return [];
+  const eol = detectEol(source);
+  const lines = missing.map((p) => `\\usepackage{${p}}`).join(eol);
+  const anchor = last ?? documentClass;
+  if (!anchor) return [{ from: limit, to: limit, insert: lines + eol }];
+  const { at, lead } = afterLine(source, anchor.to);
+  return [{ from: at, to: at, insert: lead ? eol + lines : lines + eol }];
+}
