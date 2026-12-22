@@ -7,14 +7,61 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use litcius_core::{Code, Core, CoreError, CoreEvent, CoreOptions};
+use litcius_app::{App, AppOptions, KeyringStore, TokenStore};
+use litcius_core::{Code, CoreError, CoreOptions};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio_stream::{wrappers::BroadcastStream, StreamExt};
+
+mod mock;
+
+pub use mock::MOCK_TOKEN;
+
+/// Which GitHub the server talks to.
+#[derive(Default)]
+pub struct Github {
+    /// Keep the token in memory instead of the OS credential store.
+    pub memory_tokens: bool,
+    pub target: Target,
+}
+
+#[derive(Default)]
+pub enum Target {
+    #[default]
+    Real,
+    /// A fake on this computer: API base and Git base URL.
+    Local { api: String, git: String },
+    /// The built-in fake, with its repositories in the data directory.
+    Mock,
+}
+
+#[derive(Default)]
+struct MemoryTokens(std::sync::Mutex<Option<litcius_app::Token>>);
+
+impl MemoryTokens {
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<litcius_app::Token>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl TokenStore for MemoryTokens {
+    fn load(&self) -> Result<Option<litcius_app::Token>, String> {
+        Ok(self.slot().clone())
+    }
+    fn save(&self, token: &litcius_app::Token) -> Result<(), String> {
+        *self.slot() = Some(token.clone());
+        Ok(())
+    }
+    fn delete(&self) -> Result<(), String> {
+        *self.slot() = None;
+        Ok(())
+    }
+}
 
 pub const TOKEN_HEADER: &str = "x-litcius-token";
 
@@ -27,7 +74,8 @@ pub struct Config {
 }
 
 struct Server {
-    core: Core,
+    app: App,
+    mock: Option<Arc<mock::Mock>>,
     events: broadcast::Sender<(&'static str, String)>,
     token: String,
     /// Allowed `Origin` values: the configured one and the server itself.
@@ -69,7 +117,12 @@ async fn rpc(
             CoreError::invalid_input("the body is not JSON"),
         );
     };
-    let result = tokio::task::spawn_blocking(move || server.core.dispatch(&name, args)).await;
+    let result = tokio::task::spawn_blocking(move || match &server.mock {
+        // Controls of the fake GitHub, which the desktop application never has.
+        Some(mock) if name.starts_with("mockGithub") => mock.control(&name, args),
+        _ => server.app.dispatch(&name, args),
+    })
+    .await;
     match result {
         Ok(Ok(value)) => Json(value).into_response(),
         Ok(Err(e)) => {
@@ -147,20 +200,51 @@ pub async fn serve(
     config: Config,
     options: CoreOptions,
 ) -> std::io::Result<(u16, impl std::future::Future<Output = std::io::Result<()>>)> {
+    serve_with(config, options, Github::default()).await
+}
+
+/// [`serve`] with a chosen GitHub.
+pub async fn serve_with(
+    config: Config,
+    options: CoreOptions,
+    github: Github,
+) -> std::io::Result<(u16, impl std::future::Future<Output = std::io::Result<()>>)> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port)).await?;
     let port = listener.local_addr()?.port();
     let (events_tx, _) = broadcast::channel(4096);
     let sender = events_tx.clone();
-    let sink = move |event: CoreEvent| {
-        let _ = sender.send((event.name(), event.payload().to_string()));
+    let sink = move |name: &'static str, payload: Value| {
+        let _ = sender.send((name, payload.to_string()));
     };
     let mut origins = vec![
         format!("http://127.0.0.1:{port}"),
         format!("http://localhost:{port}"),
     ];
     origins.extend(config.origin);
+    let mut mock = None;
+    let endpoints = match github.target {
+        Target::Real => None,
+        Target::Local { api, git } => Some((api, git)),
+        Target::Mock => {
+            let (fake, api, git) = mock::start(&options.data_dir.join("mock-github")).await?;
+            mock = Some(fake);
+            Some((api, git))
+        }
+    };
+    // A stored real token is never offered to anything but GitHub.
+    let tokens: Box<dyn TokenStore> = if github.memory_tokens || endpoints.is_some() {
+        Box::new(MemoryTokens::default())
+    } else {
+        Box::new(KeyringStore::default())
+    };
+    let mut app_options = AppOptions::new(options);
+    app_options.tokens = tokens;
+    app_options.github = endpoints;
+    let backend = App::new(app_options, Arc::new(sink))
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.message))?;
     let server = Arc::new(Server {
-        core: Core::new(options, Arc::new(sink)),
+        app: backend,
+        mock,
         events: events_tx,
         token: config.token,
         origins,
@@ -179,7 +263,10 @@ pub async fn serve(
         // Open event streams never end, so exit directly once compilers are dead.
         tokio::spawn(async move {
             stop_signal().await;
-            server.core.shutdown();
+            let _ = tokio::task::spawn_blocking(move || {
+                server.app.shutdown(Duration::from_secs(3));
+            })
+            .await;
             std::process::exit(0);
         });
         axum::serve(listener, app).await

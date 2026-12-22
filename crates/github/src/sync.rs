@@ -8,12 +8,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use git2::{MergeOptions, ObjectType, Oid, Repository};
 
-use crate::api::{sanitize_repo_name, Api, DevicePoll, Endpoints};
+use crate::api::{sanitize_repo_name, Api, CreatedRepo, DevicePoll, Endpoints};
 use crate::error::{ErrorCode, Result, SyncError};
 use crate::lock;
 use crate::repo::{self, Applied, Entry, Files};
 use crate::scheduler::{Problem, Project, Timing};
-use crate::state::{self, Account, ConflictState, ProjectState, RemoteRepo};
+use crate::state::{self, Account, ConflictState, Creating, ProjectState, RemoteRepo};
 use crate::token::{scrub, KeyringStore, Token, TokenStore, Tokens};
 use crate::transport::{RemoteError, Shadow};
 use crate::types::*;
@@ -118,6 +118,30 @@ impl GithubSync {
             #[cfg(test)]
             before_push: Mutex::default(),
         }))
+    }
+
+    /// Points the service at a fake GitHub on this computer. Anything that is
+    /// not loopback (or a local folder for Git) is refused, so a real token
+    /// cannot be diverted this way. Development and tests only.
+    #[cfg(feature = "test-endpoints")]
+    pub fn with_local_endpoints(options: Options, api: &str, git: &str) -> Result<Self> {
+        let local = |url: &str| {
+            ["http://127.0.0.1:", "http://localhost:"].iter().any(|p| {
+                url.strip_prefix(p).is_some_and(|rest| {
+                    let port = rest.split('/').next().unwrap_or("");
+                    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
+                })
+            })
+        };
+        if !local(api) || !(local(git) || git.starts_with("file:///")) {
+            return Err(SyncError::invalid("Only local test servers are allowed"));
+        }
+        let endpoints = Endpoints {
+            api: api.trim_end_matches('/').to_owned(),
+            web: api.trim_end_matches('/').to_owned(),
+            git: git.trim_end_matches('/').to_owned(),
+        };
+        Ok(Self::build(options, endpoints, Timing::default()))
     }
 
     /// Points the service at local fake servers.
@@ -598,7 +622,7 @@ impl GithubSync {
             .0
             .tokens
             .get()
-            .ok_or_else(|| SyncError::invalid("Sign in to GitHub first"))?;
+            .ok_or_else(|| SyncError::auth_required("Sign in to GitHub first"))?;
         let repository = repo::open_or_init(&project.root)?;
         repo::branch(&repository)?;
         if !repo::origin_urls(&repository)?.is_empty() {
@@ -620,7 +644,7 @@ impl GithubSync {
         )?;
         self.update(project, |s| s.skipped = committed.skipped)?;
 
-        let created = self.0.api.create_repo(&token, name, private)?;
+        let created = self.create_remote(project, &repository, &token, &account, name, private)?;
         if !created.owner.login.eq_ignore_ascii_case(&account.login) {
             return Err(SyncError::io("Unexpected reply from GitHub"));
         }
@@ -640,10 +664,92 @@ impl GithubSync {
             s.synced = None;
             s.last_synced_at = None;
             s.conflict = None;
+            s.creating = None;
         })?;
         // For the user's own Git tools; Litcius does not read it to connect.
         repository.remote("origin", &url)?;
         Ok(())
+    }
+
+    /// Creates the repository, or takes over the one an earlier attempt made
+    /// without us hearing about it.
+    fn create_remote(
+        &self,
+        project: &Project,
+        repository: &Repository,
+        token: &Token,
+        account: &Account,
+        name: &str,
+        private: bool,
+    ) -> Result<CreatedRepo> {
+        let earlier = self
+            .load(project)
+            .creating
+            .filter(|c| c.name.eq_ignore_ascii_case(name));
+        // Written before the request, in case the program dies during it.
+        let attempt = earlier.clone().unwrap_or_else(|| Creating {
+            name: name.to_owned(),
+            at: unix_now() as i64,
+        });
+        self.update(project, |s| s.creating = Some(attempt))?;
+        let failed = match self.0.api.create_repo(token, name, private) {
+            Ok(created) => return Ok(created),
+            Err(failed) => failed,
+        };
+        if failed.error.code == ErrorCode::Exists {
+            if let Some(earlier) = earlier {
+                if let Some(ours) = self.lost_repo(repository, token, account, &earlier, private)? {
+                    return Ok(ours);
+                }
+            }
+        }
+        if !failed.unknown {
+            self.update(project, |s| s.creating = None)?;
+        }
+        Err(failed.error)
+    }
+
+    /// An existing repository is taken over only if it is the user's, has the
+    /// wanted visibility, is completely empty and appeared after our attempt.
+    fn lost_repo(
+        &self,
+        repository: &Repository,
+        token: &Token,
+        account: &Account,
+        attempt: &Creating,
+        private: bool,
+    ) -> Result<Option<CreatedRepo>> {
+        let found = self.0.api.repo(token, &account.login, &attempt.name)?;
+        // GitHub's timestamps sort as text. A minute allows for clock skew.
+        let ours = found.owner.login.eq_ignore_ascii_case(&account.login)
+            && found.private == private
+            && found.created_at.len() == 20
+            && found.created_at >= state::rfc3339(attempt.at - 60);
+        if !ours {
+            return Ok(None);
+        }
+        let url = self
+            .0
+            .api
+            .endpoints
+            .repo_url(&found.owner.login, &found.name)?;
+        std::fs::create_dir_all(&self.0.state_dir)?;
+        let branch = repo::branch(repository)?;
+        let empty = Shadow::new(
+            &self.0.state_dir,
+            repository,
+            &branch,
+            None,
+            url,
+            token,
+            &self.0.api.endpoints,
+        )
+        .and_then(|shadow| shadow.is_empty())
+        .map_err(|_| SyncError::io("Could not check the existing repository"))?;
+        Ok(empty.then_some(CreatedRepo {
+            name: found.name,
+            owner: found.owner,
+        }))
     }
 
     // ----- the sync cycle -----
@@ -668,7 +774,7 @@ impl GithubSync {
     fn commit(&self, project: &Project, repository: &Repository) -> Result<Option<Oid>> {
         let account = self
             .account()
-            .ok_or_else(|| SyncError::invalid("Sign in to GitHub first"))?;
+            .ok_or_else(|| SyncError::auth_required("Sign in to GitHub first"))?;
         let committed = repo::commit_worktree(
             repository,
             &project.root,
@@ -682,7 +788,7 @@ impl GithubSync {
     fn cycle(&self, project: &Project) -> std::result::Result<(), Problem> {
         let fail = |e: SyncError| {
             let token = self.0.tokens.get();
-            let text = match &e.detail {
+            let text = match e.detail.as_ref().and_then(|d| d.as_str()) {
                 Some(d) => format!("{}: {d}", e.message),
                 None => e.message,
             };
@@ -763,9 +869,7 @@ impl GithubSync {
                     Err(e) => return Err(remote_problem(e)),
                 }
             }
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
+            let now = unix_now();
             self.update(project, |s| {
                 s.synced = Some(tip.to_string());
                 s.last_synced_at = Some(now);
@@ -837,7 +941,7 @@ impl GithubSync {
     ) -> Result<Oid> {
         let account = self
             .account()
-            .ok_or_else(|| SyncError::invalid("Sign in to GitHub first"))?;
+            .ok_or_else(|| SyncError::auth_required("Sign in to GitHub first"))?;
         let signature = repo::signature(repository, (&account.login, &account.noreply()))?;
         Ok(repository.commit(
             None,
@@ -862,27 +966,41 @@ impl GithubSync {
         to: Oid,
     ) -> Result<Applied> {
         let id = project.id();
-        let _writes = self.0.guard.lock_writes(&id);
         let old = repo::files_at(repository, Some(from))?;
         let new = repo::files_at(repository, Some(to))?;
-        let snapshot = || {
-            self.0
-                .guard
-                .snapshot_before_merge(&id, &project.root)
-                .map_err(|e| SyncError::io(format!("Could not take a snapshot: {e}")))
-        };
-        let applied = repo::apply(repository, &project.root, &old, &new, &snapshot)?;
-        if matches!(applied, Applied::Done) {
-            repository.reference_matching(
-                &format!("refs/heads/{branch}"),
-                to,
-                true,
-                from,
-                "litcius: merge from GitHub",
-            )?;
-            repo::refresh_index(repository, &repository.find_commit(to)?.tree()?);
+        let mut written = Vec::new();
+        let mut outcome = None;
+        let guarded = self.0.guard.guard_merge(&id, &project.root, &mut |take| {
+            let mut snapshot =
+                || take().map_err(|e| SyncError::io(format!("Could not take a snapshot: {e}")));
+            outcome = Some((|| {
+                let applied = repo::apply(
+                    repository,
+                    &project.root,
+                    &old,
+                    &new,
+                    &mut snapshot,
+                    &mut written,
+                )?;
+                if matches!(applied, Applied::Done) {
+                    repository.reference_matching(
+                        &format!("refs/heads/{branch}"),
+                        to,
+                        true,
+                        from,
+                        "litcius: merge from GitHub",
+                    )?;
+                    repo::refresh_index(repository, &repository.find_commit(to)?.tree()?);
+                }
+                Ok(applied)
+            })());
+        });
+        // Also after a partial write, so that open editors reload.
+        if !written.is_empty() {
+            self.0.guard.files_changed(&id, &written);
         }
-        Ok(applied)
+        guarded.map_err(SyncError::io)?;
+        outcome.unwrap_or_else(|| Err(SyncError::io("The merge did not run")))
     }
 
     // ----- conflicts -----
@@ -1048,6 +1166,12 @@ impl GithubSync {
             .map(|text| FileText { text })
             .ok_or_else(|| SyncError::invalid("That file is not text"))
     }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Throw-away repositories left behind by a crash.

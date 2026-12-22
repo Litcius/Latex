@@ -17,6 +17,9 @@ fn remote_changes_are_fast_forwarded() {
     assert_eq!(status.state, SyncState::Idle, "{status:?}");
     assert_eq!(env.read("main.tex"), "theirs\r\n");
     assert_eq!(env.read("sub/new.tex"), "n\n");
+    let mut changed = lock(&env.recorder.changed).clone();
+    changed.sort();
+    assert_eq!(changed, ["main.tex", "sub/new.tex"]);
     assert_eq!(*lock(&env.recorder.snapshots), 1);
     assert_eq!(env.remote_commits(), 2);
     env.push_elsewhere(&[("sub/new.tex", None)]);

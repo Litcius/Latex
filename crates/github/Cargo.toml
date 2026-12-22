@@ -5,6 +5,10 @@ edition = "2021"
 rust-version = "1.88"
 publish = false
 
+[features]
+# Lets the development server talk to a fake GitHub on loopback.
+test-endpoints = []
+
 [dependencies]
 fastrand = "2"
 git2 = { version = "0.22", default-features = false, features = ["https", "vendored-libgit2"] }

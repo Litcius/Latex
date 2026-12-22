@@ -1,9 +1,33 @@
-use litcius_devserver::{serve, Config};
+//! Development and end-to-end test server.
+//!
+//! GitHub flags (this binary only, never the desktop application):
+//!
+//! * `--mock-github`: a built-in fake GitHub. Repositories are local bare
+//!   repositories in `<data-dir>/mock-github`, tokens stay in memory and no
+//!   request leaves the computer. The device flow is authorized on the first
+//!   poll, and the personal token `ghp_mock_token_for_tests` is accepted.
+//! * `--github-api URL --github-remote-base URL`: another loopback fake (Git
+//!   base: `http://127.0.0.1:PORT/...` or `file:///...`). Implies memory tokens.
+//! * `--github-memory-tokens`: do not use the OS credential store.
+//!
+//! With `--mock-github`, `POST /rpc/{name}` (same token header) also accepts:
+//!
+//! * `mockGithubSetOnline {"online": false}`: API and repositories unreachable.
+//!   After going online again call `syncNow` rather than waiting for the retry.
+//! * `mockGithubDevice {"outcome": "pending"|"authorized"|"denied"|"expired"}`.
+//! * `mockGithubPush {"repo": "name", "files": [{"path": "main.tex",
+//!   "text": "..."}], "message": "..."}`: a commit from "another device"
+//!   (`"text": null` deletes). Returns `{"commit"}`. Then call `syncNow`.
+//! * `mockGithubRead {"repo": "name"}` returns `{"private", "commits":
+//!   [messages, newest first], "files": {path: text or null}}`.
+
+use litcius_devserver::{serve_with, Config, Github, Target};
 
 const USAGE: &str = "usage: litcius-devserver [--port N] [--token T] [--origin URL] \
-[--static DIR] [--data-dir DIR]\nThe token may also come from LITCIUS_TOKEN.";
+[--static DIR] [--data-dir DIR] [--mock-github | --github-api URL --github-remote-base URL] \
+[--github-memory-tokens]\nThe token may also come from LITCIUS_TOKEN.";
 
-fn parse() -> Result<(Config, litcius_core::CoreOptions), String> {
+fn parse() -> Result<(Config, litcius_core::CoreOptions, Github), String> {
     let mut config = Config {
         token: std::env::var("LITCIUS_TOKEN").unwrap_or_default(),
         origin: None,
@@ -11,6 +35,8 @@ fn parse() -> Result<(Config, litcius_core::CoreOptions), String> {
         port: 0,
     };
     let mut options = litcius_core::CoreOptions::default();
+    let mut github = Github::default();
+    let (mut api, mut git, mut mock) = (None, None, false);
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or(format!("{flag} needs a value"));
@@ -20,22 +46,32 @@ fn parse() -> Result<(Config, litcius_core::CoreOptions), String> {
             "--origin" => config.origin = Some(value()?.trim_end_matches('/').to_string()),
             "--static" => config.static_dir = Some(value()?.into()),
             "--data-dir" => options.data_dir = value()?.into(),
+            "--mock-github" => mock = true,
+            "--github-api" => api = Some(value()?),
+            "--github-remote-base" => git = Some(value()?),
+            "--github-memory-tokens" => github.memory_tokens = true,
             _ => return Err(format!("unknown argument {flag}")),
         }
     }
     if config.token.is_empty() {
         return Err("a token is required".into());
     }
-    Ok((config, options))
+    github.target = match (mock, api, git) {
+        (false, None, None) => Target::Real,
+        (true, None, None) => Target::Mock,
+        (false, Some(api), Some(git)) => Target::Local { api, git },
+        _ => return Err("use --mock-github, or --github-api with --github-remote-base".into()),
+    };
+    Ok((config, options, github))
 }
 
 #[tokio::main]
 async fn main() {
-    let (config, options) = parse().unwrap_or_else(|e| {
+    let (config, options, github) = parse().unwrap_or_else(|e| {
         eprintln!("{e}\n{USAGE}");
         std::process::exit(2);
     });
-    match serve(config, options).await {
+    match serve_with(config, options, github).await {
         Ok((port, server)) => {
             println!("litcius-devserver ready on http://127.0.0.1:{port}");
             if let Err(e) = server.await {

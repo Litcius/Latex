@@ -1,6 +1,5 @@
 //! Wire types of the contract and the traits the application provides.
 
-use std::any::Any;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -132,16 +131,23 @@ pub trait ProjectRoots: Send + Sync {
     fn project_root(&self, project_id: &str) -> Option<PathBuf>;
 }
 
+/// Takes the snapshot that precedes a merge. An error aborts the merge.
+pub type TakeSnapshot<'a> = dyn FnMut() -> Result<(), String> + 'a;
+
 /// Protects the working files while a merge changes them.
 pub trait MergeGuard: Send + Sync {
-    /// Takes a snapshot. An error aborts the merge before anything is written.
-    /// Runs while the value from [`Self::lock_writes`] is held.
-    fn snapshot_before_merge(&self, project_id: &str, root: &Path) -> Result<(), String>;
+    /// Runs `merge` once with saves to the project blocked. `merge` calls the
+    /// snapshot function before its first write; taking it must not try to
+    /// block saves again. An error means `merge` could not be run.
+    fn guard_merge(
+        &self,
+        project_id: &str,
+        root: &Path,
+        merge: &mut dyn FnMut(&mut TakeSnapshot<'_>),
+    ) -> Result<(), String>;
 
-    /// Optionally blocks saves to the project while the returned value lives.
-    fn lock_writes(&self, _project_id: &str) -> Option<Box<dyn Any>> {
-        None
-    }
+    /// Project-relative paths a merge wrote or removed.
+    fn files_changed(&self, _project_id: &str, _paths: &[String]) {}
 }
 
 /// Receives `syncChanged` events. Called from background threads, sometimes

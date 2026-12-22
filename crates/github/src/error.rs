@@ -20,7 +20,7 @@ pub struct SyncError {
     pub code: ErrorCode,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
+    pub detail: Option<serde_json::Value>,
 }
 
 impl SyncError {
@@ -36,6 +36,11 @@ impl SyncError {
         Self::new(ErrorCode::InvalidInput, message)
     }
 
+    /// Sign-in is missing or was rejected; the UI reacts to the detail.
+    pub fn auth_required(message: impl Into<String>) -> Self {
+        Self::invalid(message).with_detail(serde_json::json!({ "reason": "authRequired" }))
+    }
+
     pub fn io(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Io, message)
     }
@@ -45,7 +50,7 @@ impl SyncError {
     }
 
     #[must_use]
-    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+    pub fn with_detail(mut self, detail: impl Into<serde_json::Value>) -> Self {
         self.detail = Some(detail.into());
         self
     }

@@ -29,6 +29,10 @@ pub struct Behaviour {
     pub polls: VecDeque<Value>,
     /// Report success without creating the bare repository.
     pub create_missing: bool,
+    /// Create the repository but answer with a server error.
+    pub lose_create_reply: bool,
+    /// What `GET /repos/...` says about the creation time.
+    pub created_at: String,
     /// Redirect every request to this base URL.
     pub redirect_to: Option<String>,
     pub expires_in: u64,
@@ -64,6 +68,7 @@ impl Server {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let behaviour = Arc::new(Mutex::new(Behaviour {
             expires_in: 900,
+            created_at: "2999-01-01T00:00:00Z".into(),
             ..Behaviour::default()
         }));
         let (shared, base) = (behaviour.clone(), url.clone());
@@ -143,7 +148,7 @@ fn handle(mut stream: TcpStream, behaviour: &Mutex<Behaviour>, base: &str, remot
         reader.read_exact(&mut body).unwrap();
     }
     let authorization = header("authorization");
-    let (redirect, create_missing, expires_in) = {
+    let (redirect, create_missing, expires_in, lose, created_at) = {
         let mut b = lock(behaviour);
         b.requests.push(Request {
             method: method.clone(),
@@ -151,7 +156,13 @@ fn handle(mut stream: TcpStream, behaviour: &Mutex<Behaviour>, base: &str, remot
             authorization: authorization.clone(),
             body: body.clone(),
         });
-        (b.redirect_to.clone(), b.create_missing, b.expires_in)
+        (
+            b.redirect_to.clone(),
+            b.create_missing,
+            b.expires_in,
+            std::mem::take(&mut b.lose_create_reply),
+            b.created_at.clone(),
+        )
     };
     if let Some(other) = redirect {
         let location = format!("Location: {other}{path}\r\n");
@@ -185,12 +196,21 @@ fn handle(mut stream: TcpStream, behaviour: &Mutex<Behaviour>, base: &str, remot
             if !create_missing {
                 super::init_bare(&dir);
             }
+            if lose {
+                return send(&mut stream, "502 Bad Gateway", &json!({}));
+            }
             send(
                 &mut stream,
                 "201 Created",
                 &json!({"name": name, "owner": {"login": "alice"}}),
             );
         }
+        ("GET", _) if bearer && route.starts_with("/repos/alice/") => send(
+            &mut stream,
+            "200 OK",
+            &json!({"name": &route[13..], "owner": {"login": "alice"},
+                "private": true, "created_at": created_at}),
+        ),
         ("POST", "/login/device/code") => send(
             &mut stream,
             "200 OK",

@@ -28,7 +28,7 @@ fn zip_err(e: zip::result::ZipError) -> CoreError {
 fn ignored(parts: &[&str]) -> bool {
     parts
         .iter()
-        .any(|p| *p == "__MACOSX" || *p == ".DS_Store" || *p == ".git")
+        .any(|p| *p == "__MACOSX" || *p == ".DS_Store" || p.eq_ignore_ascii_case(".git"))
         || parts
             .windows(2)
             .any(|w| w == [".litcius", "build"] || w == [".litcius", "trash"])

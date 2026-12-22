@@ -1,0 +1,14 @@
+[package]
+name = "litcius-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# Development server only: a fake GitHub on loopback.
+test-endpoints = ["litcius-github/test-endpoints"]
+
+[dependencies]
+litcius-core = { path = "../core" }
+litcius-github = { path = "../github" }
+serde_json.workspace = true

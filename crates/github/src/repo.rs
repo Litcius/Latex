@@ -16,6 +16,8 @@ use git2::{
 
 use crate::error::{ErrorCode, Result, SyncError};
 
+/// The same prefix as the core's temporary files.
+const TEMP_PREFIX: &str = ".litcius-tmp-";
 const LINK: u32 = 0o120_000;
 const GITLINK: u32 = 0o160_000;
 const FILE: u32 = 0o100_644;
@@ -259,7 +261,8 @@ impl Scan<'_> {
         for item in fs::read_dir(dir)? {
             let item = item?;
             let name = item.file_name();
-            if name.eq_ignore_ascii_case(".git") {
+            if name.eq_ignore_ascii_case(".git") || name.to_string_lossy().starts_with(TEMP_PREFIX)
+            {
                 continue;
             }
             let Some(name_bytes) = os_bytes(&name) else {
@@ -577,7 +580,7 @@ fn write_atomic(root: &Path, relative: &Path, bytes: &[u8], mode: u32) -> Result
         }
     }
     let mut temp = tempfile::Builder::new()
-        .prefix(".litcius-sync-")
+        .prefix(TEMP_PREFIX)
         .tempfile_in(&dir)?;
     temp.write_all(bytes)?;
     #[cfg(unix)]
@@ -604,7 +607,8 @@ pub(crate) fn apply(
     root: &Path,
     from: &Files,
     to: &Files,
-    snapshot: &dyn Fn() -> Result<()>,
+    snapshot: &mut dyn FnMut() -> Result<()>,
+    written: &mut Vec<String>,
 ) -> Result<Applied> {
     let mut changes = Vec::new();
     let paths: HashSet<&Vec<u8>> = from.keys().chain(to.keys()).collect();
@@ -656,6 +660,7 @@ pub(crate) fn apply(
                     return Ok(Applied::Changed(change.name.clone()));
                 }
                 fs::remove_file(root.join(&change.path))?;
+                written.push(change.name.clone());
                 for dir in change.path.ancestors().skip(1) {
                     if dir.as_os_str().is_empty() || fs::remove_dir(root.join(dir)).is_err() {
                         break;
@@ -668,6 +673,7 @@ pub(crate) fn apply(
                 }
                 let blob = repo.find_blob(entry.id)?;
                 write_atomic(root, &change.path, blob.content(), entry.mode)?;
+                written.push(change.name.clone());
             }
         }
     }
@@ -696,7 +702,7 @@ const IGNORED: &[&str] = &[
     "*.ind",
     ".litcius/build/",
     ".litcius/trash/",
-    ".litcius-sync-*",
+    ".litcius-tmp-*",
 ];
 
 /// Appends the missing build-output entries to `.gitignore`.

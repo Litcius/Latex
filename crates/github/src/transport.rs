@@ -10,8 +10,8 @@ use std::io::Write as _;
 use std::path::Path;
 
 use git2::{
-    AutotagOption, Cred, CredentialType, ErrorClass, ErrorCode, FetchOptions, Oid, ProxyOptions,
-    PushOptions, RemoteCallbacks, RemoteRedirect, Repository, RepositoryInitOptions,
+    AutotagOption, Cred, CredentialType, Direction, ErrorClass, ErrorCode, FetchOptions, Oid,
+    ProxyOptions, PushOptions, RemoteCallbacks, RemoteRedirect, Repository, RepositoryInitOptions,
 };
 use tempfile::TempDir;
 
@@ -142,6 +142,22 @@ impl<'a> Shadow<'a> {
         drop(options);
         result.map_err(|e| self.classify(&e, asked.get()))?;
         Ok(self.repo.refname_to_id(tracking).ok())
+    }
+
+    /// Whether the remote has no refs at all.
+    pub fn is_empty(&self) -> Result<bool, RemoteError> {
+        let asked = Cell::new(0);
+        let mut remote = self.repo.remote_anonymous(&self.url)?;
+        let mut proxy = ProxyOptions::new();
+        proxy.auto();
+        let connection = remote
+            .connect_auth(Direction::Fetch, Some(self.callbacks(&asked)), Some(proxy))
+            .map_err(|e| self.classify(&e, asked.get()))?;
+        let empty = connection
+            .list()
+            .map_err(|e| self.classify(&e, asked.get()))?
+            .is_empty();
+        Ok(empty)
     }
 
     /// Copies the commits fetched up to `remote` into the project repository.

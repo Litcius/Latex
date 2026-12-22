@@ -460,6 +460,32 @@ impl Core {
         s.restore(&p.root, &self.generated(&p), snapshot)
     }
 
+    /// The folder of an open project.
+    pub fn project_root(&self, id: &str) -> Option<PathBuf> {
+        lock(&self.projects).get(id).map(|p| p.root.clone())
+    }
+
+    /// Runs `body` while no save, rename, delete or restore can touch the
+    /// project. `body` receives a function that snapshots it, and must not call
+    /// other operations that modify the project.
+    pub fn with_writes_locked<T>(
+        &self,
+        id: &str,
+        body: impl FnOnce(&dyn Fn(&str) -> Result<Snapshot>) -> T,
+    ) -> Result<T> {
+        let (p, s) = self.snapshots(id)?;
+        let _g = lock(&p.write_lock);
+        let snapshot = |label: &str| {
+            s.create(
+                &p.root,
+                &self.generated(&p),
+                Some(label.to_string()),
+                SnapshotReason::Auto,
+            )
+        };
+        Ok(body(&snapshot))
+    }
+
     pub fn recovery_save(
         &self,
         id: &str,

@@ -36,6 +36,14 @@ pub(crate) struct ProjectState {
     pub last_synced_at: Option<u64>,
     pub conflict: Option<ConflictState>,
     pub skipped: Vec<String>,
+    /// A repository creation whose outcome is not known yet.
+    pub creating: Option<Creating>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Creating {
+    pub name: String,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -118,10 +118,59 @@ fn a_failed_push_after_creation_resumes() {
 }
 
 #[test]
+fn a_lost_reply_to_creation_is_recovered_only_when_safe() {
+    let lost = || {
+        let env = Env::new(Transport::File);
+        env.sync.set_token(TOKEN).unwrap();
+        env.write("main.tex", "x\n");
+        lock(&env.server.behaviour).lose_create_reply = true;
+        let error = env.sync.connect(P, "paper", true).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Io);
+        env
+    };
+    // Ours: empty, private and new.
+    let env = lost();
+    let status = env.sync.connect(P, "paper", true).unwrap();
+    assert_eq!(status.state, SyncState::Idle, "{status:?}");
+    assert_eq!(env.remote_commits(), 1);
+
+    // Older than the attempt.
+    let env = lost();
+    lock(&env.server.behaviour).created_at = "2001-01-01T00:00:00Z".into();
+    let error = env.sync.connect(P, "paper", true).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Exists);
+
+    // Not empty.
+    let env = lost();
+    let bare = env.bare();
+    let who = git2::Signature::now("Bob", "bob@example.org").unwrap();
+    let tree = bare
+        .find_tree(bare.treebuilder(None).unwrap().write().unwrap())
+        .unwrap();
+    bare.commit(Some("refs/heads/other"), &who, &who, "x", &tree, &[])
+        .unwrap();
+    let error = env.sync.connect(P, "paper", true).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Exists);
+
+    // Never attempted by us: a plain name clash stays one.
+    let env = Env::new(Transport::File);
+    env.sync.set_token(TOKEN).unwrap();
+    init_bare(&env.bare_path());
+    for _ in 0..2 {
+        let error = env.sync.connect(P, "paper", true).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Exists);
+    }
+}
+
+#[test]
 fn needs_a_sign_in() {
     let env = Env::new(Transport::File);
     let error = env.sync.connect(P, "paper", true).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidInput);
+    let reason = serde_json::json!({"reason": "authRequired"});
+    assert_eq!(error.detail, Some(reason.clone()));
+    let rejected = env.sync.set_token("ghp_nope").unwrap_err();
+    assert_eq!(rejected.detail, Some(reason));
     assert!(!env.root().join(".git").exists());
 }
 

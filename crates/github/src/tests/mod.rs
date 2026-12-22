@@ -7,7 +7,6 @@ mod schedule;
 mod security;
 mod server;
 
-use std::any::Any;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -83,6 +82,7 @@ type Hook = Box<dyn FnMut() -> std::result::Result<(), String> + Send>;
 pub struct Recorder {
     pub events: Mutex<Vec<SyncStatus>>,
     pub snapshots: Mutex<u32>,
+    pub changed: Mutex<Vec<String>>,
     pub on_snapshot: Mutex<Option<Hook>>,
 }
 
@@ -96,15 +96,23 @@ impl ProjectRoots for Roots {
 }
 
 impl MergeGuard for Recorder {
-    fn snapshot_before_merge(&self, _: &str, _: &Path) -> std::result::Result<(), String> {
-        *lock(&self.snapshots) += 1;
-        match lock(&self.on_snapshot).as_mut() {
-            Some(hook) => hook(),
-            None => Ok(()),
-        }
+    fn guard_merge(
+        &self,
+        _: &str,
+        _: &Path,
+        merge: &mut dyn FnMut(&mut TakeSnapshot<'_>),
+    ) -> std::result::Result<(), String> {
+        merge(&mut || {
+            *lock(&self.snapshots) += 1;
+            match lock(&self.on_snapshot).as_mut() {
+                Some(hook) => hook(),
+                None => Ok(()),
+            }
+        });
+        Ok(())
     }
-    fn lock_writes(&self, _: &str) -> Option<Box<dyn Any>> {
-        Some(Box::new(()))
+    fn files_changed(&self, _: &str, paths: &[String]) {
+        lock(&self.changed).extend_from_slice(paths);
     }
 }
 

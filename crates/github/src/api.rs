@@ -86,6 +86,20 @@ pub(crate) struct CreatedRepo {
 }
 
 #[derive(Debug, Deserialize)]
+pub(crate) struct ExistingRepo {
+    pub name: String,
+    pub owner: Owner,
+    pub private: bool,
+    pub created_at: String,
+}
+
+/// A creation that failed: whether GitHub may have created it anyway.
+pub(crate) struct CreateFailed {
+    pub error: SyncError,
+    pub unknown: bool,
+}
+
+#[derive(Debug, Deserialize)]
 pub(crate) struct Owner {
     pub login: String,
 }
@@ -147,7 +161,7 @@ impl Api {
             let body: Value = response.body_mut().read_json().unwrap_or(Value::Null);
             let detail = scrub(&format!("HTTP {status}: {body}"), token);
             let error = match status {
-                401 => SyncError::invalid("GitHub rejected the token"),
+                401 => SyncError::auth_required("GitHub rejected the token"),
                 403 | 429 => SyncError::io("GitHub refused the request (permission or rate limit)"),
                 404 => SyncError::not_found("Not found on GitHub"),
                 422 if body.to_string().contains("already exists") => SyncError::new(
@@ -157,7 +171,11 @@ impl Api {
                 422 => SyncError::invalid("GitHub rejected the request"),
                 _ => SyncError::io("GitHub request failed"),
             };
-            return Err(error.with_detail(detail));
+            // The sign-in reason must survive for the UI.
+            return Err(match error.detail {
+                Some(_) => error,
+                None => error.with_detail(detail),
+            });
         }
         response.body_mut().read_json().map_err(|e| {
             SyncError::io("Unexpected reply from GitHub").with_detail(scrub(&e.to_string(), token))
@@ -178,7 +196,12 @@ impl Api {
         Ok(user)
     }
 
-    pub fn create_repo(&self, token: &Token, name: &str, private: bool) -> Result<CreatedRepo> {
+    pub fn create_repo(
+        &self,
+        token: &Token,
+        name: &str,
+        private: bool,
+    ) -> std::result::Result<CreatedRepo, CreateFailed> {
         let response = self
             .agent
             .post(format!("{}/user/repos", self.endpoints.api))
@@ -186,6 +209,26 @@ impl Api {
             .header("Accept", "application/vnd.github+json")
             .header("Content-Type", "application/json")
             .send(json!({ "name": name, "private": private, "auto_init": false }).to_string());
+        // Only a 4xx answer proves that nothing was created.
+        let refused = response
+            .as_ref()
+            .is_ok_and(|r| r.status().is_client_error());
+        Self::read(response, Some(token)).map_err(|error| CreateFailed {
+            error,
+            unknown: !refused,
+        })
+    }
+
+    pub fn repo(&self, token: &Token, owner: &str, name: &str) -> Result<ExistingRepo> {
+        if !valid_part(owner) || !valid_part(name) {
+            return Err(SyncError::invalid("Invalid repository name"));
+        }
+        let response = self
+            .agent
+            .get(format!("{}/repos/{owner}/{name}", self.endpoints.api))
+            .header("Authorization", format!("Bearer {}", token.expose()))
+            .header("Accept", "application/vnd.github+json")
+            .call();
         Self::read(response, Some(token))
     }
 
