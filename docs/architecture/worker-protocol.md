@@ -1,8 +1,9 @@
 # Computation worker protocol 1.0
 
 The contract between the Data Analysis host and the Python worker (`worker/`, package
-`litcius_worker`). The pipeline configuration schema is
-`worker/litcius_worker/pipeline.schema.json`.
+`litcius_worker`). The configuration schemas are `pipeline.schema.json` and `plot.schema.json` in
+`worker/litcius_worker/`. Within major version 1, methods and fields are only added; the host should
+use `methods` from the handshake and ignore unknown result fields.
 
 The worker is a separate process, **not a sandbox**. It runs with the user's rights and reads and
 writes whatever absolute paths the host sends. It opens no network connection and runs no code from
@@ -18,6 +19,9 @@ data files, pipelines or expressions. Running the user's own Python code is not 
   `{"event":"fatal","error":{"code":"runtime.missing_dependency","message":"…"}}`, exit status 3.
   A missing interpreter or a crash is the host's to detect (spawn failure, closed pipe, exit status).
 * A request line is at most 4 MiB.
+* Start-up takes about 2 s on the development machine (SciPy and Matplotlib are loaded before the
+  first request is read). The first start of an installation can take much longer while Matplotlib
+  builds its font cache.
 
 ## 2. Messages
 
@@ -105,9 +109,10 @@ A mostly numeric column is settled only by `columnTypes`.
   external links are not followed. DTD or entity declarations and UTF-16 parts are refused.
 * JSON: an array of flat objects, or an object of equal-length arrays.
 * Not supported: MAT, HDF5, Parquet, NumPy and pickle files (`import.unsupported` or `import.binary`).
-* Limits: 64 MiB per file; 1,000,000 rows, 2,000 columns, 5,000,000 cells per table; 32,768
-  characters per cell; XLSX 2,000 parts and 256 MiB unpacked; 64 open datasets with 20,000,000
-  cells together. Memory is several hundred bytes per cell, so the largest tables need gigabytes.
+* Limits: 64 MiB per file; 1,000,000 rows, 2,000 columns, 2,000,000 cells per table; 32,768
+  characters per cell; XLSX 2,000 parts and 256 MiB unpacked; 64 open datasets with 6,000,000
+  cells together (every derived and residual dataset counts, so close what is not needed). See
+  section 13 for memory.
 
 ## 5. Datasets and metadata
 
@@ -202,8 +207,11 @@ names with spaces or symbols: `` `lift (N)` ``), numbers, quoted text, `true fal
 asin acos atan atan2 radians degrees floor ceil round min max ismissing where(condition, a, b)`.
 Limits: 2,000 characters, 200 nodes, depth 32, at most 32 operators in one unparenthesised chain,
 50,000,000 node evaluations. Arithmetic is in doubles. Missing propagates (`and`/`or` follow
-three-valued logic). Division by zero, domain errors and overflow give missing and are reported per
-row.
+three-valued logic). Division by zero, domain errors, overflow, underflow to zero and results that are
+not a number give missing for that row. Each reason appears in the step's `flagged` as
+`error: <reason>` with `count` and `ranges`, and as an `expression.row_error` warning with `count`.
+The dataset is still returned, even if every row failed; hosts must show these counts. `filter`
+rows with such an error are "undefined" and follow `onMissing` (an error by default).
 
 ## 8. Analysis
 
@@ -251,7 +259,95 @@ digits, kept with trailing zeros, and without them the full double is written. `
 in canonical JSON. The host still checks reserved macro names and workspace-wide collisions, and
 generates the `.tex` file.
 
-## 9. Records and manifests
+## 9. Curve fitting and statistical tests
+
+`analysis.fit {datasetId, model: exponential|logarithmic|power|custom, y, x, expression?,
+parameters?: [{name, start?, min?, max?}], weights?, missing?, confidence?, maxEvaluations? (2000),
+values?, valuesPath?}`
+
+| Model | Formula | Starting values |
+| --- | --- | --- |
+| `exponential` | `a * exp(b * x)` | derived from a fit on logarithms if y has one sign, else required |
+| `logarithmic` | `a + b * ln(x)` | derived |
+| `power` | `a * x ** b` | as exponential; x must be positive |
+| `custom` | `expression` over the columns in `x` and the named parameters | required for every parameter |
+
+Custom models use numbers, names, `pi e`, `+ - * / **` and `sqrt exp ln log10 abs sin cos tan asin
+acos atan`. Derivatives are analytic. The solver is SciPy least squares (Levenberg-Marquardt, trust
+region when bounded). The result is like a regression (`coefficients` with `atBound`, `covariance`,
+`correlation?`, `rSquared?` as a description only, `residualsDatasetId`, `quantities`, `record`) plus
+`convergence {converged, status, message, functionEvaluations, startingValues,
+startingValuesSource, relativeOffset, optimality, solver}`. Weights mean the same as for regression.
+
+There is no partial result. `fit.not_converged` (details `convergence.lastValues`),
+`fit.unidentifiable`, `fit.invalid_start`, `fit.no_start`, `fit.domain`, `fit.failed` and
+`fit.unsupported_model` leave no dataset and write nothing. Only a local minimum is found. At most
+20 parameters and 200,000 points.
+
+`analysis.test {datasetId, test, confidence?, ...}`
+
+| `test` | Input | Effect sizes (interval) |
+| --- | --- | --- |
+| `t_one_sample` | `column, mu?, alternative?` | Cohen d, Hedges g (noncentral t) |
+| `t_two_sample` | samples, `equalVariances?` (false: Welch), `alternative?` | pooled d, g (noncentral t) |
+| `t_paired` | `columns: [a, b], alternative?` | d_z, g (noncentral t) |
+| `anova_oneway` | samples | eta squared (noncentral F), omega squared |
+| `chi_square_goodness` | `column` (counts), `expected?` column | Cohen w |
+| `chi_square_independence` | `columns` (two categorical) | Cramer V |
+| `normality` | `column, method?: shapiro\|dagostino` | skewness, excess kurtosis |
+| `mann_whitney` | samples, `alternative?` | rank-biserial (approximate) |
+| `wilcoxon` | `columns: [a, b], alternative?` | matched rank-biserial (approximate) |
+| `kruskal_wallis` | samples | epsilon squared (no interval) |
+
+"samples" is `column` with `group`, or `columns` (one sample each). Results have `statisticName,
+statistic, degreesOfFreedom?, pValue, n, effectSizes, excluded, assumptions, warnings,
+interpretation`, and where defined `estimate`, `estimateMeaning`, `confidenceInterval`. Missing
+values are excluded and listed. The worker never labels a result by a significance threshold; hosts
+should not either. No correction for multiple comparisons and no post-hoc tests exist.
+
+## 10. Plots
+
+`plot.schema`, `plot.validate {config}`, and `plot.render {config, datasets: {name: datasetId},
+outputs: [{format: pdf|svg|png|pgfplots|csv, path}]}`, which returns `files [{format, path, sha256,
+size}]`, `series`, `fits`, `warnings`, `fonts`, `record`.
+
+```json
+{"schemaVersion": "1.0", "size": {"width": 120, "height": 90}, "dpi": 300,
+ "font": {"size": 9}, "layout": {"rows": 1, "columns": 1}, "nonPositiveOnLog": "error",
+ "panels": [{"x": {"label": "Angle of attack"}, "y": {"label": "$C_L$"}, "grid": true,
+             "legend": "upper left",
+             "series": [{"type": "fit", "data": "d", "x": "alpha_deg", "y": "cl", "model": "linear",
+                         "band": "confidence", "label": "fit"}]}]}
+```
+
+* Sizes are millimetres. Series types: `line, scatter, errorbar, bar, histogram, box, heatmap,
+  contour, fit, residuals`; the schema lists their fields. A spectrum is drawn as a `line` of
+  computed data; no Fourier transform is provided.
+* Axis labels get the unit of the plotted columns. Mixed units on one axis are refused
+  (`plot.unit_mismatch`).
+* `series[i]`: `plotted`, `dropped` (`missing`, `nonFinite`, `nonPositiveOnLog`, each with count and
+  rows) and `outOfRange` (outside stated axis limits: clipped in the figure, kept in the CSV).
+  Non-positive data on a log axis is `plot.non_positive_on_log` unless `nonPositiveOnLog` is
+  `exclude`.
+* Fit bands are pointwise, over the data range only. A `prediction` band needs an unweighted fit.
+* The CSV holds what was drawn: points, fitted curves with band limits, histogram bins, box
+  statistics and grid cells.
+* Labels are plain text; `$...$` holds mathematics from a fixed set of commands (`plot.math`).
+* `pgfplots` output is a `tikzpicture` for `\usepackage{pgfplots}` with `\pgfplotsset{compat=1.18}`
+  (TikZ/PGF source; there is no separate binary PGF export). It is limited to 20,000 points. Its
+  layout is close to, not identical with, the other formats. Non-Latin labels need XeLaTeX or
+  LuaLaTeX with a suitable font (`plot.pgfplots_unicode`).
+* **Fonts.** DejaVu Sans (shipped with Matplotlib) unless `font.family` (installed) or `font.file`
+  (absolute `.ttf` path) is given. Characters it lacks, such as Hangul, are taken from NanumGothic,
+  Malgun Gothic, AppleGothic or Noto if installed as TrueType; otherwise `plot.missing_glyphs`.
+  PDF embeds TrueType fonts, SVG draws glyphs as paths. `fonts` records file names and hashes.
+* **Determinism.** No timestamps; the same data, configuration, fonts and library versions give the
+  same bytes on one machine. Identity across platforms is not claimed for figures.
+* All files are rendered before any is written; a refused plot writes nothing. A write error part way
+  can leave earlier files of the same request.
+* Limits: 36 panels, 200,000 plotted values, 60 million PNG pixels, 250,000 grid cells.
+
+## 11. Records and manifests
 
 `record`: `generator {name, version}`, `protocolVersion`, `libraries`, `method`, `configuration`,
 `inputs`, `units: [{column, unit}]`, `outputHash?`, and `generation: {generator, configuration}`.
@@ -262,7 +358,7 @@ source hash, or for derived data the canonical `tableHash` and lineage.
 Units and other per-column facts are lists, never objects keyed by column name, because manifests
 reject keys such as `token` or `password`. The host must keep that property.
 
-## 10. Error codes
+## 12. Error codes
 
 Codes are stable; messages are for people and may change.
 
@@ -275,15 +371,32 @@ Codes are stable; messages are for people and may change.
 | Data | `dataset.not_found`; `data.unknown_column`, `.not_numeric`; `metadata.invalid` |
 | Pipeline | `pipeline.invalid`, `.column_exists`, `.missing_predicate`, `.type`, `.no_values`, `.zero_variance`, `.duplicate_x`, `.unknown_input`; `expression.invalid`, `.type`; `unit.unknown`, `.incompatible`, `.mismatch`, `.missing` |
 | Analysis | `analysis.no_data`, `.too_few_points`, `.rank_deficient`, `.zero_variance`, `.missing_values`, `.invalid_weights`; `values.name`, `.unknown_quantity`, `.duplicate_macro`, `.non_finite` |
+| Fitting and tests | `fit.not_converged`, `.unidentifiable`, `.invalid_start`, `.no_start`, `.domain`, `.failed`, `.unsupported_model`; `analysis.invalid_counts` |
+| Plots | `plot.invalid`, `.unit_mismatch`, `.non_positive_on_log`, `.no_data`, `.math`, `.font`, `.missing_glyphs`; `limit.plot` |
 | Startup | `runtime.missing_dependency` |
 
 Warning codes (in issues, step reports and results) share the prefixes above and never fail a request.
 
-## 11. Numerical validation and tests
+## 13. Memory, validation and tests
 
-`worker/tests/test_nist.py`: NIST StRD univariate sets (Lew, Lottery, Mavro, Michelson, PiDigits,
-NumAcc1-4) and linear regression (Norris, Pontius, NoInt1, NoInt2, Filip, Longley). Certified values
-come from a secondary transcription; see `worker/tests/data/nist_strd.json`.
+Peak resident memory measured on Linux x86-64 (includes about 150 MB after start-up):
+
+| Table | After open | Heaviest operation measured |
+| --- | --- | --- |
+| 200,000 x 5 (1M cells) | 290 MB | regression, 4 predictors: 530 MB |
+| 1,000,000 x 1 | 340 MB | describe: 450 MB |
+| 400,000 x 5 (2M cells) | 430 MB | regression, 4 predictors: 910 MB; filter, derive, sort: 520 MB |
+| 2,000 x 1,000 (2M cells) | 435 MB | pipeline: 475 MB |
+| 199,000 x 2 scatter, PDF, SVG, PNG, CSV | 225 MB | 340 MB |
+
+Not measured: text-heavy tables, XLSX and JSON import, many retained datasets (up to about 1 GB more
+is plausible at the 6,000,000 cell total). `limit.memory` is reported where Python can; the operating
+system may also kill the process.
+
+Validation: `test_nist.py` (univariate and linear), `test_nist_nls.py` (all 27 NIST nonlinear sets,
+both starting points, at least 6 matching digits in parameters), `test_hypothesis.py` (NIST ANOVA,
+SciPy), `test_golden.py` (output hashes every platform must reproduce). CI:
+`.github/workflows/worker.yml`.
 
 ```
 python3.13 -m venv .venv

@@ -12,7 +12,7 @@ import numpy
 import pytest
 import statsmodels.api as sm
 
-DATA = json.loads((Path(__file__).parent / "data" / "nist_strd.json").read_text())
+DATA = json.loads((Path(__file__).parent / "data" / "nist_strd.json").read_text(encoding="utf-8"))
 
 
 def digits(actual, certified):

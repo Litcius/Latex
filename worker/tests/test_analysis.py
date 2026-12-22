@@ -106,7 +106,7 @@ def test_values_document_and_record(worker):
     out = worker("analysis.regression", datasetId=dataset, model="linear", y="y", x="x", valuesPath=str(path),
                  values=[{"quantity": "coefficient:x", "name": "Slope", "digits": 4, "uncertaintyDigits": 2},
                          {"quantity": "n", "name": "SampleCount"}])
-    document = json.loads(path.read_text())
+    document = json.loads(path.read_text(encoding="utf-8"))
     assert document == out["valuesDocument"]
     slope = document["values"][0]
     assert slope["unit"] == "deg^-1" and slope["sampleCount"] == 6

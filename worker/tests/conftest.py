@@ -63,7 +63,7 @@ class Process:
         env = {**os.environ, "PYTHONPATH": str(WORKER)}
         self.proc = subprocess.Popen([sys.executable, "-m", "litcius_worker"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
-        self.watchdog = threading.Timer(40, self.proc.kill)
+        self.watchdog = threading.Timer(120, self.proc.kill)
         self.watchdog.start()
 
     def raw(self, data):

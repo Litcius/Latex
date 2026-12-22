@@ -13,13 +13,13 @@ SCHEMAS = REPO / "protocol" / "schemas" / "v1"
 
 
 def schema(name):
-    return json.loads((SCHEMAS / f"{name}.schema.json").read_text())
+    return json.loads((SCHEMAS / f"{name}.schema.json").read_text(encoding="utf-8"))
 
 
 def test_import_scope_fit_and_publishable_results(worker):
     raw = worker.tmp / "wind_tunnel.csv"
     shutil.copy(FIXTURE / "data" / "raw" / "wind_tunnel.csv", raw)
-    metadata = json.loads((FIXTURE / "data" / "metadata" / "wind_tunnel.json").read_text())
+    metadata = json.loads((FIXTURE / "data" / "metadata" / "wind_tunnel.json").read_text(encoding="utf-8"))
     opened = worker("dataset.open", path=str(raw), metadata=metadata)
     assert opened["rows"] == 25 and opened["metadata"]["synthetic"] is True
 
@@ -41,10 +41,10 @@ def test_import_scope_fit_and_publishable_results(worker):
     assert [c["estimate"] for c in fit["coefficients"]] == pytest.approx(list(reference.params))
     assert fit["n"] == 21 and fit["coefficients"][1]["unit"] == "deg^-1"
 
-    document = json.loads(values_path.read_text())
+    document = json.loads(values_path.read_text(encoding="utf-8"))
     jsonschema.validate(document, schema("values"))
     values = {v["name"]: v["value"] for v in document["values"]}
-    fixture = json.loads((FIXTURE / "results" / "values" / "aerodynamics.values.json").read_text())
+    fixture = json.loads((FIXTURE / "results" / "values" / "aerodynamics.values.json").read_text(encoding="utf-8"))
     for entry in fixture["values"]:
         assert float(values[entry["name"]]) == pytest.approx(float(entry["value"]), abs=2e-4), entry["name"]
 

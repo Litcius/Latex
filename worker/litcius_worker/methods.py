@@ -1,21 +1,23 @@
 """Request handlers. Datasets live in memory and are rebuilt by the host from configuration."""
 
 import itertools
+import os
 import platform
 from dataclasses import dataclass, field
 
+import matplotlib
 import numpy
 import openpyxl
 import scipy
 
-from . import PROTOCOL, __version__, analysis, pipeline, values
+from . import PROTOCOL, __version__, analysis, fit, hypothesis, pipeline, plot, render, values
 from .errors import WorkerError
 from .files import read_input, write_new
 from .importer import read_table
 from .table import csv_chunks, ranges, table_hash
 
 MAX_DATASETS = 64
-MAX_TOTAL_CELLS = 20_000_000
+MAX_TOTAL_CELLS = 6_000_000
 MAX_PAGE_ROWS = 1_000
 MAX_PAGE_CELLS = 100_000
 MAX_PAGE_CHARS = 4_000_000
@@ -24,7 +26,7 @@ MAX_LISTED_RANGES = 1_000
 
 def libraries():
     return {"python": platform.python_version(), "numpy": numpy.__version__, "scipy": scipy.__version__,
-            "openpyxl": openpyxl.__version__}
+            "openpyxl": openpyxl.__version__, "matplotlib": matplotlib.__version__}
 
 
 @dataclass
@@ -331,8 +333,74 @@ def analysis_regression(session, params, ctx):
     configuration = {k: v for k, v in params.items()
                      if k not in ("datasetId", "values", "valuesPath") and v is not None}
     result, residuals = analysis.regression(dataset.table, params, ctx)
+    return _finish_model(session, dataset, params, result, residuals, "regression", configuration, ctx)
+
+
+def analysis_fit(session, params, ctx):
+    dataset = session.get(_param(params, "datasetId", str))
+    configuration = {k: v for k, v in params.items()
+                     if k not in ("datasetId", "values", "valuesPath") and v is not None}
+    result, residuals, _ = fit.fit(dataset.table, params, ctx)
+    return _finish_model(session, dataset, params, result, residuals, "fit", configuration, ctx)
+
+
+def analysis_test(session, params, ctx):
+    dataset = session.get(_param(params, "datasetId", str))
+    configuration = {k: v for k, v in params.items() if k != "datasetId" and v is not None}
+    result = hypothesis.run(dataset.table, params, ctx)
+    result["record"] = _record("test", configuration, [_input(dataset, "data", ctx)], _units(dataset.table))
+    return result
+
+
+def plot_schema(session, params, ctx):
+    return {"schema": plot.schema()}
+
+
+def plot_validate(session, params, ctx):
+    plot.validate(_param(params, "config", dict))
+    return {"valid": True}
+
+
+FORMATS = ("pdf", "svg", "png", "pgfplots", "csv")
+
+
+def plot_render(session, params, ctx):
+    config = _param(params, "config", dict)
+    plot.validate(config)
+    named = _param(params, "datasets", dict)
+    datasets = {name: session.get(value) for name, value in named.items()}
+    outputs = _param(params, "outputs", list)
+    if not outputs or not all(isinstance(o, dict) and o.get("format") in FORMATS and isinstance(o.get("path"), str)
+                              for o in outputs):
+        raise WorkerError("request.invalid_params", f"'outputs' is a list of {{format: {'|'.join(FORMATS)}, path}}.")
+    if len({o["path"] for o in outputs}) != len(outputs):
+        raise WorkerError("request.invalid_params", "Each output needs its own path.")
+    for output in outputs:
+        if os.path.lexists(output["path"]):
+            raise WorkerError("file.exists", "An output file already exists; the worker never overwrites.")
+    scene = plot.Scene(config, {n: d.table for n, d in datasets.items()}, ctx).build()
+    wanted = {o["format"] for o in outputs}
+    files, fonts = render.matplotlib_files(scene, [f for f in ("pdf", "svg", "png") if f in wanted], ctx)
+    warnings = list(scene.warnings)
+    if "pgfplots" in wanted:
+        files["pgfplots"], notes = render.pgfplots(scene, ctx)
+        warnings += notes
+    if "csv" in wanted:
+        files["csv"] = b"".join(scene.csv())
+    ctx.check()
+    written = []
+    for output in outputs:
+        digest, size = write_new(output["path"], [files[output["format"]]])
+        written.append({"format": output["format"], "path": output["path"], "sha256": digest, "size": size})
+    inputs = [_input(d, name, ctx) for name, d in datasets.items()]
+    units = [{"dataset": n, **u} for n, d in datasets.items() for u in _units(d.table)]
+    return {"files": written, "series": scene.report, "fits": scene.fits, "warnings": warnings, "fonts": fonts,
+            "record": _record("plot", config, inputs, units, {"fonts": fonts})}
+
+
+def _finish_model(session, dataset, params, result, residuals, method, configuration, ctx):
     result["quantities"] = analysis.quantities(result)
-    result["record"] = _record("regression", configuration, [_input(dataset, "data", ctx)], _units(dataset.table))
+    result["record"] = _record(method, configuration, [_input(dataset, "data", ctx)], _units(dataset.table))
     if params.get("values") is not None:
         result["valuesDocument"] = values.build(result["quantities"], params["values"])
     if params.get("valuesPath") is not None:
@@ -341,7 +409,7 @@ def analysis_regression(session, params, ctx):
         digest, size = write_new(_param(params, "valuesPath", str),
                                  [values.canonical_json(result["valuesDocument"])])
         result["written"] = {"sha256": digest, "size": size}
-    residual_set = Dataset(residuals, {**dataset.lineage, "regression": configuration})
+    residual_set = Dataset(residuals, {**dataset.lineage, method: configuration})
     result["residualsDatasetId"] = session.add(residual_set)
     return result
 
@@ -352,5 +420,6 @@ METHODS = {
     "dataset.reportRows": dataset_report_rows, "dataset.write": dataset_write, "dataset.close": dataset_close,
     "pipeline.schema": pipeline_schema, "pipeline.validate": pipeline_validate, "pipeline.run": pipeline_run,
     "analysis.describe": analysis_describe, "analysis.correlation": analysis_correlation,
-    "analysis.regression": analysis_regression,
+    "analysis.regression": analysis_regression, "analysis.fit": analysis_fit, "analysis.test": analysis_test,
+    "plot.schema": plot_schema, "plot.validate": plot_validate, "plot.render": plot_render,
 }

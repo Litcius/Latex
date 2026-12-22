@@ -12,7 +12,7 @@ from .errors import WorkerError
 TYPES = ("number", "integer", "boolean", "text")
 MAX_ROWS = 1_000_000
 MAX_COLUMNS = 2_000
-MAX_CELLS = 5_000_000
+MAX_CELLS = 2_000_000
 
 # Data values are treated as the decimal numbers they were written as.
 DEC = DecimalContext(prec=60)
@@ -76,8 +76,9 @@ def parse_cell(token, kind, decimal="."):
     if body.startswith("."):
         body = "0" + body
     mantissa, e, exponent = body.partition("e")
-    body = mantissa.rstrip(".") + e + exponent
-    return value, sign + body
+    out = sign + mantissa.rstrip(".") + e + exponent
+    # Most tokens are already canonical; keep one string rather than two.
+    return value, token if out == token else out
 
 
 def to_decimal(value, text=None):

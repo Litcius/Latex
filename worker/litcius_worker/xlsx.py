@@ -136,7 +136,9 @@ def read_xlsx(data, options, ctx):
                             count=len(errors), cells=errors[:100]))
     if len(sheets) > 1 and not chosen:
         issues.append(issue("import.sheet", "The workbook has several sheets."))
+    del rows
     names, units, body = regular_rows(iter(full), header, options, issues, ctx)
+    del full
     if empty:
         issues.append(issue("import.empty_rows", "Empty sheet rows were not imported.", count=len(empty),
                             rows=empty[:100]))

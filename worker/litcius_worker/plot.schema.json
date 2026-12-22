@@ -1,0 +1,1324 @@
+{
+  "$id": "urn:litcius:worker:v1:plot",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "dpi": {
+      "maximum": 1200,
+      "minimum": 50,
+      "type": "integer"
+    },
+    "font": {
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        "file": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        "size": {
+          "maximum": 48,
+          "minimum": 4,
+          "type": "number"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "layout": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "maximum": 6,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rows": {
+          "maximum": 6,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "nonPositiveOnLog": {
+      "enum": [
+        "error",
+        "exclude"
+      ]
+    },
+    "panels": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "annotations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "text"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "minItems": 0,
+            "type": "array"
+          },
+          "colorbarLabel": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "column": {
+            "maximum": 5,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "columnSpan": {
+            "maximum": 6,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "grid": {
+            "type": "boolean"
+          },
+          "legend": {
+            "enum": [
+              "none",
+              "best",
+              "upper left",
+              "upper right",
+              "lower left",
+              "lower right"
+            ]
+          },
+          "row": {
+            "maximum": 5,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rowSpan": {
+            "maximum": 6,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "series": {
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "line"
+                    },
+                    "x": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "y": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "x",
+                    "y"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "scatter"
+                    },
+                    "x": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "y": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "x",
+                    "y"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "errorbar"
+                    },
+                    "x": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "xError": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "y": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "yError": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "x",
+                    "y"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "bar"
+                    },
+                    "x": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "y": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "yError": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "x",
+                    "y"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bins": {
+                      "maximum": 10000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "column": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "density": {
+                      "type": "boolean"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "histogram"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "column"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "column": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "columns": {
+                      "items": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 100,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "group": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "box"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "colormap": {
+                      "enum": [
+                        "viridis",
+                        "cividis",
+                        "gray",
+                        "coolwarm"
+                      ]
+                    },
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "heatmap"
+                    },
+                    "x": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "y": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "z": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "x",
+                    "y",
+                    "z"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "colormap": {
+                      "enum": [
+                        "viridis",
+                        "cividis",
+                        "gray",
+                        "coolwarm"
+                      ]
+                    },
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "levelCount": {
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "levels": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 100,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "contour"
+                    },
+                    "x": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "y": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "z": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "x",
+                    "y",
+                    "z"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "band": {
+                      "enum": [
+                        "none",
+                        "confidence",
+                        "prediction"
+                      ]
+                    },
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "degree": {
+                      "maximum": 20,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "expression": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "level": {
+                      "maximum": 0.9999,
+                      "minimum": 0.5,
+                      "type": "number"
+                    },
+                    "missing": {
+                      "enum": [
+                        "error",
+                        "exclude"
+                      ]
+                    },
+                    "model": {
+                      "enum": [
+                        "linear",
+                        "polynomial",
+                        "exponential",
+                        "logarithmic",
+                        "power",
+                        "custom"
+                      ]
+                    },
+                    "parameters": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "max": {
+                            "type": "number"
+                          },
+                          "min": {
+                            "type": "number"
+                          },
+                          "name": {
+                            "maxLength": 500,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "start": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 20,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "points": {
+                      "type": "boolean"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "fit"
+                    },
+                    "weights": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "column": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "constant": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "fromUncertainty": {
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "enum": [
+                            "sigma",
+                            "weight"
+                          ]
+                        },
+                        "sigma": {
+                          "enum": [
+                            "absolute",
+                            "relative"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object"
+                    },
+                    "x": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "y": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "x",
+                    "y",
+                    "model"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "against": {
+                      "enum": [
+                        "x",
+                        "fitted"
+                      ]
+                    },
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "degree": {
+                      "maximum": 20,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "expression": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "missing": {
+                      "enum": [
+                        "error",
+                        "exclude"
+                      ]
+                    },
+                    "model": {
+                      "enum": [
+                        "linear",
+                        "polynomial",
+                        "exponential",
+                        "logarithmic",
+                        "power",
+                        "custom"
+                      ]
+                    },
+                    "parameters": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "max": {
+                            "type": "number"
+                          },
+                          "min": {
+                            "type": "number"
+                          },
+                          "name": {
+                            "maxLength": 500,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "start": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 20,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "residuals"
+                    },
+                    "weights": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "column": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "constant": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "fromUncertainty": {
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "enum": [
+                            "sigma",
+                            "weight"
+                          ]
+                        },
+                        "sigma": {
+                          "enum": [
+                            "absolute",
+                            "relative"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object"
+                    },
+                    "x": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "y": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "x",
+                    "y",
+                    "model"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "x": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "max": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "scale": {
+                "enum": [
+                  "linear",
+                  "log"
+                ]
+              },
+              "unit": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "y": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "max": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "scale": {
+                "enum": [
+                  "linear",
+                  "log"
+                ]
+              },
+              "unit": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          }
+        },
+        "required": [
+          "series"
+        ],
+        "type": "object"
+      },
+      "maxItems": 36,
+      "minItems": 1,
+      "type": "array"
+    },
+    "schemaVersion": {
+      "enum": [
+        "1.0"
+      ]
+    },
+    "size": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "maximum": 600,
+          "minimum": 20,
+          "type": "number"
+        },
+        "width": {
+          "maximum": 600,
+          "minimum": 20,
+          "type": "number"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "panels"
+  ],
+  "title": "Plot configuration",
+  "type": "object"
+}

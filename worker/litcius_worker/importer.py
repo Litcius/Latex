@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import re
+from array import array
 
 from .errors import WorkerError
 from .units import TABLE as UNITS
@@ -289,10 +290,23 @@ def unique_names(raw, issues):
     return names
 
 
-def build_table(header, rows, options, issues, ctx, unit_row=None):
-    """rows: list of (line, tokens) with equal width; tokens are str or None."""
-    width = len(header)
-    check_size(len(rows), width)
+class Body:
+    """Records held by column, so that each column's tokens can be freed once converted."""
+
+    def __init__(self, width):
+        self.lines = array("l")
+        self.columns = [[] for _ in range(width)]
+
+    def add(self, line, fields):
+        self.lines.append(line)
+        for column, field in zip(self.columns, fields, strict=True):
+            column.append(field)
+
+
+def build_table(header, body, options, issues, ctx, unit_row=None):
+    """body: a Body whose tokens are str or None. It is consumed."""
+    width, count, lines = len(header), len(body.lines), body.lines
+    check_size(count, width)
     names = unique_names(header, issues)
     missing = set(options.get("missingValues", DEFAULT_MISSING))
     decimal = options.get("decimal", ".")
@@ -302,7 +316,7 @@ def build_table(header, rows, options, issues, ctx, unit_row=None):
     columns, suggested = [], []
     for j, name in enumerate(names):
         ctx.progress("types", j, width)
-        raw = [row[j] for _, row in rows]
+        raw, body.columns[j] = body.columns[j], None
         present = [t is not None and t.strip() not in missing for t in raw]
         tokens = [t for t, p in zip(raw, present) if p]
         kind, note = infer_type(tokens, decimal)
@@ -311,7 +325,7 @@ def build_table(header, rows, options, issues, ctx, unit_row=None):
         if note == "import.leading_zero":
             issues.append(issue(note, f"'{name}' has leading zeros and is kept as text.", column=name))
         elif note == "import.mostly_numeric":
-            bad = [rows[i][0] for i, t in enumerate(raw)
+            bad = [lines[i] for i, t in enumerate(raw)
                    if present[i] and parse_cell(t, "number", decimal) is None]
             issues.append(issue(note, f"'{name}' is mostly numeric; {len(bad)} values are not numbers.",
                                 "ambiguity", column=name, option="columnTypes", count=len(bad),
@@ -321,7 +335,7 @@ def build_table(header, rows, options, issues, ctx, unit_row=None):
             ctx.tick("convert", i, len(raw), 4096)
             cell = parse_cell(token, kind, decimal) if present[i] else (None, None)
             if cell is None:
-                bad.append(rows[i][0])
+                bad.append(lines[i])
                 cell = (None, None)
             values.append(cell[0])
             texts.append(cell[1])
@@ -353,13 +367,13 @@ def build_table(header, rows, options, issues, ctx, unit_row=None):
             if match:
                 suggested.append({"column": name, "unit": match.group(1)})
         columns.append(column)
-    return Table(columns, list(range(1, len(rows) + 1))), suggested
+    return Table(columns, list(range(1, count + 1))), suggested
 
 
 def regular_rows(records_iter, header, options, issues, ctx):
-    """Apply the bad-row rule; returns (header fields, units fields, [(line, fields)])."""
-    names = units = None
-    rows, bad, blank, width, cells = [], [], 0, None, 0
+    """Apply the bad-row rule; returns (header fields, units fields, Body)."""
+    names = units = body = None
+    bad, blank, width, cells = [], 0, None, 0
     for number, fields in records_iter:
         if not fields:
             blank += 1
@@ -368,6 +382,7 @@ def regular_rows(records_iter, header, options, issues, ctx):
             width = len(fields)
             if width > MAX_COLUMNS:
                 raise WorkerError("limit.table", "Too many columns.", {"maxColumns": MAX_COLUMNS})
+            body = Body(width)
             if header:
                 names = fields
                 continue
@@ -377,10 +392,10 @@ def regular_rows(records_iter, header, options, issues, ctx):
         if len(fields) != width:
             bad.append({"line": number, "fields": len(fields)})
             continue
-        rows.append((number, fields))
+        body.add(number, fields)
         cells += width
-        if len(rows) > MAX_ROWS or cells > MAX_CELLS:
-            check_size(len(rows), width)
+        if len(body.lines) > MAX_ROWS or cells > MAX_CELLS:
+            check_size(len(body.lines), width)
     if width is None:
         raise WorkerError("import.empty", "The file contains no data.")
     if bad:
@@ -396,7 +411,7 @@ def regular_rows(records_iter, header, options, issues, ctx):
         names = [f"column{j + 1}" for j in range(width)]
     if units is not None and len(units) != width:
         raise WorkerError("import.bad_rows", "The units row has a wrong field count.")
-    return names, units, rows
+    return names, units, body
 
 
 def read_delimited(data, given, ctx):
@@ -441,8 +456,9 @@ def read_delimited(data, given, ctx):
         issues.append(issue("import.decimal_or_delimiter",
                             "These may be two integer columns or one column with decimal commas.",
                             "ambiguity", option="delimiter", candidates=[",", ";"]))
-    names, unit_row, rows = regular_rows(records(text, options, ctx), options["header"], options, issues, ctx)
-    table, suggested = build_table(names, rows, options, issues, ctx, unit_row)
+    names, unit_row, body = regular_rows(records(text, options, ctx), options["header"], options, issues, ctx)
+    del text
+    table, suggested = build_table(names, body, options, issues, ctx, unit_row)
     options.setdefault("missingValues", DEFAULT_MISSING)
     return table, options, issues, {"suggestedUnits": suggested}
 
@@ -486,18 +502,22 @@ def read_json(data, given, ctx):
     if isinstance(doc, list) and doc and all(isinstance(r, dict) for r in doc):
         names = list(dict.fromkeys(k for r in doc for k in r))
         check_size(len(doc), len(names))
-        rows = [(i, [cell(r.get(n)) for n in names]) for i, r in enumerate(doc, 1)]
+        body = Body(len(names))
+        for i, r in enumerate(doc, 1):
+            body.add(i, [cell(r.get(n)) for n in names])
     elif isinstance(doc, dict) and doc and all(isinstance(v, list) for v in doc.values()):
         names = list(doc)
         lengths = {len(v) for v in doc.values()}
         if len(lengths) != 1:
             raise WorkerError("import.bad_rows", "The arrays have different lengths.")
         check_size(lengths.pop(), len(names))
-        rows = [(i, [cell(v) for v in row]) for i, row in enumerate(zip(*doc.values()), 1)]
+        body = Body(len(names))
+        for i, row in enumerate(zip(*doc.values(), strict=True), 1):
+            body.add(i, [cell(v) for v in row])
     else:
         raise WorkerError("import.unsupported", "Expected an array of objects or an object of arrays.")
     issues = []
-    table, suggested = build_table(names, rows, {**options, "decimal": "."}, issues, ctx)
+    table, suggested = build_table(names, body, {**options, "decimal": "."}, issues, ctx)
     options.setdefault("missingValues", DEFAULT_MISSING)
     return table, options, issues, {"suggestedUnits": suggested}
 

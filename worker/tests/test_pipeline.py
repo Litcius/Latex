@@ -17,7 +17,7 @@ DATA = """run,alpha,cl,temp
 
 
 def test_schema_file_matches_the_code():
-    committed = json.loads((WORKER / "litcius_worker" / "pipeline.schema.json").read_text())
+    committed = json.loads((WORKER / "litcius_worker" / "pipeline.schema.json").read_text(encoding="utf-8"))
     assert committed == pipeline.schema()
     jsonschema.Draft202012Validator.check_schema(committed)
 
@@ -41,7 +41,7 @@ def test_pipeline_is_deterministic_and_reports_rows(worker):
     steps = out["steps"]
     assert (steps[0]["rowsIn"], steps[0]["rowsOut"]) == (6, 5)
     assert steps[0]["removed"]["condition_false"] == {"count": 1, "ranges": [[6, 6]], "truncated": False}
-    assert steps[2]["flagged"]["error: domain or overflow"]["ranges"] == [[1, 1]]
+    assert steps[2]["flagged"]["error: domain error"]["ranges"] == [[1, 1]]
     assert steps[3]["flagged"]["duplicate"]["ranges"] == [[4, 4]]
     assert steps[4]["filled"]["temp"]["ranges"] == [[3, 4]]
     path = worker.tmp / "out.csv"
@@ -178,3 +178,19 @@ def test_dropping_an_uncertainty_column_is_reported(worker):
     assert out["steps"][0]["warnings"][0]["code"] == "pipeline.uncertainty_dropped"
     kept = worker("dataset.info", datasetId=dataset)["columns"][0]
     assert kept["uncertainty"] == {"column": "err"}
+
+
+@pytest.mark.parametrize("expression,reason,count", [
+    ("9 ** 9 ** 9 ** 9", "overflow", 3), ("1 / a", "division by zero", 1), ("0 ** (a - 1)", "division by zero", 2),
+    ("ln(a)", "logarithm of a non-positive number", 2), ("sqrt(a)", "domain error", 1),
+    ("(a - 2) ** 0.5", "domain error", 3), ("exp(1000 * a)", "overflow", 1), ("10 ** (-400 * a * a)", "underflow", 2),
+    ("a * 1e-200 * 1e-200", "underflow", 2), ("asin(2 * a)", "domain error", 2),
+])
+def test_row_errors_are_counted_never_hidden(worker, expression, reason, count):
+    dataset = worker.open("a\n1\n0\n-1\n")
+    out = worker.run(dataset, {"op": "derive", "name": "z", "expression": expression})
+    step = out["steps"][0]
+    assert step["flagged"][f"error: {reason}"]["count"] == count
+    warning = next(w for w in step["warnings"] if w["message"].startswith(reason))
+    assert warning["code"] == "expression.row_error" and warning["count"] == count
+    assert worker.cells(out["datasetId"], "z").count(None) >= count

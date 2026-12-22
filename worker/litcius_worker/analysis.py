@@ -289,7 +289,7 @@ def regression(table, params, ctx):
             base = [x_all[k][i] for i in complete]
             design.append(base if power == 1 else [DEC.power(v, power) for v in base])
 
-    weighted = [[DEC.multiply(w[i], column[i]) for i in range(n)] for column in design]
+    weighted = design if w_all is None else [[DEC.multiply(w[i], column[i]) for i in range(n)] for column in design]
     a = [[Decimal(0)] * p for _ in range(p)]
     b = [Decimal(0)] * p
     for r in range(p):
@@ -390,7 +390,10 @@ def regression(table, params, ctx):
         warnings.append({"code": "analysis.exact_fit",
                          "message": "The fit is exact; estimated uncertainties are zero."})
 
-    matrix = numpy.array([[float(v) for v in column] for column in design]).T
+    del weighted, series, y_all, x_all
+    matrix = numpy.empty((n, p))
+    for k, column in enumerate(design):
+        matrix[:, k] = numpy.fromiter(map(float, column), float, n)
     matrix *= numpy.sqrt(numpy.array([float(v) for v in w]))[:, None]
     norms = numpy.linalg.norm(matrix, axis=0)
     condition = float(numpy.linalg.cond(matrix / numpy.where(norms == 0, 1, norms)))

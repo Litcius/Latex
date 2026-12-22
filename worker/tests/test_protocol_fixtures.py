@@ -9,7 +9,7 @@ import pytest
 from conftest import FIXTURE, REPO
 
 FIXTURES = REPO / "protocol" / "fixtures"
-SCHEMAS = {p.name.split(".")[0]: json.loads(p.read_text())
+SCHEMAS = {p.name.split(".")[0]: json.loads(p.read_text(encoding="utf-8"))
            for p in (REPO / "protocol" / "schemas" / "v1").glob("*.json")}
 
 

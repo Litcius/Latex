@@ -13,8 +13,12 @@ class MathError(ValueError):
 
 def _finite(value):
     result = float(value)
-    if math.isinf(result) or math.isnan(result):
+    if math.isnan(result):
+        raise MathError("domain error")
+    if math.isinf(result):
         raise MathError("overflow")
+    if result == 0 and value != 0:
+        raise MathError("underflow")
     return result
 
 
@@ -23,12 +27,17 @@ def _call(operation, *args):
         raise MathError("non-finite argument")
     try:
         return _finite(operation(*[decimal.Decimal(a) for a in args]))
+    except decimal.Overflow:
+        raise MathError("overflow") from None
     except decimal.DecimalException:
-        raise MathError("domain or overflow") from None
+        raise MathError("domain error") from None
 
 
 def exp(x):
-    return _call(_D.exp, x)
+    result = _call(_D.exp, x)
+    if result == 0:
+        raise MathError("underflow")
+    return result
 
 
 def ln(x):
@@ -44,14 +53,21 @@ def log10(x):
 
 
 def power(x, y):
-    if x == 0 and y == 0:
-        return 1.0
-    return _call(_D.power, x, y)
+    if x == 0:
+        if y < 0:
+            raise ZeroDivisionError
+        return 1.0 if y == 0 else 0.0
+    result = _call(_D.power, x, y)
+    if result == 0:
+        raise MathError("underflow")
+    return result
 
 
 def platform_function(function, *args):
     """libm result rounded to 15 digits; platforms may still differ in rare boundary cases."""
     try:
         return float(format(_finite(function(*args)), ".15g"))
-    except (ValueError, OverflowError):
-        raise MathError("domain or overflow") from None
+    except OverflowError:
+        raise MathError("overflow") from None
+    except ValueError:
+        raise MathError("domain error") from None

@@ -196,6 +196,8 @@ def claim_stdout():
 
 
 def main():
+    # No display: figures are only ever written to files.
+    os.environ["MPLBACKEND"] = "Agg"
     sink = claim_stdout()
     try:
         Server(sys.stdin.buffer, sink).serve()

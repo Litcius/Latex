@@ -37,7 +37,7 @@ def test_bad_requests_do_not_kill_the_worker(process):
 
 def test_non_finite_and_surrogates_on_the_wire(process, tmp_path):
     path = tmp_path / "a.csv"
-    path.write_text("v\ninf\n1\n2\n")
+    path.write_text("v\ninf\n1\n2\n", encoding="utf-8")
     opened = process.call("1", "dataset.open", path=str(path))["result"]
     page = process.call("2", "dataset.page", datasetId=opened["datasetId"])["result"]
     assert page["rows"][0]["cells"] == ["inf"]

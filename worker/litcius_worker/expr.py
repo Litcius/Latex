@@ -108,7 +108,7 @@ class Expression:
         kind, value, position = self.take()
         if kind == "number":
             number = float(value)
-            if math.isinf(number):
+            if math.isinf(number) or (number == 0 and value.lower().partition("e")[0].strip("0.")):
                 fail("Number out of range.", position)
             return self.node("constant", number)
         if kind == "string":
@@ -167,9 +167,13 @@ class Expression:
             try:
                 value = _evaluate(self.tree, columns, i)
                 if isinstance(value, float) and math.isnan(value):
-                    value = None
+                    raise mathx.MathError("result is not a number")
             except (mathx.MathError, ZeroDivisionError, OverflowError, ValueError) as error:
-                message = "division by zero" if isinstance(error, ZeroDivisionError) else str(error)
+                message = str(error)
+                if isinstance(error, ZeroDivisionError):
+                    message = "division by zero"
+                elif message == "math domain error":
+                    message = "domain error"
                 errors.setdefault(message, []).append(i)
                 value = None
             out.append(value)
@@ -258,10 +262,11 @@ def _binary(op, a, b):
         return _finite(x + y)
     if op == "-":
         return _finite(x - y)
-    if op == "*":
-        return _finite(x * y)
-    if op == "/":
-        return _finite(x / y)
+    if op in ("*", "/"):
+        result = _finite(x * y if op == "*" else x / y)
+        if result == 0 and x != 0 and (op == "/" and not math.isinf(y) or op == "*" and y != 0):
+            raise mathx.MathError("underflow")
+        return result
     if op == "%":
         return x % y
     return mathx.power(x, y)

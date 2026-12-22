@@ -77,10 +77,10 @@ def schema():
                            "steps": {"type": "array", "maxItems": MAX_STEPS, "items": {"oneOf": variants}}}}
 
 
-def _check(value, rule, where):
-    """The subset of JSON Schema used above."""
+def check_rule(value, rule, where, code="pipeline.invalid"):
+    """The subset of JSON Schema used by the pipeline and plot configurations."""
     def bad(message):
-        raise WorkerError("pipeline.invalid", f"{where}: {message}")
+        raise WorkerError(code, f"{where}: {message}")
 
     if "enum" in rule:
         if isinstance(value, bool) or value not in rule["enum"]:
@@ -104,7 +104,7 @@ def _check(value, rule, where):
         if not rule.get("minItems", 0) <= len(value) <= rule.get("maxItems", len(value)):
             bad("has an invalid number of items")
         for k, item in enumerate(value):
-            _check(item, rule["items"], f"{where}[{k}]")
+            check_rule(item, rule["items"], f"{where}[{k}]", code)
     if isinstance(value, dict):
         for key in rule.get("required", []):
             if key not in value:
@@ -112,7 +112,7 @@ def _check(value, rule, where):
         for key, item in value.items():
             if key not in rule["properties"]:
                 bad(f"unknown parameter '{key}'")
-            _check(item, rule["properties"][key], f"{where}.{key}")
+            check_rule(item, rule["properties"][key], f"{where}.{key}", code)
 
 
 def validate(config):
@@ -127,7 +127,7 @@ def validate(config):
         required, properties = STEPS[step["op"]]
         rule = {"type": "object", "required": required,
                 "properties": {"op": _text, "id": _text, "enabled": _bool, **properties}}
-        _check(step, rule, f"steps[{index}]")
+        check_rule(step, rule, f"steps[{index}]")
         if step["op"] in ("derive", "filter"):
             Expression(step["expression" if step["op"] == "derive" else "where"])
         if step["op"] == "resample" and ("at" in step) == ("grid" in step):
@@ -139,8 +139,10 @@ class Report:
         self.removed, self.flagged, self.filled, self.warnings = {}, {}, {}, []
         self.platform_sensitive = False
 
-    def warn(self, code, message, rows=None):
+    def warn(self, code, message, rows=None, count=None):
         entry = {"code": code, "message": message}
+        if count is not None:
+            entry["count"] = count
         if rows is not None:
             entry["rows"] = rows
         self.warnings.append(entry)
@@ -240,8 +242,8 @@ def step_filter(table, step, report, ctx, inputs):
 
 def _row_errors(table, errors, report):
     for message, indices in sorted(errors.items()):
-        report.warn("expression.row_error", f"{message}: result is missing.",
-                    ranges(table.row_ids[i] for i in indices)[:1000])
+        report.warn("expression.row_error", f"{message} in {len(indices)} rows: their result is missing.",
+                    ranges(table.row_ids[i] for i in indices)[:1000], len(indices))
         report.flagged[f"error: {message}"] = [table.row_ids[i] for i in indices]
 
 
