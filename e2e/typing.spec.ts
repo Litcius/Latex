@@ -1,4 +1,4 @@
-import { createProject, expect, test } from './fixtures';
+import { createProject, expect, goToLine, test } from './fixtures';
 
 /**
  * Keys that queue up on a busy machine must not be lost. Sending them without
@@ -23,4 +23,26 @@ test('keys queued behind Go to Line and behind a new line are not lost', async (
 
   await Promise.all([page.keyboard.press('Enter'), page.keyboard.type('{')]);
   await expect(page.locator('.view-line', { hasText: /^\{\}$/ })).toBeVisible();
+});
+
+test('a command finishing late does not take the focus from the next dialog', async ({ page, app }) => {
+  await createProject(page, app, 'late');
+  const palette = page.getByRole('combobox', { name: 'Type a command' });
+  const command = async (title: string) => {
+    await page.keyboard.press('Control+Shift+P');
+    await palette.fill(title);
+  };
+  await goToLine(page, 12);
+  await command('Visual mode');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[aria-label="Document blocks"]').first()).toBeVisible();
+  await command('Source mode');
+  // Enter and the next shortcut in one task: the dialog is open again before the command has run
+  await palette.evaluate((input) => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true, bubbles: true }));
+  });
+  await expect(page.getByRole('radio', { name: 'Source' })).toBeChecked();
+  await page.waitForTimeout(500);
+  await expect(palette).toBeFocused();
 });

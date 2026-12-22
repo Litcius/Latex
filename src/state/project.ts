@@ -4,6 +4,7 @@ import { backend, platform } from '../platform/platform';
 import type { BuildConfig, FileNode, ProjectInfo, RecentProject } from '../platform/types';
 import { appendBuildOutput, loadPdf, resetBuild, startAutoCompile } from './build';
 import { flushAll, handleFsChanged, hasUnsaved, loadRecovery, openDocument, resetDocuments, useDocuments } from './documents';
+import { startResearch } from './research';
 import { invalidateSources } from './sources';
 import { confirmAction, useUi } from './ui';
 import { t } from '../i18n';
@@ -67,6 +68,9 @@ export async function openProject(load: () => Promise<ProjectInfo>): Promise<boo
     resetDocuments(info.id);
     resetBuild(info.id);
     useProject.setState({ info, tree: null });
+    // The project is on screen from here on; the dialog that asked for it would take its clicks.
+    const { dialog, openDialog } = useUi.getState();
+    if (dialog === 'newProject' || dialog === 'importZip') openDialog(null);
     await refreshTree();
     const main = info.config.rootDocument ?? info.rootCandidates[0];
     if (main) await openDocument(main).catch((e: unknown) => fail(t('Cannot open {path}', { path: main }), e));
@@ -131,6 +135,7 @@ export function startSession(): () => void {
       if (id === projectId()) appendBuildOutput(chunk);
     }),
     startAutoCompile(() => useProject.getState().info?.config.autoCompile ?? false),
+    startResearch(),
     platform().onCloseRequested(async () => {
       if (!useProject.getState().info || useDocuments.getState().docs.length === 0) return true;
       return ensureFlushed();

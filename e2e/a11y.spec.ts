@@ -1,35 +1,14 @@
 /** axe-core over the main screens and dialogs in both themes, and the keyboard-only writing loop. */
 import type { Page } from '@playwright/test';
-import axe from 'axe-core';
+import { audit } from './axe';
 import { compile, createProject, expect, goToLine, test } from './fixtures';
-
-interface Found { id: string; help: string; nodes: string[] }
-
-/** Third-party internals that the application cannot mark up. */
-const EXCLUDE = ['.monaco-editor', '.monaco-diff-editor'];
-
-async function audit(page: Page, screen: string): Promise<void> {
-  if (!(await page.evaluate(() => 'axe' in window))) await page.evaluate(axe.source);
-  // colours are only final once transitions have ended
-  await page.waitForTimeout(250);
-  const found = await page.evaluate(async (exclude) => {
-    const runner = (window as unknown as { axe: typeof axe }).axe;
-    const result = await runner.run({ exclude }, { resultTypes: ['violations'] });
-    return result.violations.map((v): Found => ({
-      id: v.id, help: v.help,
-      nodes: v.nodes
-        // A symbol button shows the typeset symbol, a picture; its name is the symbol's name.
-        .filter((n) => !(v.id === 'label-content-name-mismatch' && n.html.includes('palette-item')))
-        .slice(0, 4).map((n) => `${n.target.join(' ')} :: ${n.any[0]?.message ?? ''}`),
-    })).filter((v) => v.nodes.length);
-  }, EXCLUDE);
-  expect.soft(found, screen).toEqual([]);
-}
 
 async function command(page: Page, title: string): Promise<void> {
   await page.keyboard.press('Control+Shift+P');
   await page.getByRole('combobox', { name: 'Type a command' }).fill(title);
   await page.keyboard.press('Enter');
+  // says where it went wrong, instead of a later click waiting behind the palette
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
 }
 
 for (const theme of ['light', 'dark'] as const) {

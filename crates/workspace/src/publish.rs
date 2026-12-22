@@ -78,6 +78,7 @@ pub struct Publication<'w> {
     id: String,
     staging: PathBuf,
     outputs: Vec<Output>,
+    sources: bool,
     overwrite: bool,
     _alive: Lock,
 }
@@ -172,6 +173,7 @@ impl Workspace {
             staging,
             outputs,
             overwrite: false,
+            sources: false,
             _alive: alive,
         })
     }
@@ -481,6 +483,15 @@ impl Publication<'_> {
         self.overwrite = true;
     }
 
+    /// For files the user authors, such as an imported dataset and its
+    /// metadata, that must appear together: no generation is recorded, files
+    /// that are not raw datasets are replaced, and a file that already holds the
+    /// staged bytes is left alone. A raw dataset is still never changed.
+    pub fn as_sources(&mut self) {
+        self.sources = true;
+        self.overwrite = true;
+    }
+
     /// Records a failed run. Published files stay as they are.
     pub fn fail(self, message: &str) -> Result<()> {
         let runs = self.ws.internal_dir("runs")?;
@@ -623,7 +634,8 @@ impl Publication<'_> {
                         && p.path == m.path
                         && p.content_hash.as_ref() == Some(&current)
                 });
-                if raw || (!ours && !self.overwrite) {
+                let same = self.sources && new_hashes.get(&id) == Some(&current);
+                if !same && (raw || (!ours && !self.overwrite)) {
                     return Err(Error::conflict(format!(
                         "{:?} exists and was not generated as it is; not replaced",
                         m.path
@@ -636,12 +648,14 @@ impl Publication<'_> {
                     inputs.insert(dep, h.clone());
                 }
             }
-            let mut generation = m.generation.take().unwrap_or_default();
-            generation.generation_id = Some(self.id.clone());
-            generation.generated_at = Some(now.clone());
-            generation.inputs = inputs;
-            generation.members = members.clone();
-            m.generation = Some(generation);
+            if !self.sources {
+                let mut generation = m.generation.take().unwrap_or_default();
+                generation.generation_id = Some(self.id.clone());
+                generation.generated_at = Some(now.clone());
+                generation.inputs = inputs;
+                generation.members = members.clone();
+                m.generation = Some(generation);
+            }
             m.content_hash = new_hashes.get(&id).cloned();
             m.created_at = previous
                 .and_then(|p| p.created_at.clone())
@@ -729,6 +743,9 @@ impl Publication<'_> {
                 ws.step()?;
                 if fsio::hash_if_present(target)? != entry.old_hash {
                     return Err(Error::conflict(format!("{:?} changed", entry.path)));
+                }
+                if entry.old_hash.as_ref() == Some(&entry.new_hash) {
+                    continue;
                 }
                 let temp = Workspace::temp_for(target, &self.id, i);
                 let mut source = std::fs::File::open(self.staging.join("new").join(i.to_string()))?;

@@ -2,11 +2,7 @@
 //! desktop shell and the development server go through [`App`].
 
 mod doi;
-mod external;
-mod once;
 pub mod research;
-
-pub use external::external_url;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +19,23 @@ use serde_json::{json, Value};
 
 /// How long closing a project waits for its last commit and push.
 pub const CLOSE_WAIT: Duration = Duration::from_secs(5);
+
+/// Operations whose replies [`App::dispatch_once`] does not keep.
+const READ_ONLY: [&str; 7] = [
+    "fsReadText",
+    "fsReadBinary",
+    "fsTree",
+    "buildReadPdf",
+    "searchProject",
+    "snapshotReadFile",
+    "recoveryList",
+];
+
+/// The normalised form of a link the operating system may be asked to open.
+pub fn external_url(input: &str) -> Result<String, CoreError> {
+    litcius_shell::external_url(input)
+        .ok_or_else(|| CoreError::invalid_input("Only web and e-mail links can be opened"))
+}
 const SNAPSHOT_LABEL: &str = "Before merging changes from GitHub";
 
 /// Receives every backend event (`fsChanged`, `buildOutput`, `syncChanged`).
@@ -144,7 +157,7 @@ pub struct App {
     core: Arc<Core>,
     sync: GithubSync,
     doi: doi::Doi,
-    once: once::Once,
+    once: litcius_shell::Once<CoreError>,
     research: research::Research,
     closed: AtomicBool,
 }
@@ -189,7 +202,9 @@ impl App {
             core,
             sync,
             doi,
-            once: once::Once::default(),
+            once: litcius_shell::Once::new(&READ_ONLY, || {
+                CoreError::new(Code::Io, "operation failed unexpectedly")
+            }),
             research,
             closed: AtomicBool::new(false),
         })

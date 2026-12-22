@@ -75,7 +75,7 @@ test('searches, replaces, snapshots and restores', async ({ page, app }) => {
   await page.getByRole('button', { name: 'Create snapshot' }).click();
   await expect(page.getByText('before', { exact: true })).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Search' }).click();
+  await page.getByRole('tab', { name: 'Search', exact: true }).click();
   await page.getByRole('button', { name: 'Toggle replace' }).click();
   await page.getByRole('searchbox', { name: 'Search in project' }).fill('article');
   await page.getByLabel('Replace with').fill('report');
@@ -88,4 +88,22 @@ test('searches, replaces, snapshots and restores', async ({ page, app }) => {
   await page.getByRole('dialog', { name: 'Restore snapshot?' }).getByRole('button', { name: 'Restore' }).click();
   await expect.poll(() => app.read('tools/main.tex')).toBe(original);
   await expect(page.locator('.monaco-editor .view-lines').first()).toContainText('article');
+});
+
+test('takes a click on Compile as soon as a new project is on screen', async ({ page, app }) => {
+  // whatever is still loading must not leave the dialog over the project
+  await page.route('**/rpc/fsTree', async (route) => {
+    await new Promise((r) => setTimeout(r, 4000));
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'New project' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'New project' });
+  await dialog.getByLabel('Create inside folder').fill(app.workspace);
+  await dialog.getByLabel('Project name').fill('early');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  const button = page.getByRole('button', { name: 'Compile', exact: true }).first();
+  await expect(button).toBeVisible();
+  const box = (await button.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); // as a person does, without waiting
+  await expect(page.getByTestId('build-status')).toContainText('Build success', { timeout: 90_000 });
 });

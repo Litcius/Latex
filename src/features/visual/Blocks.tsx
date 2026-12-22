@@ -329,7 +329,7 @@ function Figure(props: BlockProps) {
   );
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const packages = (n: number) => (n === 1 ? t('1 package') : t('{n} packages', { n }));
 
 function Preamble({ source, block }: BlockProps) {
   const preamble = source.slice(0, block.contentTo);
@@ -338,7 +338,7 @@ function Preamble({ source, block }: BlockProps) {
     <div className="preamble-card">
       <span className="preamble-title">{argument('title') ? <CellPreview source={argument('title')!} /> : t('Preamble')}</span>
       <span className="hint">
-        {[argument('author'), argument('documentclass'), plural(preamble.match(/\\usepackage/g)?.length ?? 0, 'package')].filter(Boolean).join(' \u00b7 ')}
+        {[argument('author'), argument('documentclass'), packages(preamble.match(/\\usepackage/g)?.length ?? 0)].filter(Boolean).join(' \u00b7 ')}
       </span>
     </div>
   );

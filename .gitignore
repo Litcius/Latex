@@ -9,3 +9,4 @@ playwright-report/
 .DS_Store
 *.tsbuildinfo
 src-tauri/gen/schemas/
+apps/data-analysis/src-tauri/gen/schemas/

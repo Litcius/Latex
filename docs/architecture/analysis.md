@@ -7,8 +7,9 @@ desktop application and the development server can both use it.
 
 ```rust
 let mut runtime = Runtime::new(worker_dir);      // folder containing litcius_worker/
-runtime.python = Some(interpreter);              // or runtime.runtime_dir = Some(venv)
-let analysis = Analysis::new(runtime, events);   // events: Fn(&'static str, Value)
+runtime.bundled = Some(resources.join("python"));
+let analysis = Analysis::new(runtime, events)    // events: Fn(&'static str, Value)
+    .with_data_dir(app_data);                    // chosen interpreter, recent workspaces
 let reply = analysis.dispatch("analysisOpen", json!({ "root": root }))?;
 ```
 
@@ -20,9 +21,12 @@ Errors from the worker carry `detail.workerCode` and the worker's own details (f
 
 ## Worker
 
-* The interpreter is `python`, else `bin/python3`, `Scripts\python.exe` or `python.exe` under
-  `runtime_dir`. Both must be absolute. `PATH` is never searched and no shell is used. It runs as
-  `python -P -m litcius_worker` with `PYTHONPATH` set to `worker_dir`.
+* The interpreter is the bundled one if `runtime.bundled` (the applications' `resources/python`)
+  has `bin/python3` or `python.exe`; it runs isolated as `python -I -B -m litcius_worker`, with the
+  worker installed in it. Otherwise it is the one the user chose (`analysisSetPython`, else
+  `runtime.python`), run as `python -P -B -m litcius_worker` with `PYTHONPATH` set to
+  `worker_dir`. `PATH` is never searched and no shell is used. The status of a missing runtime is
+  an answer, not a failure, so the application starts and can say what to do.
 * Started on first use with a handshake; one process, one request at a time. Other requests wait
   (a cancel stops the wait).
 * A request that is cancelled or exceeds `request_timeout` (600 s) is first cancelled; if the
@@ -43,6 +47,8 @@ stops it from another thread. Long operations emit
 | Operation | Args | Result |
 | --- | --- | --- |
 | `analysisRuntime` | | `{ available, python, worker, libraries }` or `{ available: false, python, problem }` |
+| `analysisSetPython` | `path` (or null) | As `analysisRuntime`; the file name must start with `python` |
+| `analysisRecent`, `analysisRemoveRecent` | `root` for removal | `[{ root, name, openedAt }]` |
 | `analysisCreate` | `root, name?` | Status; `exists` if it is already a workspace |
 | `analysisOpen` | `root` | Status. Writes nothing |
 | `analysisStatus` | `W` | Status |
@@ -58,8 +64,15 @@ stops it from another thread. Long operations emit
 | `analysisRunPipeline` | `W, datasetId, pipelineId, outputId, inputs?, overwrite?` | Publication |
 | `analysisDescribe` | `W, datasetId, columns?, ddof?, confidence?, quantiles?` | Worker result; publishes nothing |
 | `analysisCorrelation` | `W, datasetId, columns, method?` | Worker result; publishes nothing |
-| `analysisRegression` | `W, datasetId, regression, values?` | Worker result; publishes nothing |
+| `analysisRegression` | `W, datasetId, regression, values?, residuals?` | Worker result; publishes nothing. With `residuals`, at most 5000 rows of `{ row, x, observed, fitted, residual }` |
 | `analysisPublish` | `W, datasetId, outputId, regression, values?, stem?, overwrite?` | Publication |
+| `analysisFit`, `analysisTest` | `W, datasetId, fit` or `test` (fits also `values?, residuals?`) | Worker result; a test also gets `quantities`; publishes nothing |
+| `analysisPublishTable`, `analysisTablePreview` | `W, datasetId, outputId, content, layout?` | A LaTeX table; the preview writes nothing |
+| `analysisPlotSchema` | | `{ schema }` |
+| `analysisFigurePreview` | `W, datasets, config` | `{ svg, series, fits, warnings }`; writes nothing |
+| `analysisPublishFigure` | `W, outputId, datasets, config, formats?, overwrite?` | PDF, configuration, plotted data (CSV) and optional `svg`, `png`, `pgfplots` |
+| `analysisPublishPreview` | as `analysisPublish` | `{ files: [{ artifactId, path, text, exists }] }`; writes nothing |
+| `analysisRead` | `W, artifactId` | `{ artifactId, path, text }` of a numeric result, model or table |
 | `analysisRegenerate` | `W, artifactId?` | `{ regenerated, failed: [{ artifactId, error }], skipped: [{ artifactId, reason }] }` |
 
 `datasetId` and `pipelineId` are artifact ids. **Status** is
@@ -124,3 +137,31 @@ LITCIUS_PYTHON=/path/to/venv/bin/python LITCIUS_REQUIRE_PYTHON=1 LITCIUS_REQUIRE
 ```
 
 Without `LITCIUS_PYTHON` the tests that need the worker say `SKIPPED` and pass.
+
+## Application and development server
+
+`apps/data-analysis/src-tauri` is the desktop application. Its commands are
+`rpc { name, args, requestId }`, run once however often it is delivered, and `open_external { url }`.
+The types of every operation and event are in `apps/data-analysis/src/platform/types.ts`. For
+end-to-end tests, `litcius-devserver --analysis [--worker DIR]` serves the same operations over
+`POST /rpc/{name}` and `GET /events`; the interpreter comes from `LITCIUS_PYTHON`.
+
+## Published models, tables and figures
+
+`analysisPublish` takes exactly one of `regression`, `fit` and `test` and writes
+`analysis/models/<id>.json` (`<id>.test.json` for a test), and with `values` the value set and its
+macro file. Table content has `kind` `rows`, `describe`, `correlation`, `regression`, `fit` or
+`test` plus that computation's parameters; `layout` is `style` (`booktabs` or `plain`), `siunitx`,
+`digits`, `caption` and `label`. Tables hold at most 500 rows and 20 columns. A figure
+configuration may not name a font file, so that regenerating a workspace from elsewhere reads no
+file the workspace chose.
+
+Each job is recorded in its manifests and only replayed from there. An output left over from an
+earlier publication with more outputs (a dropped SVG, dropped values) is not regenerated.
+
+## Source files
+
+An imported dataset version and its metadata are published together through the workspace journal
+(`Publication::as_sources`): both appear or neither does, no generation is recorded and an existing
+raw file is never changed. `analysisMetadata` returns the metadata file's `hash`;
+`analysisSetMetadata` with that `baseHash` refuses to overwrite a later change.

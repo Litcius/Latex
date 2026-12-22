@@ -1,4 +1,5 @@
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Menu } from '../../ui/Menu';
 import { platform } from '../../platform/platform';
 import type { SyncRect } from '../../platform/types';
 import { ask } from '../../state/ui';
@@ -26,11 +27,13 @@ function OutlineList({ nodes, go }: { nodes: OutlineNode[]; go: (dest: unknown) 
   );
 }
 
-export function PdfView({ data, highlight, highlightNonce = 0, onInverse, actions }: {
+export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProvenance, actions }: {
   data: Uint8Array<ArrayBuffer>;
   highlight?: SyncRect[];
   highlightNonce?: number;
   onInverse?: (page: number, x: number, y: number) => void;
+  /** offered in the context menu of a page */
+  onProvenance?: (page: number, x: number, y: number) => void;
   actions?: ReactNode;
 }) {
   const { pdf, error } = usePdfDocument(data);
@@ -135,11 +138,17 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, action
     if (answer?.choice === 'open') open?.(link.url);
   }, [goDest]);
 
-  const inverse = (e: MouseEvent) => {
+  const [menu, setMenu] = useState<{ x: number; y: number; at: [number, number, number] } | null>(null);
+  /** page number and PDF point under the pointer */
+  const pointAt = (e: MouseEvent): [number, number, number] | null => {
     const page = (e.target as HTMLElement).closest<HTMLElement>('.pdf-page');
-    if (!page || !onInverse) return;
+    if (!page) return null;
     const rect = page.getBoundingClientRect();
-    onInverse(Number(page.dataset.page), (e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale);
+    return [Number(page.dataset.page), (e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale];
+  };
+  const inverse = (e: MouseEvent) => {
+    const at = pointAt(e);
+    if (at) onInverse?.(...at);
   };
 
   const zoomBy = (direction: 1 | -1) => {
@@ -211,6 +220,12 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, action
           className="pdf-scroll" ref={scroller} tabIndex={0} aria-label={t('PDF pages')} data-testid="pdf-scroll"
           onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
           onDoubleClick={inverse}
+          onContextMenu={(e) => {
+            const at = onProvenance && pointAt(e);
+            if (!at) return;
+            e.preventDefault();
+            setMenu({ x: e.clientX, y: e.clientY, at });
+          }}
           onClick={(e) => (e.ctrlKey || e.metaKey) && inverse(e)}
         >
           <div className="pdf-column" style={{ height: layout.total, minWidth: layout.width + 2 * GAP }}>
@@ -230,6 +245,12 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, action
           </div>
         </div>
       </div>
+      {menu && (
+        <Menu
+          x={menu.x} y={menu.y} label={t('PDF actions')} onClose={() => setMenu(null)}
+          items={[{ label: t('Show provenance'), run: () => onProvenance?.(...menu.at) }]}
+        />
+      )}
     </div>
   );
 }

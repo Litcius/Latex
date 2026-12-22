@@ -1,5 +1,6 @@
 import { errorMessage } from '../../platform/backend';
 import { compile, useBuild } from '../../state/build';
+import { provenanceAtPage } from '../../state/provenance';
 import { syncForward, syncInverse, useSync } from '../../state/synctex';
 import { useUi } from '../../state/ui';
 import { Button, IconButton } from '../../ui/controls';
@@ -25,6 +26,7 @@ export function PdfPane() {
         <PdfView
           data={pdf.data} highlight={rects} highlightNonce={nonce}
           onInverse={(page, x, y) => void syncInverse(page, x, y)}
+          onProvenance={(page, x, y) => void provenanceAtPage(page, x, y)}
           actions={(
             <>
               <IconButton icon="syncForward" label={t('Show cursor position in PDF')} onClick={() => void syncForward()} />

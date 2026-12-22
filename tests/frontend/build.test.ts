@@ -52,6 +52,18 @@ describe('compile', () => {
     expect(useUi.getState()).toMatchObject({ bottom: true, bottomView: 'problems' });
   });
 
+  it('keeps saying why a build never ran, until the next one', async () => {
+    backend.before.buildRun = () => {
+      throw new BackendError('io', 'the engine could not start');
+    };
+    await compile();
+    useUi.setState({ toasts: [] }); // the message has gone
+    expect(useBuild.getState().problem).toContain('the engine could not start');
+    delete backend.before.buildRun;
+    await compile();
+    expect(useBuild.getState().problem).toBeNull();
+  });
+
   it('opens the toolchain dialog when TeX is missing', async () => {
     backend.before.buildRun = () => {
       throw new BackendError('toolMissing', 'latexmk not found');

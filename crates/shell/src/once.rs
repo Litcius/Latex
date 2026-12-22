@@ -7,45 +7,56 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use litcius_core::{Code, CoreError};
 use serde_json::Value;
 
 /// A second delivery follows within moments.
 const KEEP: Duration = Duration::from_secs(60);
 const MAX_FINISHED: usize = 64;
 
-/// These only read, so repeating them is harmless and their replies, which can
-/// be large, need not be kept.
-const READ_ONLY: [&str; 7] = [
-    "fsReadText",
-    "fsReadBinary",
-    "fsTree",
-    "buildReadPdf",
-    "searchProject",
-    "snapshotReadFile",
-    "recoveryList",
-];
+type Reply<E> = Result<Value, E>;
 
-type Reply = Result<Value, CoreError>;
-
-#[derive(Default)]
-struct Slot {
-    reply: OnceLock<Reply>,
+struct Slot<E> {
+    reply: OnceLock<Reply<E>>,
     finished: OnceLock<Instant>,
 }
 
-#[derive(Default)]
-pub(crate) struct Once(Mutex<HashMap<String, Arc<Slot>>>);
+impl<E> Default for Slot<E> {
+    fn default() -> Self {
+        Self {
+            reply: OnceLock::new(),
+            finished: OnceLock::new(),
+        }
+    }
+}
 
-impl Once {
-    fn slots(&self) -> MutexGuard<'_, HashMap<String, Arc<Slot>>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+type Slots<E> = HashMap<String, Arc<Slot<E>>>;
+
+pub struct Once<E> {
+    slots: Mutex<Slots<E>>,
+    /// Operations that only read, so repeating them is harmless and their
+    /// replies, which can be large, need not be kept.
+    read_only: &'static [&'static str],
+    /// The reply to a request whose work panicked.
+    panicked: fn() -> E,
+}
+
+impl<E: Clone> Once<E> {
+    pub fn new(read_only: &'static [&'static str], panicked: fn() -> E) -> Self {
+        Self {
+            slots: Mutex::default(),
+            read_only,
+            panicked,
+        }
+    }
+
+    fn slots(&self) -> MutexGuard<'_, Slots<E>> {
+        self.slots.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The reply to request `id`: from `work`, or from the delivery of the same
     /// request that came first, waiting for it if it is still running.
-    pub(crate) fn run(&self, id: &str, name: &str, work: impl FnOnce() -> Reply) -> Reply {
-        if READ_ONLY.contains(&name) {
+    pub fn run(&self, id: &str, name: &str, work: impl FnOnce() -> Reply<E>) -> Reply<E> {
+        if self.read_only.contains(&name) {
             return work();
         }
         let slot = {
@@ -58,9 +69,7 @@ impl Once {
         let reply = slot
             .reply
             .get_or_init(|| {
-                catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| {
-                    Err(CoreError::new(Code::Io, "operation failed unexpectedly"))
-                })
+                catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Err((self.panicked)()))
             })
             .clone();
         let _ = slot.finished.set(Instant::now());
@@ -69,7 +78,7 @@ impl Once {
 }
 
 /// Forgets old replies; requests still running are always kept.
-fn prune(slots: &mut HashMap<String, Arc<Slot>>) {
+fn prune<E>(slots: &mut Slots<E>) {
     slots.retain(|_, slot| slot.finished.get().is_none_or(|t| t.elapsed() < KEEP));
     let mut finished: Vec<(Instant, String)> = slots
         .iter()
@@ -91,7 +100,7 @@ mod tests {
 
     #[test]
     fn a_repeated_delivery_gets_the_first_reply_without_running_again() {
-        let once = Once::default();
+        let once = Once::new(&["fsReadText"], || "panicked");
         let runs = AtomicU32::new(0);
         let call = |id: &str, name: &str| {
             once.run(id, name, || {
@@ -121,9 +130,9 @@ mod tests {
 
     #[test]
     fn a_panic_is_the_reply_and_leaves_nothing_stuck() {
-        let once = Once::default();
+        let once = Once::new(&["fsReadText"], || "panicked");
         let failed = once.run("1", "fsDuplicate", || panic!("boom"));
-        assert_eq!(failed.unwrap_err().code, Code::Io);
+        assert_eq!(failed.unwrap_err(), "panicked");
         // The duplicate is not run again, and the slot can be dropped.
         let again = once.run("1", "fsDuplicate", || Ok(json!("ran")));
         assert!(again.is_err());

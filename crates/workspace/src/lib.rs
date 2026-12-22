@@ -24,6 +24,7 @@ pub use publish::{Publication, Recovery};
 pub use status::{ArtifactStatus, Report, State};
 pub use validate::check_id;
 pub use values::{
-    check_macro_name, collisions, escape_latex, NumericValue, ValueSet, RESERVED_MACROS,
+    check_macro_name, collisions, escape_latex, escape_unit, latex_number, NumericValue, ValueSet,
+    RESERVED_MACROS,
 };
 pub use workspace::{Catalog, Problem, Revision, Versioned, Workspace};

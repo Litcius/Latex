@@ -5,12 +5,15 @@
 mod datasets;
 mod error;
 mod jobs;
+mod settings;
+mod tables;
 mod worker;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use litcius_workspace as ws;
 use serde::de::DeserializeOwned;
@@ -22,8 +25,11 @@ pub use worker::Runtime;
 
 use error::{invalid, not_found};
 
-pub const OPERATIONS: [&str; 21] = [
+pub const OPERATIONS: [&str; 33] = [
     "analysisRuntime",
+    "analysisSetPython",
+    "analysisRecent",
+    "analysisRemoveRecent",
     "analysisCancel",
     "analysisCreate",
     "analysisOpen",
@@ -43,7 +49,36 @@ pub const OPERATIONS: [&str; 21] = [
     "analysisCorrelation",
     "analysisRegression",
     "analysisPublish",
+    "analysisPublishPreview",
+    "analysisFit",
+    "analysisTest",
+    "analysisPublishTable",
+    "analysisTablePreview",
+    "analysisPlotSchema",
+    "analysisFigurePreview",
+    "analysisPublishFigure",
+    "analysisRead",
     "analysisRegenerate",
+];
+
+/// Operations that change nothing, for transports that keep replies to run a
+/// repeated delivery only once.
+pub const READ_ONLY: [&str; 15] = [
+    "analysisStatus",
+    "analysisRecent",
+    "analysisPage",
+    "analysisMetadata",
+    "analysisPipelineSchema",
+    "analysisPipelineGet",
+    "analysisDescribe",
+    "analysisCorrelation",
+    "analysisPublishPreview",
+    "analysisRead",
+    "analysisFit",
+    "analysisTest",
+    "analysisTablePreview",
+    "analysisPlotSchema",
+    "analysisFigurePreview",
 ];
 
 /// Receives `analysisProgress`.
@@ -77,6 +112,8 @@ pub struct Analysis {
     workspaces: Mutex<Vec<Arc<ws::Workspace>>>,
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub(crate) datasets: Mutex<datasets::Cache>,
+    /// Where the chosen interpreter and the recent workspaces are kept.
+    data_dir: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -100,7 +137,25 @@ impl Analysis {
             workspaces: Mutex::default(),
             running: Mutex::default(),
             datasets: Mutex::default(),
+            data_dir: None,
         }
+    }
+
+    /// Remembers the chosen interpreter and recent workspaces in `dir`.
+    pub fn with_data_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        let dir = dir.into();
+        self.worker.runtime.cache_dir = Some(dir.join("cache"));
+        self.worker.choose(settings::python(&dir));
+        self.data_dir = Some(dir);
+        self
+    }
+
+    /// Cancels what is running and ends the worker.
+    pub fn shutdown(&self) {
+        for cancel in lock(&self.running).values() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        self.worker.stop(Duration::from_secs(2));
     }
 
     /// Runs one operation. Calls block; run them off the UI thread. Any
@@ -144,6 +199,16 @@ impl Analysis {
     fn route(&self, name: &str, value: Value, run: &Run) -> Result<Value> {
         match name {
             "analysisRuntime" => self.runtime(run),
+            "analysisSetPython" => {
+                self.set_python(&value)?;
+                self.runtime(run)
+            }
+            "analysisRecent" => Ok(settings::recent(self.data_dir.as_deref())),
+            "analysisRemoveRecent" => {
+                let folder: Folder = args(value)?;
+                settings::forget(self.data_dir.as_deref(), &folder.root)?;
+                Ok(settings::recent(self.data_dir.as_deref()))
+            }
             "analysisCreate" => self.create(args(value)?),
             "analysisOpen" => {
                 let folder: Folder = args(value)?;
@@ -151,6 +216,7 @@ impl Analysis {
             }
             "analysisImportPreview" => self.import_preview(value, run),
             "analysisPipelineSchema" => self.call(run, "pipeline.schema", json!({})),
+            "analysisPlotSchema" => self.call(run, "plot.schema", json!({})),
             "analysisPipelineValidate" => self.call(
                 run,
                 "pipeline.validate",
@@ -173,6 +239,14 @@ impl Analysis {
                     "analysisCorrelation" => self.explore(&ws, "analysis.correlation", value, run),
                     "analysisRegression" => self.explore(&ws, "analysis.regression", value, run),
                     "analysisPublish" => self.publish(&ws, args(value)?, run),
+                    "analysisPublishPreview" => self.preview_model(&ws, args(value)?, run),
+                    "analysisFit" => self.explore(&ws, "analysis.fit", value, run),
+                    "analysisTest" => self.explore(&ws, "analysis.test", value, run),
+                    "analysisPublishTable" => self.publish_table(&ws, args(value)?, run),
+                    "analysisTablePreview" => self.preview_table(&ws, args(value)?, run),
+                    "analysisFigurePreview" => self.preview_figure(&ws, args(value)?, run),
+                    "analysisPublishFigure" => self.publish_figure(&ws, args(value)?, run),
+                    "analysisRead" => self.read(&ws, args(value)?),
                     "analysisRegenerate" => self.regenerate(&ws, args(value)?, run),
                     _ => Err(not_found(format!("unknown operation {name:?}"))),
                 }
@@ -188,18 +262,20 @@ impl Analysis {
     }
 
     fn runtime(&self, run: &Run) -> Result<Value> {
-        let python = self.worker.runtime.interpreter().ok();
+        let found = self.worker.interpreter().ok();
+        let python = found.as_ref().map(|(p, _)| p.clone());
+        let source = found.map(|(_, bundled)| if bundled { "bundled" } else { "chosen" });
         match self.worker.session(&run.cancel, &*run.progress) {
             Ok(session) => {
                 let info = session.info();
-                Ok(
-                    json!({ "available": true, "python": python, "worker": info["worker"],
-                           "libraries": info["libraries"] }),
-                )
+                Ok(json!({
+                    "available": true, "python": python, "source": source,
+                    "worker": info["worker"], "libraries": info["libraries"],
+                }))
             }
-            Err(e) if e.code == Code::ToolMissing => {
-                Ok(json!({ "available": false, "python": python, "problem": e }))
-            }
+            Err(e) if e.code == Code::ToolMissing => Ok(json!({
+                "available": false, "python": python, "source": source, "problem": e,
+            })),
             Err(e) => Err(e),
         }
     }
@@ -234,7 +310,26 @@ impl Analysis {
                 None => list.push(workspace.clone()),
             }
         }
+        if let Some(dir) = &self.data_dir {
+            // A list that cannot be written is no reason to fail to open.
+            let name = workspace.config().name.clone();
+            let _ = settings::remember(dir, workspace.root(), name);
+        }
         self.status(&workspace)
+    }
+
+    fn set_python(&self, value: &Value) -> Result<()> {
+        let python = match &value["path"] {
+            Value::Null => None,
+            Value::String(path) => Some(settings::interpreter(path)?),
+            _ => return Err(invalid("invalid arguments: path")),
+        };
+        if let Some(dir) = &self.data_dir {
+            settings::save_python(dir, python.as_deref())?;
+        }
+        self.worker.choose(python);
+        self.worker.stop(Duration::ZERO);
+        Ok(())
     }
 
     fn workspace(&self, id: &str) -> Result<Arc<ws::Workspace>> {

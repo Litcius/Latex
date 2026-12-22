@@ -3,6 +3,7 @@ import { basename, dirname, isWithin, joinPath, remapPath } from '../lib/paths';
 import { type Backend, BackendError } from './backend';
 import { type GithubHandlers, MemoryGithub } from './memoryGithub';
 import type { Platform } from './platform';
+import { memoryResearch, type MemoryResearch } from './memoryResearch';
 import type {
   BuildConfig, BuildResult, EventName, Events, FileNode, OpArgs, OpName, OpResult,
   ProjectInfo, RecoveryEntry, Snapshot, Toolchain,
@@ -86,6 +87,9 @@ export class MemoryBackend implements Backend {
     children.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
     return { path: dir, name: basename(dir) || 'project', kind: 'dir', size: 0, children };
   }
+
+  /** what the research operations report; no workspace unless a test sets one */
+  research: MemoryResearch = {};
 
   private handlers: Handlers = {
     referenceLookupDoi: ({ doi }) => {
@@ -195,6 +199,7 @@ export class MemoryBackend implements Backend {
     buildStandalone: () => ({ base64: btoa('%PDF-1.4'), log: '' }),
     synctexForward: () => [],
     synctexInverse: () => null,
+    ...memoryResearch(() => this.research),
   };
 }
 

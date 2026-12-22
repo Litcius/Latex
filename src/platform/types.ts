@@ -54,7 +54,7 @@ export interface Resolution { path: string; choice: 'ours' | 'theirs' | 'merged'
 type P = { projectId: string };
 type PP = P & { path: string };
 
-export interface Operations {
+export interface Operations extends ResearchOperations, ResearchRecoveryOperations {
   projectOpen: [{ root: string }, ProjectInfo];
   projectCreate: [{ parent: string; name: string; template: string }, ProjectInfo];
   projectImportZip: [{ zipPath: string; parent: string; name: string }, ProjectInfo];
@@ -120,3 +120,83 @@ export interface Events {
   syncChanged: SyncStatus;
 }
 export type EventName = keyof Events;
+
+/* ---------- research workspace (docs/architecture/research.md) ---------- */
+export type ArtifactState =
+  | 'current' | 'stale' | 'processing' | 'failed' | 'missing' | 'conflict' | 'frozen' | 'unknown';
+export interface ResearchWorkspace {
+  root: string; relation: 'project' | 'parent'; projectPath: string; access: 'granted' | 'required';
+  name: string | null; initialized: boolean; readOnly: boolean | null;
+}
+export interface ResearchArtifactSummary {
+  artifactId: string; type: string; name: string | null; path: string; projectPath: string | null;
+  state: ArtifactState; reasons: string[];
+}
+export interface ResearchLink {
+  artifactId: string; path: string; state: 'current' | 'outdated' | 'edited' | 'missing' | 'orphaned';
+}
+export interface ResearchStatus {
+  workspace: ResearchWorkspace | null; artifacts: ResearchArtifactSummary[]; publicationPending: boolean;
+  problems: { path: string; artifact: string | null; message: string }[]; links: ResearchLink[];
+}
+export interface ResearchRelated {
+  artifactId: string; type: string | null; name: string | null; path: string | null;
+  state: ArtifactState; direct: boolean;
+}
+export interface ResearchValue {
+  name: string; value: string; unit?: string; uncertainty?: string; sampleCount?: number; description?: string;
+}
+export interface ResearchArtifact extends ResearchArtifactSummary {
+  manifest: Record<string, unknown>;
+  contentHash: { recorded: string | null; current: string | null };
+  previousOutput: { hash: string; size: number } | null;
+  values: ResearchValue[] | null;
+  inputs: {
+    artifactId: string; path: string | null; usedHash: string | null; currentHash: string | null;
+    changed: boolean | null;
+  }[];
+  upstream: ResearchRelated[];
+  downstream: ResearchRelated[];
+  generation: {
+    generationId: string | null; generator: { name: string; version: string | null } | null;
+    generatedAt: string | null; configuration: Record<string, unknown> | null; members: string[];
+  } | null;
+  unknown: string[];
+}
+export interface ResearchInsert {
+  artifactId: string; snippet: string; packages: string[]; inputs: string[];
+  preamble: { path: string; baseRev: Rev | null; edits: { from: number; to: number; insert: string }[] } | null;
+  copied: string[]; state: ArtifactState; warnings: string[];
+}
+export interface ResearchLocation { artifactId: string | null; certainty: 'path' | 'macro' | 'marker' | 'none' }
+/** Join to `Operations` (`interface Operations extends ResearchOperations {}`) together with
+ *  the in-memory backend's handlers, which must cover every operation. */
+export interface ResearchOperations {
+  researchStatus: [P, ResearchStatus];
+  researchAllow: [P & { root: string; allow: boolean }, ResearchStatus];
+  researchArtifact: [P & { artifactId: string }, ResearchArtifact];
+  researchInsert: [
+    PP & { artifactId: string; macroName?: string | null; buffers?: Record<string, string> },
+    ResearchInsert,
+  ];
+  researchLocate: [
+    P & ({ reference: string } | { path: string; line: number; column: number; text?: string }),
+    ResearchLocation,
+  ];
+  researchRefresh: [P, { updated: string[]; skipped: { path: string; reason: string }[] }];
+  researchInit: [P & { name?: string }, ResearchStatus];
+  researchRegister: [
+    PP & { artifactId: string; type: string; name?: string; dependencies?: string[] },
+    ResearchArtifact,
+  ];
+}
+export interface Events {
+  researchChanged: { projectId: string; paths: string[] };
+}
+export interface ResearchRecovery {
+  recovered: { id: string; outcome: 'rolledBack' | 'completed' | 'blocked'; message?: string }[];
+  status: ResearchStatus;
+}
+export interface ResearchRecoveryOperations {
+  researchRecover: [P & { force?: boolean }, ResearchRecovery];
+}

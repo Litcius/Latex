@@ -1,0 +1,25 @@
+.research-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px 16px; display: flex; flex-direction: column; gap: 8px; }
+.research-body > * { flex: none; }
+.research-body section { display: flex; flex-direction: column; gap: 6px; }
+.research-body h3 { margin-top: 6px; }
+.research-search { width: 100%; }
+.artifact-list, .artifact-reasons, .research-notes, .value-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.artifact { border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.artifact[draggable='true'] { cursor: grab; }
+.artifact-name { font-weight: 600; overflow-wrap: anywhere; }
+h3.artifact-name { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
+.artifact-path { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.artifact-reasons, .research-notes { font-size: 12px; overflow-wrap: anywhere; }
+.state { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+.state-stale, .state-unknown, .state-processing { color: var(--warning); }
+.state-failed, .state-missing, .state-conflict { color: var(--error); }
+.fields { margin: 0; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.fields dt { color: var(--muted); }
+.fields dd { margin: 0; overflow-wrap: anywhere; }
+.unrecorded { font-style: italic; color: var(--muted); }
+.provenance { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.provenance > section, .provenance > details, .provenance > dl { align-self: stretch; }
+.provenance pre { overflow: auto; font: 11px/1.4 var(--mono); max-height: 300px; }
+.research-root { overflow-wrap: anywhere; }
+.research-access { border-top: 1px solid var(--border); padding-top: 8px; }
+.value-list .list-row { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }

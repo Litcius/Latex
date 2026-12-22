@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { RecoveryDialogs } from '../features/editor';
 import { ConflictDialog, ConnectDialog } from '../features/github/project';
+import { ValueChooser } from '../features/research/ValueChooser';
 import { setupMonaco } from '../monaco/setup';
 import { useUi } from '../state/ui';
 import { Button } from '../ui/controls';
@@ -37,6 +38,7 @@ export function ProjectView() {
       </div>
       <BuilderHost />
       <RecoveryDialogs />
+      <ValueChooser />
     </>
   );
 }

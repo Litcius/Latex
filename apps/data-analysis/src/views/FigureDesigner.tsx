@@ -1,0 +1,361 @@
+/**
+ * Designs a figure and publishes it. The preview is drawn by the worker that writes the published
+ * files, so what is shown is what gets published.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { Button, IconButton } from '../../../../src/ui/controls';
+import { confirmAction } from '../../../../src/state/ui';
+import { msg, t } from '../i18n';
+import {
+  datasetsOf, droppedBy, fromConfig, newFigure, newSeries, REASONS, toConfig, withLayout,
+  type Axis, type Columns, type Figure, type Panel, type Series, type SeriesReport, type SeriesType,
+} from '../lib/figure';
+import { explain, warningText } from '../lib/messages';
+import { idFrom, show, validId } from '../lib/values';
+import type { Artifact } from '../model';
+import { toBackendError } from '../platform/backend';
+import { call, cancel, refresh, report, select, tracked, useApp } from '../state/app';
+import { ArtifactHead } from './DatasetView';
+import { isDataset } from './Explorer';
+import { Checks, Notice, Select, Text } from './shared';
+import { useColumns } from './useColumns';
+
+const TYPES: [SeriesType, string][] = [
+  ['scatter', msg('Points')], ['line', msg('Line')], ['errorbar', msg('Points with error bars')], ['fit', msg('Fitted curve')],
+  ['residuals', msg('Residuals of a fit')], ['bar', msg('Bars')], ['histogram', msg('Histogram')], ['box', msg('Box plot')],
+  ['heatmap', msg('Heat map')], ['contour', msg('Contours')],
+];
+/** The worker's own palette (Okabe and Ito), safe for colour vision deficiencies. */
+const COLORS: [string, string][] = [
+  ['', msg('Automatic')], ['#0072b2', msg('Blue')], ['#d55e00', msg('Vermillion')], ['#009e73', msg('Green')],
+  ['#cc79a7', msg('Purple')], ['#e69f00', msg('Orange')], ['#56b4e9', msg('Sky blue')], ['#000000', msg('Black')],
+];
+const LAYOUTS = ['1×1', '1×2', '2×1', '2×2', '1×3', '3×1'];
+const FORMATS = ['svg', 'png', 'pgfplots'] as const;
+
+interface Preview { key: string; svg: string; series: SeriesReport[]; fits: Fit[]; warnings: unknown[] }
+interface Fit { panel: number; series: number; n: unknown; coefficients: { term?: string; name?: string; estimate: number; standardError?: number; unit?: string }[] }
+interface Problem { text: string; fonts: boolean }
+
+const number = (v: string) => (v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
+
+function NumberField({ label, value, onChange }: { label: string; value: number | undefined; onChange: (v: number | undefined) => void }) {
+  // The text is kept while typing, so that "-", "0." and an empty field are possible.
+  const [text, setText] = useState(value === undefined ? '' : String(value));
+  if (number(text) !== value && !(text === '-' || text === '.')) setText(value === undefined ? '' : String(value));
+  return <Text label={label} value={text} onChange={(v) => { setText(v); onChange(number(v)); }} />;
+}
+
+function AxisFields({ name, axis, onChange }: { name: 'x' | 'y'; axis: Axis; onChange: (a: Axis) => void }) {
+  const set = (patch: Axis) => onChange({ ...axis, ...patch });
+  return (
+    <fieldset className="options">
+      <legend>{name === 'x' ? t('Horizontal axis') : t('Vertical axis')}</legend>
+      <div className="field-row">
+        <Text label={t('Label')} value={axis.label ?? ''} onChange={(label) => set({ label })} />
+        <Text label={t('Unit (from the data if empty)')} value={axis.unit ?? ''} onChange={(unit) => set({ unit })} />
+      </div>
+      <div className="field-row">
+        <Select label={t('Scale')} value={axis.scale ?? 'linear'} options={[['linear', t('Linear')], ['log', t('Logarithmic')]]} onChange={(scale) => set({ scale: scale as 'linear' | 'log' })} />
+        <NumberField label={t('Minimum')} value={axis.min} onChange={(min) => set({ min })} />
+        <NumberField label={t('Maximum')} value={axis.max} onChange={(max) => set({ max })} />
+      </div>
+    </fieldset>
+  );
+}
+
+function SeriesFields({ series, index, datasets, columns, onChange, onRemove }: {
+  series: Series; index: number; datasets: Artifact[]; columns: Columns; onChange: (s: Series) => void; onRemove: () => void;
+}) {
+  const set = (patch: Partial<Series>) => onChange({ ...series, ...patch });
+  const column = (label: string, key: 'x' | 'y' | 'z' | 'column', options = columns.numeric) => (
+    <Select label={label} value={series[key] ?? ''} options={[...new Set([...options, ...(series[key] ? [series[key]!] : [])])]} onChange={(v) => set({ [key]: v })} />
+  );
+  const optional = (label: string, key: 'xError' | 'yError' | 'group', options = columns.numeric) => (
+    <Select label={label} value={series[key] ?? ''} options={[['', t('None')], ...options.map((c): [string, string] => [c, c])]} onChange={(v) => set({ [key]: v })} />
+  );
+  const model = series.type === 'fit' || series.type === 'residuals';
+  const starts = (series.parameters ?? []).map((p) => `${p.name}=${p.start ?? ''}`).join(', ');
+  return (
+    <fieldset className="options series" aria-label={t('Series {number}', { number: index + 1 })}>
+      <legend>{t('Series {number}', { number: index + 1 })}</legend>
+      <div className="field-row">
+        <Select label={t('Kind')} value={series.type} options={TYPES.map(([v, label]): [string, string] => [v, t(label as never)])} onChange={(v) => onChange(newSeries(v as SeriesType, series.data, columns, series))} />
+        <Select label={t('Data')} value={series.data} options={datasets.map((d): [string, string] => [d.artifactId, d.name ?? d.artifactId])} onChange={(data) => set({ data })} />
+        <IconButton icon="close" label={t('Remove series {number}', { number: index + 1 })} onClick={onRemove} />
+      </div>
+      <div className="field-row">
+        {series.type === 'histogram' && <>{column(t('Column'), 'column')}<NumberField label={t('Bins (automatic if empty)')} value={series.bins} onChange={(bins) => set({ bins })} /></>}
+        {series.type === 'box' && <Checks label={t('Columns')} all={columns.numeric} chosen={series.columns ?? (series.column ? [series.column] : [])} onChange={(c) => onChange({ type: 'box', data: series.data, columns: c, ...(series.label && { label: series.label }) })} />}
+        {series.type !== 'histogram' && series.type !== 'box' && (
+          <>{column(t('x column'), 'x', series.type === 'bar' ? columns.all : columns.numeric)}{column(t('y column'), 'y')}</>
+        )}
+        {(series.type === 'heatmap' || series.type === 'contour') && column(t('z column'), 'z')}
+        {series.type === 'errorbar' && <>{optional(t('x error column'), 'xError')}{optional(t('y error column'), 'yError')}</>}
+        {series.type === 'bar' && optional(t('y error column'), 'yError')}
+      </div>
+      {model && (
+        <div className="field-row">
+          <Select
+            label={t('Model')} value={series.model ?? 'linear'} onChange={(m) => set({ model: m, degree: m === 'polynomial' ? 2 : undefined, expression: undefined, parameters: undefined })}
+            options={[['linear', t('Straight line')], ['polynomial', t('Polynomial')], ['exponential', t('Exponential')], ['logarithmic', t('Logarithm')], ['power', t('Power law')], ['custom', t('Own expression')]]}
+          />
+          {series.model === 'polynomial' && <NumberField label={t('Degree')} value={series.degree} onChange={(degree) => set({ degree })} />}
+          {series.type === 'fit' && <Select label={t('Band')} value={series.band ?? 'none'} options={[['none', t('None')], ['confidence', t('Confidence band')], ['prediction', t('Prediction band')]]} onChange={(band) => set({ band: band as Series['band'] })} />}
+          {series.type === 'fit' && series.band && series.band !== 'none' && <Select label={t('Confidence level')} value={String(series.level ?? 0.95)} options={['0.9', '0.95', '0.99']} onChange={(v) => set({ level: Number(v) })} />}
+          <Select label={t('Rows with missing values')} value={series.missing ?? 'error'} options={[['error', t('Stop')], ['exclude', t('Leave out and list them')]]} onChange={(missing) => set({ missing: missing as Series['missing'] })} />
+        </div>
+      )}
+      {model && series.model === 'custom' && (
+        <div className="field-row">
+          <Text label={t('Expression in the x column')} value={series.expression ?? ''} onChange={(expression) => set({ expression })} />
+          <StartValues text={starts} onChange={(parameters) => set({ parameters })} />
+        </div>
+      )}
+      <div className="field-row">
+        <Text label={t('Legend text')} value={series.label ?? ''} onChange={(label) => set({ label })} />
+        {series.type !== 'heatmap' && series.type !== 'contour' && (
+          <Select label={t('Color')} value={series.style?.color ?? ''} options={COLORS.map(([v, label]): [string, string] => [v, t(label as never)])} onChange={(color) => set({ style: color ? { color } : undefined })} />
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
+function StartValues({ text, onChange }: { text: string; onChange: (p: Series['parameters']) => void }) {
+  const [value, setValue] = useState(text);
+  return (
+    <Text
+      label={t('Starting values, like a=1, b=0.5')} value={value}
+      onChange={(v) => {
+        setValue(v);
+        const parameters = v.split(',').flatMap((part) => {
+          const [name, start] = part.split('=').map((s) => s.trim());
+          return name ? [{ name, ...(number(start ?? '') !== undefined && { start: Number(start) }) }] : [];
+        });
+        onChange(parameters.length ? parameters : undefined);
+      }}
+    />
+  );
+}
+
+function Counts({ series }: { series: SeriesReport[] }) {
+  return (
+    <div className="table-scroll counts" tabIndex={0} role="group" aria-label={t('Points of each series')}>
+      <table className="table">
+        <thead>
+          <tr><th>{t('Panel')}</th><th>{t('Series')}</th><th>{t('Drawn')}</th><th>{t('Missing')}</th><th>{t('Not finite')}</th><th>{t('Not positive on a log axis')}</th><th>{t('Outside the axis limits')}</th></tr>
+        </thead>
+        <tbody>
+          {series.map((s) => (
+            <tr key={`${s.panel}-${s.series}`}>
+              <td>{s.panel}</td><th scope="row">{s.series}</th><td>{s.plotted}</td>
+              {REASONS.map((r) => <td key={r} className={droppedBy(s, r) ? 'left-out' : undefined}>{droppedBy(s, r)}</td>)}
+              <td className={s.outOfRange ? 'left-out' : undefined}>{s.outOfRange?.count ?? 0}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
+  const artifacts = useApp((s) => s.status!.artifacts);
+  const readOnly = useApp((s) => s.status!.readOnly);
+  const revision = useApp((s) => s.revision);
+  const datasets = artifacts.filter(isDataset);
+  const columns = useColumns(datasets.map((d) => d.artifactId));
+  const [figure, setFigure] = useState(start);
+  const [panel, setPanel] = useState(0);
+  const [outputId, setOutputId] = useState(artifact?.artifactId ?? '');
+  const [formats, setFormats] = useState<string[]>(() => (artifact ? FORMATS.filter((f) => artifacts.some((a) => a.artifactId === `${artifact.artifactId}-${f}`)) : []));
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [actual, setActual] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const current: Panel = figure.panels[panel] ?? figure.panels[0]!;
+  const setPanelPatch = (patch: Partial<Panel>) => setFigure((f) => ({ ...f, panels: f.panels.map((p, i) => (i === panel ? { ...p, ...patch } : p)) }));
+  const config = useMemo(() => toConfig(figure), [figure]);
+  const key = config ? JSON.stringify({ datasets: datasetsOf(figure), config }) : '';
+
+  const [saved] = useState(() => (artifact ? key : ''));
+  const [published, setPublished] = useState(saved);
+  const dirty = key !== published && key !== '';
+  useEffect(() => { useApp.setState({ unsaved: dirty }); }, [dirty]);
+  useEffect(() => () => useApp.setState({ unsaved: false }), []);
+
+  useEffect(() => {
+    setProblem(null);
+    if (!key) {
+      setPreview(null);
+      return;
+    }
+    let live = true;
+    let requestId = '';
+    const timer = setTimeout(() => {
+      requestId = crypto.randomUUID();
+      call('analysisFigurePreview', JSON.parse(key) as { datasets: Record<string, string>; config: Record<string, unknown> }, requestId).then(
+        (r) => {
+          requestId = '';
+          if (live) setPreview({ ...(r as unknown as Omit<Preview, 'key'>), key });
+        },
+        (e: unknown) => {
+          requestId = '';
+          if (live) setProblem({ text: explain(e), fonts: (toBackendError(e).detail as { workerCode?: string } | undefined)?.workerCode === 'plot.missing_glyphs' });
+        },
+      );
+    }, 500);
+    // A preview that is no longer wanted is cancelled, so that the worker is free for the next one.
+    return () => { live = false; clearTimeout(timer); if (requestId) void cancel(requestId); };
+  }, [key, revision]);
+
+  const publish = async (overwrite = false) => {
+    setBusy(true);
+    const label = t('Publish {name}', { name: outputId });
+    const args = JSON.parse(key) as { datasets: Record<string, string>; config: Record<string, unknown> };
+    try {
+      await tracked(label, 'analysisPublishFigure', { ...args, outputId, formats: formats as ('svg' | 'png' | 'pgfplots')[], overwrite });
+      setPublished(key);
+      useApp.setState({ unsaved: false });
+      await refresh();
+      await select(outputId);
+    } catch (e) {
+      report(label, e);
+      setProblem({ text: t('{error} Earlier published files were kept as they were.', { error: explain(e) }), fonts: false });
+      await refresh();
+      if (!overwrite && toBackendError(e).code === 'conflict'
+        && await confirmAction(t('The output was edited'), t('{error} Replace it with the computed result?', { error: explain(e) }), t('Replace'), true)) {
+        await publish(true);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const none: Columns = { all: [], numeric: [] };
+  const first = datasets[0]?.artifactId;
+  const taken = !artifact && artifacts.some((a) => a.artifactId === outputId);
+  const shown = preview && preview.key === key && !problem;
+  return (
+    <div className="designer">
+      <form className="designer-form" aria-label={t('Figure settings')} onSubmit={(e) => e.preventDefault()}>
+        {!datasets.length && <Notice tone="info">{t('Import data before making a figure.')}</Notice>}
+        <fieldset className="options">
+          <legend>{t('Size and text')}</legend>
+          <div className="field-row">
+            <NumberField label={t('Width (mm)')} value={figure.size.width} onChange={(v) => v && setFigure({ ...figure, size: { ...figure.size, width: v } })} />
+            <NumberField label={t('Height (mm)')} value={figure.size.height} onChange={(v) => v && setFigure({ ...figure, size: { ...figure.size, height: v } })} />
+            <NumberField label={t('DPI')} value={figure.dpi} onChange={(v) => v && setFigure({ ...figure, dpi: v })} />
+          </div>
+          <div className="field-row">
+            <NumberField label={t('Font size (pt)')} value={figure.font.size} onChange={(v) => v && setFigure({ ...figure, font: { ...figure.font, size: v } })} />
+            <Text label={t('Font (default if empty)')} value={figure.font.family ?? ''} list="fonts" onChange={(family) => setFigure({ ...figure, font: { ...figure.font, family } })} />
+            <datalist id="fonts">{['DejaVu Sans', 'DejaVu Serif', 'NanumGothic', 'NanumMyeongjo', 'Malgun Gothic', 'AppleGothic', 'Noto Sans KR', 'Times New Roman', 'Arial'].map((f) => <option key={f} value={f} />)}</datalist>
+          </div>
+          <div className="field-row">
+            <Select label={t('Subplots (rows × columns)')} value={`${figure.layout.rows}×${figure.layout.columns}`} options={LAYOUTS} onChange={(v) => { const [r, c] = v.split('×').map(Number); setFigure(withLayout(figure, r!, c!)); setPanel(0); }} />
+            <Select label={t('Points that a log axis cannot show')} value={figure.nonPositiveOnLog} options={[['error', t('Stop')], ['exclude', t('Leave out and count them')]]} onChange={(v) => setFigure({ ...figure, nonPositiveOnLog: v as Figure['nonPositiveOnLog'] })} />
+          </div>
+        </fieldset>
+        {figure.panels.length > 1 && (
+          <Select label={t('Panel being edited')} value={String(panel)} options={figure.panels.map((_, i): [string, string] => [String(i), String(i + 1)])} onChange={(v) => setPanel(Number(v))} />
+        )}
+        {current.series.map((series, i) => (
+          <SeriesFields
+            key={`${panel}-${i}-${series.type}-${series.data}`} series={series} index={i} datasets={datasets} columns={columns[series.data] ?? none}
+            onChange={(next) => setPanelPatch({ series: current.series.map((s, j) => (j === i ? next : s)) })}
+            onRemove={() => setPanelPatch({ series: current.series.filter((_, j) => j !== i) })}
+          />
+        ))}
+        <Button icon="filePlus" disabled={!first || !columns[current.series.at(-1)?.data ?? first]} onClick={() => {
+          const last = current.series.at(-1);
+          const data = last?.data ?? first!;
+          setPanelPatch({ series: [...current.series, newSeries(last?.type ?? 'scatter', data, columns[data]!, last && { type: last.type, data, x: last.x, y: last.y })] });
+        }}
+        >{t('Add a series')}</Button>
+        <AxisFields key={`x${panel}`} name="x" axis={current.x ?? {}} onChange={(x) => setPanelPatch({ x })} />
+        <AxisFields key={`y${panel}`} name="y" axis={current.y ?? {}} onChange={(y) => setPanelPatch({ y })} />
+        <fieldset className="options">
+          <legend>{t('Panel')}</legend>
+          <div className="field-row">
+            <Text label={t('Title')} value={current.title ?? ''} onChange={(title) => setPanelPatch({ title })} />
+            <Select label={t('Legend')} value={current.legend ?? 'best'} options={[['none', t('None')], ['best', t('Best place')], ['upper left', t('Upper left')], ['upper right', t('Upper right')], ['lower left', t('Lower left')], ['lower right', t('Lower right')]]} onChange={(legend) => setPanelPatch({ legend })} />
+          </div>
+          <label className="check"><input type="checkbox" checked={current.grid ?? false} onChange={(e) => setPanelPatch({ grid: e.target.checked })} />{t('Grid lines')}</label>
+        </fieldset>
+      </form>
+
+      <section className="designer-preview" aria-label={t('Preview')} tabIndex={0}>
+        <div className="view-head">
+          <span className="hint">{t('{width} × {height} mm', { width: figure.size.width, height: figure.size.height })}</span>
+          <label className="check"><input type="checkbox" checked={actual} onChange={(e) => setActual(e.target.checked)} />{t('Printed size')}</label>
+          <span className="toolbar-spacer" />
+          <span className="hint" role="status">{!key ? '' : problem ? t('No preview') : shown ? t('Preview up to date') : t('Drawing…')}</span>
+        </div>
+        {!key && <p className="empty">{t('Add a series to see the figure.')}</p>}
+        {problem && (
+          <Notice tone="error">
+            <p>{problem.text}</p>
+            {problem.fonts && <p>{t('Install a TrueType font with these characters, such as NanumGothic, and draw again. Malgun Gothic comes with Windows and AppleGothic with macOS. Or write the labels in Latin letters.')}</p>}
+          </Notice>
+        )}
+        {preview && key && (
+          <div className={`paper${shown ? '' : ' outdated'}`}>
+            <img
+              alt={t('Preview of the figure')} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.svg)}`}
+              style={actual ? { width: `${figure.size.width}mm` } : { width: '100%', maxWidth: `${figure.size.width * 2}mm` }}
+            />
+          </div>
+        )}
+        {shown && (
+          <>
+            {preview.warnings.map((w, i) => <Notice key={i} tone="warning">{warningText(w)}</Notice>)}
+            <Counts series={preview.series} />
+            {preview.fits.map((f) => (
+              <p key={`${f.panel}-${f.series}`} className="hint">
+                {t('Fit of series {series} in panel {panel}', { series: f.series, panel: f.panel })}: n = {typeof f.n === 'number' ? f.n : JSON.stringify(f.n)}
+                {f.coefficients.map((c) => `, ${c.term ?? c.name} = ${show(c.estimate)}${c.standardError === undefined ? '' : ` ± ${show(c.standardError)}`}`).join('')}
+              </p>
+            ))}
+          </>
+        )}
+        <fieldset className="options publish">
+          <legend>{t('Publish')}</legend>
+          <div className="field-row">
+            <Text label={t('Name of the figure (identifier)')} value={outputId} onChange={(v) => setOutputId(v)} error={!outputId || validId(outputId) ? null : t('Use lower-case letters, digits, dot, hyphen or underscore.')} />
+            <Checks label={t('Also write (besides PDF)')} all={[...FORMATS]} chosen={formats} onChange={setFormats} />
+            <Button tone="primary" icon="upload" disabled={!shown || busy || readOnly || !validId(outputId)} onClick={() => void publish()}>{t('Publish')}</Button>
+          </div>
+          {taken && <Notice tone="warning">{t('This name is in use already.')}</Notice>}
+          <p className="hint">{t('Writes the PDF, its settings and the plotted data to the figures folder; it can be generated again from them.')}</p>
+          {!outputId && first && <Button onClick={() => setOutputId(idFrom(`${first}-figure`))}>{t('Suggest a name')}</Button>}
+        </fieldset>
+      </section>
+    </div>
+  );
+}
+
+/** A new figure, or a published one opened from its recorded settings. */
+export function FigureDesigner({ artifact }: { artifact?: Artifact }) {
+  const [start, setStart] = useState<Figure | null>(() => (artifact ? null : newFigure()));
+  const [error, setError] = useState<string | null>(null);
+  const id = artifact?.artifactId;
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    call('analysisRead', { artifactId: `${id}-config` }).then(
+      (r) => live && setStart(fromConfig(r.text)),
+      (e: unknown) => live && setError(explain(e)),
+    );
+    return () => { live = false; };
+  }, [id]);
+  return (
+    <div className="view">
+      {artifact ? <ArtifactHead artifact={artifact} /> : <div className="view-head"><h2>{t('New figure')}</h2></div>}
+      {error && <Notice tone="error">{error}</Notice>}
+      {start && <Designer start={start} artifact={artifact} />}
+    </div>
+  );
+}

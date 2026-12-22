@@ -144,12 +144,33 @@ fn import_process_publish_change_and_regenerate() {
         at(json!({ "datasetId": "linear-range", "regression": regression })),
     );
     assert_eq!(fit["n"], 21);
-    host.run(
-        "analysisPublish",
-        at(json!({
-            "datasetId": "linear-range", "outputId": "aerodynamics",
-            "regression": regression, "values": requests,
-        })),
+    let publication = json!({
+        "datasetId": "linear-range", "outputId": "aerodynamics",
+        "regression": regression, "values": requests,
+    });
+    let preview = host.run("analysisPublishPreview", at(publication.clone()));
+    assert!(!root.join("results/values/aerodynamics.tex").exists());
+    assert_eq!(preview["files"][2]["exists"], false);
+    let drawn = host.run(
+        "analysisRegression",
+        at(json!({ "datasetId": "linear-range", "regression": regression, "residuals": true })),
+    );
+    assert_eq!(drawn["residuals"]["total"], 21, "{drawn}");
+    assert_eq!(drawn["residuals"]["rows"][0]["x"][0], "-4.0");
+    assert!(drawn["residuals"]["rows"][20]["residual"].is_string());
+    host.run("analysisPublish", at(publication));
+    let written = host.run(
+        "analysisRead",
+        at(json!({ "artifactId": "aerodynamics-macros" })),
+    );
+    assert_eq!(written["text"], preview["files"][2]["text"]);
+    assert_eq!(
+        host.fail(
+            "analysisRead",
+            at(json!({ "artifactId": "wind-tunnel-dataset" }))
+        )
+        .code,
+        Code::InvalidInput
     );
     let before = values(&root);
     assert_eq!(before["ExperimentalSampleCount"], "21");

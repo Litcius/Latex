@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use litcius_app::{external_url, App, AppOptions, CLOSE_WAIT};
+use litcius_app::{App, AppOptions, CLOSE_WAIT};
 use litcius_core::{Code, CoreError, CoreOptions};
 use serde_json::Value;
 use std::sync::Arc;
@@ -20,18 +20,6 @@ async fn rpc(
     })
     .await
     .map_err(|e| CoreError::new(Code::Io, format!("operation failed: {e}")))?
-}
-
-/// Opens a link in the system browser or mail program. The webview has no
-/// other way to do so: no permission of the opener plugin is granted.
-#[tauri::command]
-async fn open_external(url: String) -> Result<(), CoreError> {
-    let url = external_url(&url)?;
-    let failed = |e: String| CoreError::new(Code::Io, format!("cannot open the link: {e}"));
-    tauri::async_runtime::spawn_blocking(move || tauri_plugin_opener::open_url(url, None::<&str>))
-        .await
-        .map_err(|e| failed(e.to_string()))?
-        .map_err(|e| failed(e.to_string()))
 }
 
 /// The desktop suite's fake GitHub on this computer. Only loopback addresses
@@ -68,7 +56,10 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![rpc, open_external])
+        .invoke_handler(tauri::generate_handler![
+            rpc,
+            litcius_shell::commands::open_external
+        ])
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|handle, event| {

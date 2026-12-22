@@ -5,6 +5,7 @@ import { commandDocs } from './ko/commandDocs';
 import { github } from './ko/github';
 import { model } from './ko/model';
 import { project } from './ko/project';
+import { research, researchBackend } from './ko/research';
 import { visual } from './ko/visual';
 
-export const ko = { ...app, ...project, ...builders, ...academic, ...github, ...visual, ...model, ...commandDocs };
+export const ko = { ...app, ...project, ...builders, ...academic, ...github, ...visual, ...research, ...researchBackend, ...model, ...commandDocs };

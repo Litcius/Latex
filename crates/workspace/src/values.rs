@@ -416,10 +416,14 @@ pub(crate) fn decimal(s: &str) -> Option<Decimal<'_>> {
 
 /// Plain digits where possible; `\ensuremath` for signs and powers of ten.
 fn number(s: &str) -> String {
-    let Some(d) = decimal(s) else {
-        return String::new(); // Unreachable after validation.
-    };
-    match d.exponent {
+    // Empty is unreachable after validation.
+    latex_number(s).unwrap_or_default()
+}
+
+/// A decimal string as values are written in LaTeX, or `None` if `s` is not one.
+pub fn latex_number(s: &str) -> Option<String> {
+    let d = decimal(s)?;
+    Some(match d.exponent {
         Some(e) => {
             let (sign, digits) = match e.strip_prefix('-') {
                 Some(rest) => ("-", rest),
@@ -438,7 +442,7 @@ fn number(s: &str) -> String {
         }
         None if d.mantissa.starts_with('-') => format!("\\ensuremath{{{}}}", d.mantissa),
         None => d.mantissa.to_string(),
-    }
+    })
 }
 
 /// Escapes plain text for LaTeX. Characters outside the handled set are kept;
@@ -477,7 +481,8 @@ pub fn escape_latex(text: &str) -> String {
 }
 
 /// Like [`escape_latex`], but `^2`, `^-1` and `^{-1}` become superscripts.
-fn escape_unit(unit: &str) -> String {
+/// A unit as values are written in LaTeX; `m^-1` becomes a superscript.
+pub fn escape_unit(unit: &str) -> String {
     let mut out = String::new();
     let mut parts = unit.split('^');
     out.push_str(&escape_latex(parts.next().unwrap_or("")));

@@ -13,6 +13,7 @@ import { SymbolsPanel } from '../features/symbols';
 import { type BottomView, type SidebarView, useUi } from '../state/ui';
 import { IconButton, TabList } from '../ui/controls';
 import type { IconName } from '../ui/icons';
+import { ResearchPanel } from '../features/research';
 import { t, msg, type MessageKey } from '../i18n';
 
 const views: { id: SidebarView; label: MessageKey; icon: IconName }[] = [
@@ -22,10 +23,11 @@ const views: { id: SidebarView; label: MessageKey; icon: IconName }[] = [
   { id: 'check', label: msg('References and problems check'), icon: 'checklist' },
   { id: 'references', label: msg('Bibliography'), icon: 'book' },
   { id: 'symbols', label: msg('Symbols and nomenclature'), icon: 'sigma' },
+  { id: 'research', label: msg('Research artifacts'), icon: 'flask' },
   { id: 'snapshots', label: msg('Snapshots'), icon: 'history' },
   { id: 'history', label: msg('GitHub history'), icon: 'branch' },
 ];
-const panels = { files: FileTree, outline: OutlinePanel, search: SearchPanel, check: CheckPanel, snapshots: SnapshotsPanel, history: HistoryPanel, references: ReferencesPanel, symbols: SymbolsPanel };
+const panels = { files: FileTree, outline: OutlinePanel, search: SearchPanel, check: CheckPanel, snapshots: SnapshotsPanel, history: HistoryPanel, references: ReferencesPanel, symbols: SymbolsPanel, research: ResearchPanel };
 const bottomViews: { id: BottomView; label: MessageKey }[] = [{ id: 'problems', label: msg('Problems') }, { id: 'log', label: msg('Compiler log') }];
 
 function useLayoutMemory(id: string, panelIds: string[]) {

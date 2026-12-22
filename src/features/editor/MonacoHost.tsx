@@ -7,6 +7,7 @@ import { useEditor } from '../../state/editor';
 import { useProject } from '../../state/project';
 import { useSettings } from '../../state/settings';
 import { useTheme } from '../../ui/theme';
+import { allowArtifact, takeArtifact } from '../research/drop';
 import { attachLatexBehaviour, runAction } from './editing';
 import { registerCodeLens } from './latex/codelens';
 import { registerCompletion } from './latex/completion';
@@ -17,6 +18,11 @@ import { t } from '../../i18n';
 /** View state by path, so reopening a closed tab returns to the same place. */
 const viewStates = new Map<string, monaco.editor.ICodeEditorViewState>();
 let providersRegistered = false;
+
+/** A mode switch or a jump can finish after a dialog has opened; the dialog keeps the focus. */
+const takeFocus = (editor: monaco.editor.IStandaloneCodeEditor) => {
+  if (!document.querySelector('[aria-modal="true"]')) editor.focus();
+};
 
 export function MonacoHost() {
   const host = useRef<HTMLDivElement>(null);
@@ -60,12 +66,23 @@ export function MonacoHost() {
       }),
     ];
     useEditor.setState({ run: (action) => runAction(editor, action) });
+    // artifacts dropped from the research panel; capture, so that Monaco does not take the drop as text
+    const element = host.current!;
+    const dropped = (e: DragEvent) => takeArtifact(e, () => {
+      const position = editor.getTargetAtClientPoint(e.clientX, e.clientY)?.position;
+      const model = editor.getModel();
+      return position && model && shown.current ? { docId: shown.current.id, offset: model.getOffsetAt(position) } : null;
+    });
+    element.addEventListener('dragover', allowArtifact, true);
+    element.addEventListener('drop', dropped, true);
     return () => {
       const current = shown.current;
       const state = editor.saveViewState();
       if (current && state) viewStates.set(current.path, state);
       shown.current = null;
       useEditor.setState({ run: null });
+      element.removeEventListener('dragover', allowArtifact, true);
+      element.removeEventListener('drop', dropped, true);
       subscriptions.forEach((s) => s.dispose());
       editor.dispose();
       editorRef.current = null;
@@ -92,7 +109,7 @@ export function MonacoHost() {
     shown.current = { id: doc.id, path: doc.path };
     const position = editor.getPosition();
     if (position) useEditor.setState({ cursor: { line: position.lineNumber, column: position.column } });
-    editor.focus();
+    takeFocus(editor);
   }, [activeId, paths]);
 
   useEffect(() => {
@@ -101,7 +118,7 @@ export function MonacoHost() {
     const position = { lineNumber: reveal.line, column: reveal.column };
     editor.setPosition(position);
     editor.revealPositionInCenterIfOutsideViewport(position);
-    editor.focus();
+    takeFocus(editor);
     useEditor.setState({ reveal: null });
   }, [reveal, activeId]);
 

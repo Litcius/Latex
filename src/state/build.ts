@@ -4,6 +4,7 @@ import { errorCode, errorMessage, isTrustRefusal } from '../platform/backend';
 import { backend } from '../platform/platform';
 import type { BuildResult, Diagnostic } from '../platform/types';
 import { onDocumentSaved, saveAll } from './documents';
+import { prepareResearchBuild } from './research';
 import { offerTrust } from './trust';
 import { useUi } from './ui';
 import { t } from '../i18n';
@@ -19,10 +20,12 @@ interface BuildState {
   pdf: Pdf | null;
   /** The shown PDF comes from an earlier build than the latest attempt. */
   stale: boolean;
+  /** Why the latest attempt never produced a result; shown until the next one. */
+  problem: string | null;
 }
 
 const initial: BuildState = {
-  running: false, startedAt: 0, result: null, diagnostics: [], log: '', pdf: null, stale: false,
+  running: false, startedAt: 0, result: null, diagnostics: [], log: '', pdf: null, stale: false, problem: null,
 };
 
 export const useBuild = create<BuildState>()(() => ({ ...initial }));
@@ -58,13 +61,23 @@ export async function compile(): Promise<BuildResult | null> {
   if (useBuild.getState().running || !projectId) return null;
   const ui = useUi.getState();
   const project = projectId;
-  useBuild.setState({ running: true, startedAt: Date.now(), log: '' });
+  useBuild.setState({ running: true, startedAt: Date.now(), log: '', problem: null });
+  /** a message that disappears is not enough to say why nothing was built */
+  const fail = (problem: string) => {
+    if (project === projectId) useBuild.setState({ problem });
+  };
   try {
     savingForBuild = true;
     const saved = await saveAll();
     savingForBuild = false;
     if (!saved) {
+      fail(t('Compile stopped: some files could not be saved.'));
       ui.notify(t('Compile stopped: some files could not be saved.'), 'error');
+      return null;
+    }
+    // linked research copies are brought up to date first
+    if (!(await prepareResearchBuild(() => void compile()))) {
+      fail(t('Results are being published'));
       return null;
     }
     const result = await backend().call('buildRun', { projectId });
@@ -82,12 +95,16 @@ export async function compile(): Promise<BuildResult | null> {
     const code = errorCode(e);
     if (code === 'toolMissing') ui.openDialog('toolchain');
     if (isTrustRefusal(e)) {
+      fail(t('Compiling this project needs your trust'));
       // not awaited: this run is over, and agreeing starts a new one
       void offerTrust().then((trusted) => (trusted ? compile() : null));
       return null;
     }
     if (code === 'notTrusted') ui.openDialog('buildConfig');
-    if (code !== 'cancelled') ui.notify(t('Compile failed: {error}', { error: errorMessage(e) }), 'error');
+    if (code !== 'cancelled') {
+      fail(t('Compile failed: {error}', { error: errorMessage(e) }));
+      ui.notify(t('Compile failed: {error}', { error: errorMessage(e) }), 'error');
+    }
     return null;
   } finally {
     savingForBuild = false;

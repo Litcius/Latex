@@ -36,7 +36,7 @@ export function StatusBar() {
   const active = useDocuments((s) => s.docs.find((d) => d.id === s.activeId));
   const cursor = useEditor((s) => s.cursor);
   const engine = useProject((s) => s.info?.config.engine);
-  const { running, result, diagnostics } = useBuild();
+  const { running, result, diagnostics, problem } = useBuild();
   const elapsed = useElapsed();
   const words = useWordCount(active);
   const state = saveState(docs);
@@ -50,8 +50,9 @@ export function StatusBar() {
         {count('error') === 1 ? t('1 error') : t('{n} errors', { n: count('error') })},{' '}
         {count('warning') === 1 ? t('1 warning') : t('{n} warnings', { n: count('warning') })}
       </button>
-      <span data-testid="build-status" role="status">
+      <span data-testid="build-status" role="status" className={problem && !running ? 'status-error' : ''} title={problem ?? undefined}>
         {running ? t('Compiling {seconds}s', { seconds: elapsed.toFixed(1) })
+          : problem ? problem
           : result ? t('Build {status} in {seconds}s', { status: tMessage(result.status), seconds: (result.durationMs / 1000).toFixed(1) }) : t('Not compiled')}
       </span>
       <span className="toolbar-spacer" />

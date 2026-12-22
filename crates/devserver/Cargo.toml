@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+litcius-analysis = { path = "../analysis" }
 litcius-app = { path = "../app", features = ["test-endpoints"] }
 litcius-core = { path = "../core" }
 dunce = "1"

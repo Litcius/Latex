@@ -10,6 +10,13 @@
 //!   base: `http://127.0.0.1:PORT/...` or `file:///...`). Implies memory tokens.
 //! * `--github-memory-tokens`: do not use the OS credential store.
 //!
+//! Litcius Data Analysis:
+//!
+//! * `--analysis`: also serve the `analysis*` operations and `analysisProgress`
+//!   events. The interpreter is `LITCIUS_PYTHON`; without it the operations say
+//!   that Python is missing. `--worker DIR` is the folder holding
+//!   `litcius_worker` (default `LITCIUS_WORKER_DIR`, else `worker`).
+//!
 //! DOI lookups:
 //!
 //! * `--mock-doi`: `referenceLookupDoi` is answered by a fake on loopback,
@@ -29,13 +36,20 @@
 //! * `mockGithubRead {"repo": "name"}` returns `{"private", "commits":
 //!   [messages, newest first], "files": {path: text or null}}`.
 
-use litcius_devserver::{serve_with, Config, Github, Target};
+use litcius_devserver::{serve_all, Config, Github, Target};
 
 const USAGE: &str = "usage: litcius-devserver [--port N] [--token T] [--origin URL] \
 [--static DIR] [--data-dir DIR] [--mock-github | --github-api URL --github-remote-base URL] \
-[--github-memory-tokens] [--mock-doi]\nThe token may also come from LITCIUS_TOKEN.";
+[--github-memory-tokens] [--mock-doi] [--analysis [--worker DIR]]\nThe token may also come from LITCIUS_TOKEN.";
 
-fn parse() -> Result<(Config, litcius_core::CoreOptions, Github), String> {
+type Parsed = (
+    Config,
+    litcius_core::CoreOptions,
+    Github,
+    Option<litcius_analysis::Runtime>,
+);
+
+fn parse() -> Result<Parsed, String> {
     let mut config = Config {
         token: std::env::var("LITCIUS_TOKEN").unwrap_or_default(),
         origin: None,
@@ -45,6 +59,7 @@ fn parse() -> Result<(Config, litcius_core::CoreOptions, Github), String> {
     let mut options = litcius_core::CoreOptions::default();
     let mut github = Github::default();
     let (mut api, mut git, mut mock) = (None, None, false);
+    let (mut analysis, mut worker) = (false, std::env::var_os("LITCIUS_WORKER_DIR"));
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or(format!("{flag} needs a value"));
@@ -59,6 +74,8 @@ fn parse() -> Result<(Config, litcius_core::CoreOptions, Github), String> {
             "--github-remote-base" => git = Some(value()?),
             "--github-memory-tokens" => github.memory_tokens = true,
             "--mock-doi" => github.mock_doi = true,
+            "--analysis" => analysis = true,
+            "--worker" => worker = Some(value()?.into()),
             _ => return Err(format!("unknown argument {flag}")),
         }
     }
@@ -71,16 +88,25 @@ fn parse() -> Result<(Config, litcius_core::CoreOptions, Github), String> {
         (false, Some(api), Some(git)) => Target::Local { api, git },
         _ => return Err("use --mock-github, or --github-api with --github-remote-base".into()),
     };
-    Ok((config, options, github))
+    let analysis = analysis.then(|| {
+        let dir = std::path::PathBuf::from(worker.unwrap_or_else(|| "worker".into()));
+        let dir = dunce::canonicalize(&dir).unwrap_or(dir);
+        let mut runtime = litcius_analysis::Runtime::new(dir);
+        runtime.python = std::env::var_os("LITCIUS_PYTHON").map(Into::into);
+        runtime
+    });
+    // Analysis needs no real credentials.
+    github.memory_tokens |= analysis.is_some();
+    Ok((config, options, github, analysis))
 }
 
 #[tokio::main]
 async fn main() {
-    let (config, options, github) = parse().unwrap_or_else(|e| {
+    let (config, options, github, analysis) = parse().unwrap_or_else(|e| {
         eprintln!("{e}\n{USAGE}");
         std::process::exit(2);
     });
-    match serve_with(config, options, github).await {
+    match serve_all(config, options, github, analysis).await {
         Ok((port, server)) => {
             println!("litcius-devserver ready on http://127.0.0.1:{port}");
             if let Err(e) = server.await {

@@ -1,4 +1,6 @@
 /** The block editor: another view of the same buffer the source editor owns. */
+import { allowArtifact, takeArtifact } from '../research/drop';
+import { provenanceInRange } from '../../state/provenance';
 import {
   type Block, deleteBlock, duplicateBlock, insertBlock, moveBlockRange, sectionEnd, sectionNumbers, type TextEdit,
 } from '@litcius/latex-model';
@@ -474,7 +476,13 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
       <SourceContext.Provider value={state.source}>
       <div className={`visual${inspecting ? ' inspecting' : ''}`} data-testid="visual-editor">
         <Button className="inspector-toggle" aria-pressed={inspecting} onClick={() => setInspecting((v) => !v)}>{t('Properties')}</Button>
-        <div className="visual-scroll" ref={scroller} onKeyDown={onKeyDown}>
+        <div
+          className="visual-scroll" ref={scroller} onKeyDown={onKeyDown} onDragOver={(e) => allowArtifact(e)}
+          onDrop={(e) => takeArtifact(e, () => {
+            const key = Number((e.target as Element).closest('[data-key]')?.getAttribute('data-key'));
+            return { docId: doc.id, offset: state.blocks[state.keys.indexOf(key)]?.to ?? buffer.getText().length };
+          })}
+        >
           <div className="visual-page" role="list" aria-label={t('Document blocks')}>
             <div style={{ height: virtual.before }} />
             {items.slice(virtual.start, virtual.end).map((item) => {
@@ -566,8 +574,9 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
           </div>
         </div>
         <Inspector
-          block={selectedBlock} source={state.source} apply={(edits) => apply(edits)}
+          block={selectedBlock} blockId={`${doc.id}:${selected}`} source={state.source} apply={(edits) => apply(edits)}
           actions={{
+            provenance: () => selectedBlock && void provenanceInRange(doc.path, state.source, selectedBlock.from, selectedBlock.to),
             editSource: () => selectedBlock && (setInspecting(false), setEditing({
               key: selected!, from: selectedBlock.contentFrom, text: state.source.slice(selectedBlock.contentFrom, selectedBlock.contentTo),
             })),

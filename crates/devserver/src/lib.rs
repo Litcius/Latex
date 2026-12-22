@@ -79,6 +79,8 @@ pub struct Config {
 
 struct Server {
     app: App,
+    /// The Data Analysis operations, with `--analysis`.
+    analysis: Option<litcius_analysis::Analysis>,
     mock: Option<Arc<mock::Mock>>,
     mock_doi: Option<Arc<mock_doi::MockDoi>>,
     events: broadcast::Sender<(&'static str, String)>,
@@ -93,6 +95,26 @@ fn same(a: &str, b: &str) -> bool {
 
 fn failure(status: StatusCode, error: CoreError) -> Response {
     (status, Json(error)).into_response()
+}
+
+/// The same code, message and detail on the wire.
+fn as_core(e: litcius_analysis::Error) -> CoreError {
+    use litcius_analysis::Code as From;
+    let code = match e.code {
+        From::NotFound => Code::NotFound,
+        From::Exists => Code::Exists,
+        From::Conflict => Code::Conflict,
+        From::InvalidPath => Code::InvalidPath,
+        From::InvalidInput => Code::InvalidInput,
+        From::ToolMissing => Code::ToolMissing,
+        From::Cancelled => Code::Cancelled,
+        From::Io => Code::Io,
+    };
+    let error = CoreError::new(code, e.message);
+    match e.detail {
+        Some(detail) => error.with_detail(detail),
+        None => error,
+    }
 }
 
 async fn rpc(
@@ -133,7 +155,12 @@ async fn rpc(
                 }
                 None => Err(CoreError::invalid_input("online is missing")),
             },
-            _ => server.app.dispatch(&name, args),
+            _ => match &server.analysis {
+                Some(analysis) if name.starts_with("analysis") => {
+                    analysis.dispatch(&name, args).map_err(as_core)
+                }
+                _ => server.app.dispatch(&name, args),
+            },
         },
     })
     .await;
@@ -223,6 +250,16 @@ pub async fn serve_with(
     options: CoreOptions,
     github: Github,
 ) -> std::io::Result<(u16, impl std::future::Future<Output = std::io::Result<()>>)> {
+    serve_all(config, options, github, None).await
+}
+
+/// [`serve_with`] that also serves Data Analysis, if given its runtime.
+pub async fn serve_all(
+    config: Config,
+    options: CoreOptions,
+    github: Github,
+    analysis: Option<litcius_analysis::Runtime>,
+) -> std::io::Result<(u16, impl std::future::Future<Output = std::io::Result<()>>)> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port)).await?;
     let port = listener.local_addr()?.port();
     let (events_tx, _) = broadcast::channel(4096);
@@ -253,6 +290,14 @@ pub async fn serve_with(
     } else {
         Box::new(KeyringStore::default())
     };
+    let analysis = analysis.map(|runtime| {
+        let sender = events_tx.clone();
+        let sink = move |name: &'static str, payload: Value| {
+            let _ = sender.send((name, payload.to_string()));
+        };
+        litcius_analysis::Analysis::new(runtime, Arc::new(sink))
+            .with_data_dir(options.data_dir.join("analysis"))
+    });
     let mut app_options = AppOptions::new(options);
     app_options.tokens = tokens;
     app_options.github = endpoints;
@@ -266,6 +311,7 @@ pub async fn serve_with(
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.message))?;
     let server = Arc::new(Server {
         app: backend,
+        analysis,
         mock,
         mock_doi,
         events: events_tx,
@@ -287,6 +333,9 @@ pub async fn serve_with(
         tokio::spawn(async move {
             stop_signal().await;
             let _ = tokio::task::spawn_blocking(move || {
+                if let Some(analysis) = &server.analysis {
+                    analysis.shutdown();
+                }
                 server.app.shutdown(Duration::from_secs(3));
             })
             .await;

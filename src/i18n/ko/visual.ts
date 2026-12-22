@@ -77,4 +77,7 @@ export const visual = {
   'Insert block below': '아래에 블록 삽입',
   'Insert block': '블록 삽입',
   'Subheading': '하위 제목',
+  'Changed outside. Enter applies your text, Escape discards it.': '외부에서 바뀌었습니다. Enter는 입력한 내용을 적용하고 Esc는 버립니다.',
+  '1 package': '패키지 1개',
+  '{n} packages': '패키지 {n}개',
 };

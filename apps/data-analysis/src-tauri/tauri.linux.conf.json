@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "litcius-data-analysis",
+  "bundle": {
+    "linux": {
+      "deb": {
+        "desktopTemplate": "litcius-data-analysis.desktop"
+      }
+    }
+  }
+}

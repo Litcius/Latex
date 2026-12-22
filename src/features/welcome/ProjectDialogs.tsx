@@ -48,7 +48,8 @@ function ProjectDialog({ title, action, ready, create, children }: {
     if (!ready || busy) return;
     setBusy(true);
     try {
-      if (await create()) close();
+      // Opening a project has closed this dialog; another one may be open by now.
+      if (await create() && ['newProject', 'importZip'].includes(useUi.getState().dialog ?? '')) close();
     } catch (e) {
       useUi.getState().notify(errorMessage(e), 'error');
     } finally {

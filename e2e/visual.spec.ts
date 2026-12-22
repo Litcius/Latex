@@ -421,3 +421,30 @@ test('shows figures and included files, and edits float properties in the inspec
   await expect(page.getByRole('tab', { name: 'part.tex' })).toHaveAttribute('aria-selected', 'true');
   await expect(visual.getByRole('textbox', { name: 'Paragraph' })).toContainText('Included words.');
 });
+
+test('keeps a half-typed inspector field when the file changes outside', async ({ page, app }) => {
+  const source = '\\documentclass{article}\n\\begin{document}\nIntro.\n\n\\section{Results}\\label{sec:old}\n\nText.\n\\end{document}\n';
+  await open(page, app, source);
+  await page.getByRole('textbox', { name: 'Heading' }).click();
+  const label = page.getByRole('complementary', { name: 'Block inspector' }).getByLabel('Label');
+  await label.fill('sec:half-typ');
+  // text above moves the heading
+  const moved = source.replace('Intro.', 'A longer introduction from another program.');
+  writeFileSync(join(app.workspace, FILE), moved);
+  await expect(paragraph(page, 'another program')).toBeVisible();
+  await expect(label).toHaveValue('sec:half-typ');
+  await label.press('End');
+  await page.keyboard.type('ed');
+  await label.press('Enter');
+  await expect.poll(() => app.read(FILE)).toBe(moved.replace('sec:old', 'sec:half-typed'));
+
+  // the heading itself changes: leaving the field must not write over it unasked
+  await label.fill('sec:mine');
+  const retitled = moved.replace('sec:old', 'sec:theirs');
+  writeFileSync(join(app.workspace, FILE), retitled);
+  await expect(page.getByText('Changed outside.')).toBeVisible();
+  await paragraph(page, 'Text.').click();
+  await page.getByRole('textbox', { name: 'Heading' }).click();
+  await expect(label).toHaveValue('sec:mine');
+  expect(app.read(FILE)).toBe(retitled);
+});

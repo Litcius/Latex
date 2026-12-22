@@ -22,6 +22,7 @@ mock-github = ["litcius-app/test-endpoints"]
 [dependencies]
 litcius-app = { path = "../crates/app" }
 litcius-core = { path = "../crates/core" }
+litcius-shell = { path = "../crates/shell", features = ["tauri"] }
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"

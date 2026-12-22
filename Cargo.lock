@@ -2447,6 +2447,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "time",
 ]
 
 [[package]]
@@ -2456,6 +2457,7 @@ dependencies = [
  "litcius-app",
  "litcius-core",
  "litcius-github",
+ "litcius-shell",
  "litcius-workspace",
  "serde_json",
  "tempfile",
@@ -2485,12 +2487,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "litcius-data-analysis"
+version = "0.1.0"
+dependencies = [
+ "litcius-analysis",
+ "litcius-shell",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+]
+
+[[package]]
 name = "litcius-devserver"
 version = "0.1.0"
 dependencies = [
  "axum",
  "dunce",
  "git2",
+ "litcius-analysis",
  "litcius-app",
  "litcius-core",
  "serde",
@@ -2517,11 +2533,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "litcius-shell"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tauri",
+ "tauri-plugin-opener",
+ "url",
+]
+
+[[package]]
 name = "litcius-tex"
 version = "0.1.0"
 dependencies = [
  "litcius-app",
  "litcius-core",
+ "litcius-shell",
  "serde_json",
  "tauri",
  "tauri-build",

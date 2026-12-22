@@ -3,6 +3,7 @@ import { revealSource } from '../../state/editor';
 import { useDocuments } from '../../state/documents';
 import { useProject } from '../../state/project';
 import { sourceTexts } from '../../state/sources';
+import { OutlineLinks } from '../research/OutlineLinks';
 import { type OutlineEntry, projectOutline } from './projectOutline';
 import { t, tMessage } from '../../i18n';
 
@@ -12,6 +13,7 @@ export function OutlinePanel() {
   const ticks = useDocuments((s) => s.docs.map((d) => `${d.id}:${d.tick}:${d.rev ?? ''}`).join());
   const tree = useProject((s) => s.tree);
   const [items, setItems] = useState<OutlineEntry[]>([]);
+  const [sources, setSources] = useState<ReadonlyMap<string, string>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
@@ -20,6 +22,7 @@ export function OutlinePanel() {
       const main = projectOutline(texts, root ?? '');
       const inMain = !active || active.path === root || main.some((i) => i.path === active.path);
       setItems(inMain && main.length ? main : projectOutline(texts, active?.path ?? ''));
+      setSources(texts);
     });
     return () => {
       cancelled = true;
@@ -41,6 +44,7 @@ export function OutlinePanel() {
         ))}
         {items.length === 0 && <p className="empty">{t('No sections yet. Add \\section{…} to see them here.')}</p>}
       </nav>
+      <OutlineLinks items={items} texts={sources} />
     </div>
   );
 }

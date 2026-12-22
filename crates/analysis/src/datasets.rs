@@ -207,6 +207,54 @@ fn inside(workspace: &ws::Workspace, path: &Path) -> Result<String> {
     Ok(rel)
 }
 
+fn metadata_hash(
+    workspace: &ws::Workspace,
+    catalog: &ws::Catalog,
+    dataset: &str,
+) -> Result<Option<String>> {
+    Ok(match catalog.artifacts.get(&metadata_id(dataset)) {
+        Some(m) => workspace.hash_file(&m.value.path)?,
+        None => None,
+    })
+}
+
+/// The manifest and bytes of a raw dataset's metadata document.
+fn metadata_document(
+    workspace: &ws::Workspace,
+    dataset: &str,
+    data_path: &str,
+    document: &Value,
+) -> Result<(ws::Manifest, Vec<u8>)> {
+    let id = metadata_id(dataset);
+    let bytes = ws::canonical(document);
+    ws::DatasetMetadata::from_json(&bytes)?;
+    let mut manifest = match workspace.manifest(&id)? {
+        Some(found) if found.value.artifact_type != METADATA_TYPE => {
+            return Err(conflict(format!("{id} is a {}", found.value.artifact_type)));
+        }
+        Some(found) if found.value.frozen == Some(true) => {
+            return Err(conflict(format!("{id} is frozen")));
+        }
+        Some(found) => found.value,
+        None => {
+            let dir = &workspace.config().directories.metadata;
+            let file = data_path.rsplit('/').next().unwrap_or(data_path);
+            let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+            let preferred = join(dir, &format!("{stem}.json"));
+            let path = match workspace.hash_file(&preferred) {
+                Ok(None) => preferred,
+                _ => join(dir, &format!("{dataset}.json")),
+            };
+            if workspace.hash_file(&path)?.is_some() {
+                return Err(conflict(format!("{path} exists and is not this artifact")));
+            }
+            ws::Manifest::new(&id, METADATA_TYPE, &path)
+        }
+    };
+    manifest.content_hash = Some(ws::hash_bytes(&bytes));
+    Ok((manifest, bytes))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Import {
@@ -250,6 +298,9 @@ pub(crate) struct Named {
 pub(crate) struct SetMetadata {
     artifact_id: String,
     metadata: Value,
+    /// The `hash` the editor loaded; a file changed since then is kept.
+    #[serde(default)]
+    base_hash: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -262,6 +313,18 @@ pub(crate) struct SavePipeline {
     /// The `hash` the editor loaded; a file changed since then is kept.
     #[serde(default)]
     base_hash: Option<String>,
+}
+
+/// The options that read the file the same way again: what the worker settled
+/// on, and whatever the caller chose that it does not report.
+fn replay_options(opened: &Value, given: Option<&Map<String, Value>>) -> Value {
+    let mut options = opened["record"]["configuration"].clone();
+    if let (Some(recorded), Some(given)) = (options.as_object_mut(), given) {
+        for (key, value) in given {
+            recorded.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+    }
+    options
 }
 
 /// The options that read back a canonical CSV exactly.
@@ -332,7 +395,7 @@ impl Analysis {
 
         let source_rel = register.then(|| inside(workspace, &a.path)).transpose()?;
         let mut params = json!({
-            "path": a.path, "options": a.options.unwrap_or_default(),
+            "path": a.path, "options": a.options.clone().unwrap_or_default(),
             "acceptProposals": a.accept_proposals,
         });
         if let Some(metadata) = metadata {
@@ -346,24 +409,18 @@ impl Analysis {
         let hash = opened["sha256"].as_str().unwrap_or_default().to_string();
         let rel = match source_rel {
             Some(rel) => rel,
-            None => {
-                let rel = raw_place(workspace, &a.path, &a.artifact_id, &hash)?;
-                // The original is only read.
-                let bytes = read_limited(&a.path, MAX_DATA)?;
-                if ws::hash_bytes(&bytes) != hash {
-                    return Err(conflict("the file changed while it was imported"));
-                }
-                if workspace.hash_file(&rel)?.is_none() {
-                    write_file(workspace, &rel, &bytes, false)?;
-                }
-                rel
-            }
+            None => raw_place(workspace, &a.path, &a.artifact_id, &hash)?,
         };
-        let mut manifest = workspace
-            .manifest(&a.artifact_id)?
-            .map(|m| m.value)
-            .unwrap_or_else(|| ws::Manifest::new(&a.artifact_id, "rawDataset", &rel));
-        let revision = workspace.manifest(&a.artifact_id)?.map(|m| m.revision);
+        // The original is only read.
+        let bytes = read_limited(&a.path, MAX_DATA)?;
+        if ws::hash_bytes(&bytes) != hash {
+            return Err(conflict("the file changed while it was imported"));
+        }
+        let found = workspace.manifest(&a.artifact_id)?;
+        let mut manifest = found.map_or_else(
+            || ws::Manifest::new(&a.artifact_id, "rawDataset", &rel),
+            |m| m.value,
+        );
         manifest.path = rel.clone();
         manifest.name = a.name.or(manifest.name);
         manifest.format = rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
@@ -371,48 +428,25 @@ impl Analysis {
         manifest.extra.insert(
             "import".into(),
             json!({
-                "options": opened["record"]["configuration"]["parameters"],
+                "options": replay_options(&opened, a.options.as_ref()),
                 "acceptProposals": a.accept_proposals,
                 "originalName": a.path.file_name().map(|n| n.to_string_lossy()),
                 "libraries": opened["record"]["libraries"],
             }),
         );
-        workspace.save_manifest(&manifest, revision.as_ref())?;
-        self.write_metadata(workspace, &a.artifact_id, &rel, &opened["metadata"])?;
+        // The new version and its metadata appear together or not at all.
+        let (metadata, document) =
+            metadata_document(workspace, &a.artifact_id, &rel, &opened["metadata"])?;
+        let ids = [a.artifact_id.clone(), metadata.artifact_id.clone()];
+        let mut publication = workspace.begin(vec![manifest, metadata])?;
+        publication.as_sources();
+        publication.stage(&ids[0], &bytes)?;
+        publication.stage(&ids[1], &document)?;
+        publication.commit()?;
         Ok(json!({
             "artifactId": a.artifact_id, "path": rel, "rows": opened["rows"],
             "columns": opened["columns"], "issues": opened["issues"],
         }))
-    }
-
-    /// Saves the metadata document of a raw dataset as a source artifact.
-    fn write_metadata(
-        &self,
-        workspace: &ws::Workspace,
-        dataset: &str,
-        data_path: &str,
-        document: &Value,
-    ) -> Result<()> {
-        let id = metadata_id(dataset);
-        let bytes = ws::canonical(document);
-        ws::DatasetMetadata::from_json(&bytes)?;
-        let catalog = workspace.load()?;
-        let path = match catalog.artifacts.get(&id) {
-            Some(m) => m.value.path.clone(),
-            None => {
-                let dir = &workspace.config().directories.metadata;
-                let file = data_path.rsplit('/').next().unwrap_or(data_path);
-                let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
-                let preferred = join(dir, &format!("{stem}.json"));
-                match workspace.hash_file(&preferred) {
-                    Ok(None) => preferred,
-                    _ => join(dir, &format!("{dataset}.json")),
-                }
-            }
-        };
-        let manifest = ws::Manifest::new(&id, METADATA_TYPE, &path);
-        save_source(workspace, manifest, &bytes, None)?;
-        Ok(())
     }
 
     /// The worker's dataset id and information for a dataset artifact.
@@ -517,6 +551,7 @@ impl Analysis {
         Ok(json!({
             "artifactId": a.artifact_id, "rows": info["rows"], "columns": info["columns"],
             "metadata": info["metadata"],
+            "hash": metadata_hash(workspace, &catalog, &a.artifact_id)?,
         }))
     }
 
@@ -534,24 +569,30 @@ impl Analysis {
                 "the metadata of a processed dataset is generated; change its pipeline or source",
             ));
         }
-        ws::DatasetMetadata::from_json(&ws::canonical(&a.metadata))?;
+        let mut document = a.metadata;
+        if document.get("schemaVersion").is_none() {
+            document["schemaVersion"] = json!(ws::SCHEMA_VERSION);
+        }
+        ws::DatasetMetadata::from_json(&ws::canonical(&document))?;
+        if let Some(base) = &a.base_hash {
+            if metadata_hash(workspace, &catalog, &a.artifact_id)?.as_ref() != Some(base) {
+                return Err(conflict("the metadata changed since it was read"));
+            }
+        }
         // The worker checks that the columns exist and fit.
         let mut session = self.worker.session(&run.cancel, &*run.progress)?;
         let (dataset, _) = self.load_dataset(&mut session, workspace, &catalog, &a.artifact_id)?;
         session.call(
             "dataset.setMetadata",
-            json!({ "datasetId": dataset, "metadata": a.metadata }),
+            json!({ "datasetId": dataset, "metadata": document }),
         )?;
         // The open copy now differs from the file it is filed under.
         lock(&self.datasets).0.retain(|o| o.id != dataset);
         session.call("dataset.close", json!({ "datasetId": dataset }))?;
         drop(session);
-        let mut document = a.metadata;
-        if document.get("schemaVersion").is_none() {
-            document["schemaVersion"] = json!(ws::SCHEMA_VERSION);
-        }
-        self.write_metadata(workspace, &a.artifact_id, &m.path, &document)?;
-        Ok(json!({ "artifactId": a.artifact_id, "metadata": document }))
+        let (metadata, bytes) = metadata_document(workspace, &a.artifact_id, &m.path, &document)?;
+        let saved = save_source(workspace, metadata, &bytes, None)?;
+        Ok(json!({ "artifactId": a.artifact_id, "metadata": document, "hash": saved.content_hash }))
     }
 
     pub(crate) fn save_pipeline(

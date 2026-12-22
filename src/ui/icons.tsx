@@ -40,6 +40,10 @@ const paths = {
   dot: 'M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   book: 'M3 3h4a1.5 1.5 0 0 1 1 1.5A1.5 1.5 0 0 1 9 3h4v9.5H9a1.5 1.5 0 0 0-1 1 1.5 1.5 0 0 0-1-1H3zM8 4.5v9',
   archive: 'M2.5 3h11v3h-11zM3.5 6v7h9V6M6.5 8.5h3',
+  clock: 'M8 14a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM8 4.5V8l2.5 1.5',
+  question: 'M8 14a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM6.2 6.2a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.8.7-.8 1.4M8 11.3v.2',
+  lock: 'M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5',
+  flask: 'M6 2.5h4M6.5 2.5v4L3 12.5a1 1 0 0 0 1 1.5h8a1 1 0 0 0 1-1.5L9.5 6.5v-4M5 10h6',
 } as const;
 
 export type IconName = keyof typeof paths;

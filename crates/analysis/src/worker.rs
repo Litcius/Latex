@@ -19,16 +19,20 @@ const MAX_REQUEST: usize = 4 << 20;
 const MAX_LINE: u64 = 64 << 20;
 const STDERR_KEPT: usize = 8 << 10;
 
-/// Where the worker and its interpreter are. `PATH` is never searched.
+/// Where the worker and its interpreter are. `PATH` is never searched: the
+/// bundled runtime is used if there is one, else the chosen interpreter.
 #[derive(Debug, Clone)]
 pub struct Runtime {
-    /// The Python interpreter. Wins over `runtime_dir`.
+    /// The Python installation shipped with the application
+    /// (`resources/python`), which has `litcius_worker` installed in it.
+    pub bundled: Option<PathBuf>,
+    /// An interpreter the user chose, for builds without a bundled one.
     pub python: Option<PathBuf>,
-    /// A virtual environment or private Python installation to take the
-    /// interpreter from.
-    pub runtime_dir: Option<PathBuf>,
-    /// The folder that contains the `litcius_worker` package.
+    /// The folder that contains the `litcius_worker` package, used with a
+    /// chosen interpreter.
     pub worker_dir: PathBuf,
+    /// Where plotting libraries may keep their caches.
+    pub cache_dir: Option<PathBuf>,
     pub handshake_timeout: Duration,
     pub request_timeout: Duration,
     /// How long a cancelled request may take to answer before the worker is
@@ -39,30 +43,35 @@ pub struct Runtime {
 impl Runtime {
     pub fn new(worker_dir: impl Into<PathBuf>) -> Self {
         Self {
+            bundled: None,
             python: None,
-            runtime_dir: None,
             worker_dir: worker_dir.into(),
+            cache_dir: None,
             handshake_timeout: Duration::from_secs(60),
             request_timeout: Duration::from_secs(600),
             cancel_grace: Duration::from_secs(5),
         }
     }
 
-    pub(crate) fn interpreter(&self) -> Result<PathBuf> {
-        let in_dir = |dir: &Path| {
-            ["bin/python3", "Scripts/python.exe", "python.exe"]
+    /// The interpreter to run and whether it is the bundled one.
+    pub(crate) fn interpreter(&self, chosen: Option<&Path>) -> Result<(PathBuf, bool)> {
+        let bundled = self.bundled.as_deref().and_then(|dir| {
+            ["bin/python3", "python.exe"]
                 .iter()
                 .map(|p| dir.join(p))
                 .find(|p| p.is_file())
-        };
-        self.python
-            .clone()
-            .or_else(|| self.runtime_dir.as_deref().and_then(in_dir))
+        });
+        if let Some(python) = bundled {
+            return Ok((python, true));
+        }
+        chosen
+            .or(self.python.as_deref())
             .filter(|p| p.is_absolute() && p.is_file())
+            .map(|p| (p.to_path_buf(), false))
             .ok_or_else(|| {
                 Error::new(
                     Code::ToolMissing,
-                    "no Python runtime is configured for the computation worker",
+                    "Python is missing: this build has no bundled runtime and none was chosen",
                 )
             })
     }
@@ -214,24 +223,40 @@ fn worker_error(error: &Value) -> Error {
     Error::new(code, message).with(detail)
 }
 
-fn start(runtime: &Runtime, serial: u64, cancel: &AtomicBool) -> Result<Process> {
-    let python = runtime.interpreter()?;
-    if !runtime.worker_dir.join("litcius_worker").is_dir() {
-        return Err(Error::new(
-            Code::ToolMissing,
-            "the computation worker is not installed",
-        ));
+fn start(
+    runtime: &Runtime,
+    chosen: Option<&Path>,
+    serial: u64,
+    cancel: &AtomicBool,
+) -> Result<Process> {
+    let (python, bundled) = runtime.interpreter(chosen)?;
+    let mut command = Command::new(&python);
+    if bundled {
+        // Isolated: nothing from the environment or the current folder.
+        command.args(["-I", "-B", "-m", "litcius_worker"]);
+        if let Some(dir) = python.parent() {
+            command.current_dir(dir);
+        }
+    } else {
+        if !runtime.worker_dir.join("litcius_worker").is_dir() {
+            return Err(Error::new(
+                Code::ToolMissing,
+                "the computation worker is not installed",
+            ));
+        }
+        // -P keeps the current folder off the import path.
+        command
+            .args(["-P", "-B", "-m", "litcius_worker"])
+            .current_dir(&runtime.worker_dir)
+            .env_remove("PYTHONHOME")
+            .env_remove("PYTHONSTARTUP")
+            .env("PYTHONPATH", &runtime.worker_dir)
+            .env("PYTHONUTF8", "1");
     }
-    let mut command = Command::new(python);
-    // -P keeps the current folder off the import path.
+    if let Some(cache) = &runtime.cache_dir {
+        command.env("MPLCONFIGDIR", cache);
+    }
     command
-        .args(["-P", "-m", "litcius_worker"])
-        .current_dir(&runtime.worker_dir)
-        .env_remove("PYTHONHOME")
-        .env_remove("PYTHONSTARTUP")
-        .env("PYTHONPATH", &runtime.worker_dir)
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env("PYTHONUTF8", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -320,6 +345,7 @@ struct State {
 
 pub(crate) struct Supervisor {
     pub(crate) runtime: Runtime,
+    chosen: Mutex<Option<PathBuf>>,
     state: Mutex<State>,
 }
 
@@ -336,7 +362,34 @@ impl Supervisor {
     pub(crate) fn new(runtime: Runtime) -> Self {
         Self {
             runtime,
+            chosen: Mutex::default(),
             state: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn interpreter(&self) -> Result<(PathBuf, bool)> {
+        self.runtime.interpreter(lock(&self.chosen).as_deref())
+    }
+
+    /// Takes effect with the next worker.
+    pub(crate) fn choose(&self, python: Option<PathBuf>) {
+        *lock(&self.chosen) = python;
+    }
+
+    /// Kills the worker, waiting up to `wait` for a running request to end.
+    pub(crate) fn stop(&self, wait: Duration) {
+        let until = Instant::now() + wait;
+        loop {
+            match self.state.try_lock() {
+                Ok(mut state) => state.process = None,
+                Err(TryLockError::Poisoned(e)) => e.into_inner().process = None,
+                Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                    std::thread::sleep(TICK);
+                    continue;
+                }
+                Err(TryLockError::WouldBlock) => {}
+            }
+            return;
         }
     }
 
@@ -366,7 +419,13 @@ impl Supervisor {
         }
         if state.process.is_none() {
             state.started += 1;
-            state.process = Some(start(&self.runtime, state.started, cancel)?);
+            let chosen = lock(&self.chosen).clone();
+            state.process = Some(start(
+                &self.runtime,
+                chosen.as_deref(),
+                state.started,
+                cancel,
+            )?);
         }
         Ok(Session {
             runtime: &self.runtime,

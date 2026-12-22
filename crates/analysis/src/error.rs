@@ -27,6 +27,11 @@ pub struct Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
+    /// For a transport: the operation could not be run at all.
+    pub fn failed(message: impl Into<String>) -> Self {
+        Self::new(Code::Io, message)
+    }
+
     pub(crate) fn new(code: Code, message: impl Into<String>) -> Self {
         Self {
             code,

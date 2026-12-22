@@ -1,4 +1,5 @@
 import { exportPdf } from '../features/pdf/export';
+import { provenanceAtCursor } from '../state/provenance';
 import { newFile } from '../features/explorer';
 import { platform } from '../platform/platform';
 import { errorMessage } from '../platform/backend';
@@ -115,6 +116,8 @@ export const commandList: Command[] = [
   view('history', msg('Show GitHub history')),
   view('references', msg('Show bibliography')),
   view('symbols', msg('Show symbols and nomenclature')),
+  view('research', msg('Show research artifacts')),
+  { id: 'research.provenance', title: msg('Show provenance at cursor'), category: msg('Go'), key: 'Mod+Alt+P', enabled: hasText, run: () => void provenanceAtCursor() },
   { id: 'view.stats', title: msg('Document statistics'), category: msg('View'), enabled: hasProject, run: () => ui().openDialog('stats') },
   { id: 'github.connect', title: msg('Connect to GitHub'), category: msg('Project'), enabled: () => hasProject() && !isConnected(), run: () => ui().openDialog('githubConnect') },
   { id: 'github.syncNow', title: msg('Sync with GitHub now'), category: msg('Project'), enabled: isConnected, run: () => void syncNow() },

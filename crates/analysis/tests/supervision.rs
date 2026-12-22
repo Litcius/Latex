@@ -142,3 +142,49 @@ fn a_missing_runtime_is_said_to_be_missing() {
         Code::ToolMissing
     );
 }
+
+#[test]
+fn recent_workspaces_and_the_chosen_interpreter_are_remembered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let fresh = || {
+        let analysis = litcius_analysis::Analysis::new(
+            Runtime::new(repo().join("worker")),
+            std::sync::Arc::new(|_: &'static str, _: serde_json::Value| {}),
+        );
+        analysis.with_data_dir(&data)
+    };
+    let host = fresh();
+    let root = tmp.path().join("ws");
+    host.dispatch("analysisCreate", json!({ "root": root, "name": "양력" }))
+        .unwrap();
+    let interpreter = tmp.path().join("python3");
+    std::fs::write(&interpreter, "not really").unwrap();
+    for refused in [
+        json!(tmp.path().join("ws")),
+        json!("python3"),
+        json!(data.join("recent.json")),
+    ] {
+        let error = host
+            .dispatch("analysisSetPython", json!({ "path": refused }))
+            .unwrap_err();
+        assert_eq!(error.code, Code::InvalidInput);
+    }
+    let reply = host
+        .dispatch("analysisSetPython", json!({ "path": interpreter }))
+        .unwrap();
+    assert_eq!(
+        (&reply["source"], &reply["available"]),
+        (&json!("chosen"), &json!(false))
+    );
+
+    let host = fresh();
+    let recent = host.dispatch("analysisRecent", json!({})).unwrap();
+    assert_eq!(recent[0]["name"], "양력");
+    let reply = host.dispatch("analysisRuntime", json!({})).unwrap();
+    assert_eq!(reply["python"], json!(interpreter));
+    let left = host
+        .dispatch("analysisRemoveRecent", json!({ "root": recent[0]["root"] }))
+        .unwrap();
+    assert_eq!(left, json!([]));
+}
