@@ -1,0 +1,179 @@
+{
+  "$defs": {
+    "hash": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "id": {
+      "maxLength": 128,
+      "pattern": "^(?!(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\.|$))[a-z0-9]([a-z0-9._-]{0,126}[a-z0-9_-])?$",
+      "type": "string"
+    },
+    "noCredentials": {
+      "additionalProperties": {
+        "$ref": "#/$defs/noCredentials"
+      },
+      "items": {
+        "$ref": "#/$defs/noCredentials"
+      },
+      "propertyNames": {
+        "not": {
+          "pattern": "^[_-]*([Pp][_-]*[Aa][_-]*[Ss][_-]*[Ss][_-]*[Ww][_-]*[Oo][_-]*[Rr][_-]*[Dd]|[Pp][_-]*[Aa][_-]*[Ss][_-]*[Ss][_-]*[Ww][_-]*[Dd]|[Ss][_-]*[Ee][_-]*[Cc][_-]*[Rr][_-]*[Ee][_-]*[Tt]|[Cc][_-]*[Ll][_-]*[Ii][_-]*[Ee][_-]*[Nn][_-]*[Tt][_-]*[Ss][_-]*[Ee][_-]*[Cc][_-]*[Rr][_-]*[Ee][_-]*[Tt]|[Tt][_-]*[Oo][_-]*[Kk][_-]*[Ee][_-]*[Nn]|[Aa][_-]*[Cc][_-]*[Cc][_-]*[Ee][_-]*[Ss][_-]*[Ss][_-]*[Tt][_-]*[Oo][_-]*[Kk][_-]*[Ee][_-]*[Nn]|[Rr][_-]*[Ee][_-]*[Ff][_-]*[Rr][_-]*[Ee][_-]*[Ss][_-]*[Hh][_-]*[Tt][_-]*[Oo][_-]*[Kk][_-]*[Ee][_-]*[Nn]|[Aa][_-]*[Pp][_-]*[Ii][_-]*[Kk][_-]*[Ee][_-]*[Yy]|[Pp][_-]*[Rr][_-]*[Ii][_-]*[Vv][_-]*[Aa][_-]*[Tt][_-]*[Ee][_-]*[Kk][_-]*[Ee][_-]*[Yy]|[Cc][_-]*[Rr][_-]*[Ee][_-]*[Dd][_-]*[Ee][_-]*[Nn][_-]*[Tt][_-]*[Ii][_-]*[Aa][_-]*[Ll][_-]*[Ss])[_-]*$"
+        }
+      }
+    },
+    "path": {
+      "maxLength": 1024,
+      "pattern": "^(?!.*(^|/)\\.\\.?(/|$))(?!.*[. ](/|$))(?!.*(^|/)([Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Nn][Ii][Nn]\\$|[Cc][Oo][Nn][Oo][Uu][Tt]\\$|[Cc][Oo][Mm][1-9¹²³]|[Ll][Pp][Tt][1-9¹²³]) *(\\.|/|$))[^/\\\\<>:\"|?*\\u0000-\\u001f\\u007f-\\u009f]+(/[^/\\\\<>:\"|?*\\u0000-\\u001f\\u007f-\\u009f]+)*$",
+      "type": "string"
+    },
+    "publicPath": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/path"
+        },
+        {
+          "pattern": "^(?!(.*/)?(\\.[Gg][Ii][Tt]|\\.[Ll][Ii][Tt][Cc][Ii][Uu][Ss])(/|$))"
+        }
+      ]
+    },
+    "timestamp": {
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+      "type": "string"
+    },
+    "v1": {
+      "pattern": "^0*1\\.[0-9]+$",
+      "type": "string"
+    }
+  },
+  "$id": "urn:litcius:workspace:v1:artifact-manifest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "$ref": "#/$defs/noCredentials"
+    }
+  ],
+  "properties": {
+    "artifactId": {
+      "$ref": "#/$defs/id"
+    },
+    "contentHash": {
+      "$ref": "#/$defs/hash"
+    },
+    "createdAt": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "dependencies": {
+      "items": {
+        "$ref": "#/$defs/id"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "format": {
+      "type": "string"
+    },
+    "frozen": {
+      "type": "boolean"
+    },
+    "generation": {
+      "properties": {
+        "configuration": {
+          "type": "object"
+        },
+        "generatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "generationId": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "generator": {
+          "properties": {
+            "name": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "inputs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/hash"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/id"
+          },
+          "type": "object"
+        },
+        "members": {
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "modifiedAt": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "$ref": "#/$defs/publicPath"
+    },
+    "provenance": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "schemaVersion": {
+      "$ref": "#/$defs/v1"
+    },
+    "type": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "unit": {
+      "type": "string"
+    },
+    "validation": {
+      "properties": {
+        "messages": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "warning",
+            "failed"
+          ]
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "artifactId",
+    "type",
+    "path"
+  ],
+  "title": "Artifact manifest",
+  "type": "object"
+}

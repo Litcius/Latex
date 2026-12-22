@@ -1,0 +1,28 @@
+{
+  "artifactId": "lift-table",
+  "contentHash": "sha256:7763c30db792caea4dac0d6db0fedafefbd473de8be917051c6c8700a9174ac5",
+  "createdAt": "2026-01-02T03:04:05Z",
+  "dependencies": [
+    "linear-range-dataset"
+  ],
+  "generation": {
+    "generatedAt": "2026-01-02T03:04:05Z",
+    "generationId": "synthetic-r",
+    "generator": {
+      "name": "fixture-script",
+      "version": "1"
+    },
+    "inputs": {
+      "linear-range-dataset": "sha256:45841cee02d7225b791ee554319996c4564e85af3dae617fc7bf0ca65be29997"
+    },
+    "members": [
+      "aerodynamics-values",
+      "aerodynamics-macros",
+      "lift-table",
+      "lift-curve-figure"
+    ]
+  },
+  "path": "results/tables/lift_coefficients.tex",
+  "schemaVersion": "1.0",
+  "type": "table"
+}

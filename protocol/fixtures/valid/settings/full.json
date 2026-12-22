@@ -1,0 +1,8 @@
+{
+  "historyLimit": 3,
+  "regeneration": "onSave",
+  "schemaVersion": "1.0",
+  "ui": {
+    "panel": true
+  }
+}

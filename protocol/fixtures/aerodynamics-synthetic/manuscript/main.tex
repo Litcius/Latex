@@ -1,0 +1,14 @@
+% SYNTHETIC example. Compile from the workspace root:
+%   pdflatex manuscript/main.tex
+\documentclass{article}
+\usepackage{graphicx}
+\input{results/values/aerodynamics.tex}
+\begin{document}
+\section*{Synthetic lift curve}
+The lift curve slope was \LiftCurveSlope{} \LiftCurveSlopeUnit{} ($\pm$\LiftCurveSlopeUncertainty),
+with intercept \LiftIntercept, $R^2 = \LiftRegressionRSquared$ and \ExperimentalSampleCount{} samples.
+
+\input{results/tables/lift_coefficients.tex}
+
+\includegraphics{results/figures/lift_curve.pdf}
+\end{document}

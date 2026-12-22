@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "values": [
+    {
+      "description": "d",
+      "name": "Slope",
+      "sampleCount": 25,
+      "uncertainty": "2.0e-4",
+      "unit": "deg^{-1}",
+      "value": "0.10350"
+    },
+    {
+      "name": "Tiny",
+      "value": "-1.6e-19"
+    }
+  ]
+}

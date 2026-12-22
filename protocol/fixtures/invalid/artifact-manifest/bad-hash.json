@@ -1,0 +1,7 @@
+{
+  "artifactId": "a",
+  "contentHash": "md5:abc",
+  "path": "results/figures/a.pdf",
+  "schemaVersion": "1.0",
+  "type": "figure"
+}

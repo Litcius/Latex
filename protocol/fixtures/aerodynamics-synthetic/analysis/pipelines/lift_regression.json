@@ -1,0 +1,7 @@
+{
+  "filter": "alpha_deg <= 6",
+  "model": "ordinary least squares",
+  "synthetic": true,
+  "x": "alpha_deg",
+  "y": "cl"
+}

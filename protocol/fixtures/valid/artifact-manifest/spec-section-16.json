@@ -1,0 +1,11 @@
+{
+  "artifactId": "lift-curve-figure",
+  "dependencies": [
+    "wind-tunnel-dataset",
+    "lift-regression-analysis"
+  ],
+  "format": "pdf",
+  "path": "results/figures/lift_curve.pdf",
+  "schemaVersion": "1.0",
+  "type": "figure"
+}

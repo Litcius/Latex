@@ -1,0 +1,6 @@
+{
+  "artifactId": "a",
+  "path": "/etc/passwd",
+  "schemaVersion": "1.0",
+  "type": "figure"
+}

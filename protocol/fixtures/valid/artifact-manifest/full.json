@@ -1,0 +1,45 @@
+{
+  "artifactId": "a",
+  "contentHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "createdAt": "2026-01-02T03:04:05Z",
+  "dependencies": [
+    "b"
+  ],
+  "frozen": false,
+  "generation": {
+    "configuration": {
+      "degree": 1,
+      "tokenizer": "x"
+    },
+    "generatedAt": "2026-01-02T03:04:05Z",
+    "generationId": "g1",
+    "generator": {
+      "name": "x",
+      "version": "1"
+    },
+    "inputs": {
+      "b": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "members": [
+      "a"
+    ]
+  },
+  "modifiedAt": "2026-01-02T03:04:05.123+09:00",
+  "name": "Lift",
+  "path": "results/figures/a.pdf",
+  "provenance": [
+    "doi:10.0/x"
+  ],
+  "schemaVersion": "1.0",
+  "type": "figure",
+  "unit": "1/deg",
+  "validation": {
+    "messages": [
+      "checked"
+    ],
+    "status": "passed"
+  },
+  "vendorField": {
+    "x": 1.5
+  }
+}

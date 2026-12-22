@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "1.0",
+  "values": [
+    {
+      "description": "synthetic",
+      "name": "LiftCurveSlope",
+      "uncertainty": "2.1e-04",
+      "unit": "deg^-1",
+      "value": "0.1040"
+    },
+    {
+      "name": "LiftIntercept",
+      "value": "0.1901"
+    },
+    {
+      "name": "LiftRegressionRSquared",
+      "value": "0.9999"
+    },
+    {
+      "name": "ExperimentalSampleCount",
+      "value": "21"
+    }
+  ]
+}

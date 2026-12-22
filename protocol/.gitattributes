@@ -1,0 +1,2 @@
+# Hashes and canonical bytes must not be changed by checkout.
+* -text

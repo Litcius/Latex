@@ -1,0 +1,29 @@
+{
+  "artifactId": "aerodynamics-macros",
+  "contentHash": "sha256:76025d2c8a3dbddd35a6d01d10b35efbb5c9f25bc5165f82056a2abdde66917b",
+  "createdAt": "2026-01-02T03:04:05Z",
+  "dependencies": [
+    "aerodynamics-values"
+  ],
+  "format": "tex",
+  "generation": {
+    "generatedAt": "2026-01-02T03:04:05Z",
+    "generationId": "synthetic-r",
+    "generator": {
+      "name": "fixture-script",
+      "version": "1"
+    },
+    "inputs": {
+      "aerodynamics-values": "sha256:fd62907a91e7e7f8ee37029c7c5aa47fe72e351dfcf80d8fcb55624c8544c8e9"
+    },
+    "members": [
+      "aerodynamics-values",
+      "aerodynamics-macros",
+      "lift-table",
+      "lift-curve-figure"
+    ]
+  },
+  "path": "results/values/aerodynamics.tex",
+  "schemaVersion": "1.0",
+  "type": "numericalResult"
+}

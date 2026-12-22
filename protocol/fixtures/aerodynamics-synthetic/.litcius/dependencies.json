@@ -1,0 +1,17 @@
+{
+  "edges": [
+    {
+      "dependency": "aerodynamics-macros",
+      "dependent": "manuscript"
+    },
+    {
+      "dependency": "lift-table",
+      "dependent": "manuscript"
+    },
+    {
+      "dependency": "lift-curve-figure",
+      "dependent": "manuscript"
+    }
+  ],
+  "schemaVersion": "1.0"
+}

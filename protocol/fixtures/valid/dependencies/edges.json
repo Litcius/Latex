@@ -1,0 +1,10 @@
+{
+  "edges": [
+    {
+      "dependency": "a",
+      "dependent": "b",
+      "note": "cited in text"
+    }
+  ],
+  "schemaVersion": "1.0"
+}

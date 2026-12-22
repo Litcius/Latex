@@ -1,0 +1,10 @@
+{
+  "artifactId": "wind-tunnel-dataset",
+  "contentHash": "sha256:f13f9d77b352518c3555c251163ca1a5f2deccad11365674040f4de71c6a727b",
+  "createdAt": "2026-01-02T03:04:05Z",
+  "dependencies": [],
+  "name": "Synthetic wind tunnel data",
+  "path": "data/raw/wind_tunnel.csv",
+  "schemaVersion": "1.0",
+  "type": "rawDataset"
+}

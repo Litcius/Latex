@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "1.0",
+  "values": [
+    {
+      "name": "A",
+      "unit": "m",
+      "value": "1"
+    },
+    {
+      "name": "AUnit",
+      "value": "2"
+    }
+  ]
+}

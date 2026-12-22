@@ -1,0 +1,8 @@
+{
+  "edges": [
+    {
+      "dependency": "a"
+    }
+  ],
+  "schemaVersion": "1.0"
+}

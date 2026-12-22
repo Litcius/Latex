@@ -1,0 +1,12 @@
+{
+  "columns": {
+    "alpha_deg": {
+      "unit": "deg"
+    },
+    "cl": {
+      "unit": "1"
+    }
+  },
+  "description": "SYNTHETIC data invented for protocol tests; not a measurement.",
+  "synthetic": true
+}

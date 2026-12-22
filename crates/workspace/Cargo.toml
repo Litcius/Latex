@@ -1,0 +1,21 @@
+[package]
+name = "litcius-workspace"
+description = "Reference implementation of the Litcius Workspace Protocol"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version = "1.89"
+
+[dependencies]
+serde.workspace = true
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+unicode-normalization = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+jsonschema = { version = "0.30", default-features = false }
+tempfile = "3"

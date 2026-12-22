@@ -1,0 +1,15 @@
+{
+  "directories": {
+    "figures": "figs",
+    "manuscript": ".",
+    "rawData": "측정/원본"
+  },
+  "futureKey": {
+    "a": [
+      1,
+      2
+    ]
+  },
+  "name": "논문",
+  "schemaVersion": "1.3"
+}

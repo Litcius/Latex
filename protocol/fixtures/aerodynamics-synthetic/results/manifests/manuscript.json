@@ -1,0 +1,9 @@
+{
+  "artifactId": "manuscript",
+  "contentHash": "sha256:bdbec7d39f8b2b46c3e254305574bb77b6dbfee150b53aa2665fe31212bbbafa",
+  "createdAt": "2026-01-02T03:04:05Z",
+  "dependencies": [],
+  "path": "manuscript/main.tex",
+  "schemaVersion": "1.0",
+  "type": "manuscript"
+}
