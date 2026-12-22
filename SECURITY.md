@@ -25,6 +25,9 @@ entries, file names and `.litcius/project.json`.
 
 Trust is per project root, off by default, and stored outside the project.
 
+MiKTeX may ignore `openin_any`, so with it an untrusted project might read files
+outside its folder; the build log warns about this. TeX Live enforces the limit.
+
 These controls are not a sandbox: a compiler vulnerability would run with the
 user's privileges. OS-level sandboxing is on the roadmap.
 

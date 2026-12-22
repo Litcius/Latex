@@ -4,7 +4,8 @@ use litcius_core::{Core, CoreOptions};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const CORE: [&str; 34] = [
+const CORE: [&str; 35] = [
+    "buildStandalone",
     "projectOpen",
     "projectCreate",
     "projectImportZip",

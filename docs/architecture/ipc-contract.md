@@ -58,6 +58,7 @@ interface SearchHit { path: string; line: number; column: number; length: number
 | `buildReadPdf` | `{ projectId }`; last *successful* PDF | `{ base64, rev }` |
 | `buildExportPdf` | `{ projectId, dest }` | `null` |
 | `buildClean` | `{ projectId }` | `null` |
+| `buildStandalone` | `{ projectId, source, name }`; isolated and always untrusted | `{ base64, log }` |
 | `synctexForward` | `{ projectId, path, line, column }` | `{ page, x, y, width, height }[]` (PDF points, top-left origin) |
 | `synctexInverse` | `{ projectId, page, x, y }` | `{ path, line, column } \| null` |
 

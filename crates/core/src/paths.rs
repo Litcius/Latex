@@ -93,13 +93,28 @@ pub fn to_relative(root: &Path, path: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+/// `path` below `folder`, both with `/`. With `any_case` (Windows), tools may
+/// spell the drive letter or a folder in another case than we do.
+fn strip_folder<'a>(path: &'a str, folder: &str, any_case: bool) -> Option<&'a str> {
+    let mut end = 0;
+    let mut rest = path.chars();
+    for expected in folder.chars() {
+        let found = rest.next()?;
+        if found != expected && !(any_case && found.to_lowercase().eq(expected.to_lowercase())) {
+            return None;
+        }
+        end += found.len_utf8();
+    }
+    path[end..].strip_prefix('/')
+}
+
 /// Normalizes a path written by a TeX tool (`./a/b.tex`, absolute, `a/./b`) to a
 /// project-relative one. Returns `None` for files outside the project.
 pub fn normalize_tool_path(root: &Path, raw: &str) -> Option<String> {
     let raw = raw.trim().trim_matches('"').replace('\\', "/");
     let root_s = root.to_string_lossy().replace('\\', "/");
     let mut rest = raw.as_str();
-    if let Some(stripped) = rest.strip_prefix(&format!("{root_s}/")) {
+    if let Some(stripped) = strip_folder(rest, &root_s, cfg!(windows)) {
         rest = stripped;
     } else if rest.starts_with('/') || rest.get(1..2) == Some(":") {
         return None;
@@ -186,5 +201,14 @@ mod tests {
         );
         assert_eq!(normalize_tool_path(root, "/usr/share/x.sty"), None);
         assert_eq!(normalize_tool_path(root, "../x.tex"), None);
+    }
+
+    #[test]
+    fn windows_paths_match_in_any_case_and_with_hangul() {
+        let root = "C:/Users/\u{d64d}\u{ae38}\u{b3d9}/My Paper";
+        let file = "c:/users/\u{d64d}\u{ae38}\u{b3d9}/my paper/./a b.tex";
+        assert_eq!(strip_folder(file, root, true), Some("./a b.tex"));
+        assert_eq!(strip_folder(file, root, false), None);
+        assert_eq!(strip_folder("C:/Users/x", root, true), None);
     }
 }

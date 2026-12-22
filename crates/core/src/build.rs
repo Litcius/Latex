@@ -200,6 +200,31 @@ fn aux_state(build: &Path) -> String {
     hash(&all)
 }
 
+fn perl_missing(output: &str) -> bool {
+    let text = output.to_lowercase();
+    text.contains("perl")
+        && [
+            "script engine",
+            "could not find",
+            "not recognized",
+            "not found",
+        ]
+        .iter()
+        .any(|m| text.contains(m))
+}
+
+fn note(message: &str, hint: &str) -> Diagnostic {
+    Diagnostic {
+        severity: Severity::Info,
+        message: message.into(),
+        file: None,
+        line: None,
+        source: Source::Engine,
+        hint: Some(hint.into()),
+        context: None,
+    }
+}
+
 /// Engine passes plus bibliography and index tools, for use without latexmk.
 fn manual(
     runner: &mut Runner,
@@ -384,6 +409,7 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
     } else {
         None
     };
+    let mut fallback = false;
     let (end, tool_failed) = if engine == Engine::Tectonic {
         let mut args = strings(&[
             "--synctex",
@@ -398,35 +424,48 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
         args.extend(extra);
         args.push(target);
         (runner.run(&engine_path, &args, root, &[])?, false)
-    } else if let Some(latexmk) = latexmk {
-        // -norc must come first so no latexmkrc (Perl code) is ever read.
-        let mut args = if req.trusted {
-            Vec::new()
-        } else {
-            strings(&["-norc"])
-        };
-        let (mode, variable) = match engine {
-            Engine::Xelatex => ("-xelatex", "xelatex"),
-            Engine::Lualatex => ("-lualatex", "lualatex"),
-            _ => ("-pdf", "pdflatex"),
-        };
-        args.push(mode.to_string());
-        args.append(&mut common);
-        args.push(format!("-{variable}={variable} {escape} %O %S"));
-        args.push(format!("-outdir={out_dir}"));
-        if !req.trusted {
-            args.extend(strings(&["-e", "$biber=q/biber --noconf %O %S/"]));
-        }
-        args.extend(extra);
-        args.push(target);
-        (runner.run(&latexmk, &args, root, &[])?, false)
     } else {
-        common.push(escape.to_string());
-        common.push(format!("-output-directory={out_dir}"));
-        common.extend(extra);
-        common.push(target);
-        let _ = std::fs::remove_file(build.join(format!("{stem}.log")));
-        manual(&mut runner, &engine_path, &common, &build, &stem)?
+        let mut ran = None;
+        if let Some(latexmk) = latexmk {
+            // -norc must come first so no latexmkrc (Perl code) is ever read.
+            let mut args = if req.trusted {
+                Vec::new()
+            } else {
+                strings(&["-norc"])
+            };
+            let (mode, variable) = match engine {
+                Engine::Xelatex => ("-xelatex", "xelatex"),
+                Engine::Lualatex => ("-lualatex", "lualatex"),
+                _ => ("-pdf", "pdflatex"),
+            };
+            args.push(mode.to_string());
+            args.extend(common.clone());
+            args.push(format!("-{variable}={variable} {escape} %O %S"));
+            args.push(format!("-outdir={out_dir}"));
+            if !req.trusted {
+                args.extend(strings(&["-e", "$biber=q/biber --noconf %O %S/"]));
+            }
+            args.extend(extra.clone());
+            args.push(target.clone());
+            let end = runner.run(&latexmk, &args, root, &[])?;
+            // MiKTeX ships latexmk without the Perl it is written in.
+            if end == End::Exited(true) || !perl_missing(&runner.output) {
+                ran = Some((end, false));
+            } else {
+                fallback = true;
+            }
+        }
+        match ran {
+            Some(result) => result,
+            None => {
+                common.push(escape.to_string());
+                common.push(format!("-output-directory={out_dir}"));
+                common.extend(extra);
+                common.push(target);
+                let _ = std::fs::remove_file(build.join(format!("{stem}.log")));
+                manual(&mut runner, &engine_path, &common, &build, &stem)?
+            }
+        }
     };
 
     let pdf = build.join(format!("{stem}.pdf"));
@@ -477,13 +516,34 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
                 file: None,
                 line: None,
                 source: Source::Engine,
-                hint: Some("Look for an infinite loop, or raise the timeout.".into()),
+                hint: Some(
+                    "Look for an infinite loop or raise the timeout. MiKTeX may be waiting to install a package."
+                        .into(),
+                ),
                 context: None,
             },
         );
     }
     if log.is_empty() {
         log = runner.output.clone();
+    }
+    if fallback {
+        diagnostics.push(note(
+            "latexmk could not run because Perl is not installed; Litcius ran the compiler passes itself",
+            "Install Strawberry Perl if you want latexmk.",
+        ));
+    }
+    // MiKTeX has its own settings in place of openin_any and openout_any.
+    if !req.trusted
+        && engine_path
+            .to_string_lossy()
+            .to_lowercase()
+            .contains("miktex")
+    {
+        diagnostics.push(note(
+            "MiKTeX may not stop a document from reading files outside the project",
+            "Compile only documents you trust with this distribution.",
+        ));
     }
 
     let mut produced = files_below(root, &build);
@@ -526,4 +586,21 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
         log,
         command: runner.commands.join("\n"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_missing_perl_is_recognised() {
+        for output in [
+            "latexmk: The script engine could not be found.\nData: scriptEngine=\"perl\"",
+            "MiKTeX could not find the script engine 'perl' which is required to execute 'latexmk'.",
+            "'perl' is not recognized as an internal or external command",
+        ] {
+            assert!(super::perl_missing(output), "{output}");
+        }
+        assert!(!super::perl_missing(
+            "Latexmk: applying rule 'pdflatex'... file not found"
+        ));
+    }
 }

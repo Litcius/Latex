@@ -28,6 +28,11 @@ args!(Dest {
     dest: String
 });
 args!(Id { project_id: String });
+args!(Alone {
+    project_id: String,
+    source: String,
+    name: String
+});
 args!(SetConfig {
     project_id: String,
     config: BuildConfig
@@ -216,6 +221,10 @@ impl Core {
             "buildRun" => {
                 let a: Id = parse(args)?;
                 out(self.build_run(&a.project_id)?)
+            }
+            "buildStandalone" => {
+                let a: Alone = parse(args)?;
+                out(self.build_standalone(&a.project_id, &a.source, &a.name)?)
             }
             "buildCancel" => {
                 let a: Id = parse(args)?;

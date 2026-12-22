@@ -34,6 +34,8 @@ pub(crate) enum Problem {
     Auth,
     Conflict,
     Error(String),
+    /// A lock or a busy file: the cycle is run again a few times.
+    Transient(String),
 }
 
 #[derive(Debug, Default)]

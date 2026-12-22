@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 const MAX_TEXT: u64 = 32 << 20;
 const MAX_BINARY: u64 = 256 << 20;
+const MAX_STANDALONE: usize = 1 << 20;
 
 pub struct CoreOptions {
     pub data_dir: PathBuf,
@@ -93,12 +94,21 @@ pub struct Core {
     options: CoreOptions,
     sink: Arc<dyn EventSink>,
     projects: Mutex<HashMap<String, Arc<Project>>>,
+    /// One standalone compilation at a time; the flag stops it on exit.
+    standalone: Mutex<()>,
+    stopping: AtomicBool,
 }
 
 #[derive(Debug, serde::Serialize)]
 pub struct Binary {
     pub base64: String,
     pub rev: Rev,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct Standalone {
+    pub base64: String,
+    pub log: String,
 }
 
 fn binary(bytes: &[u8]) -> Binary {
@@ -115,6 +125,8 @@ impl Core {
             options,
             sink,
             projects: Mutex::new(HashMap::new()),
+            standalone: Mutex::new(()),
+            stopping: AtomicBool::new(false),
         }
     }
 
@@ -548,8 +560,75 @@ impl Core {
         Ok(())
     }
 
+    /// Compiles a small self-contained document, for exporting a plot or a
+    /// diagram. It sees nothing of the project and never gets trusted rights.
+    pub fn build_standalone(&self, id: &str, source: &str, name: &str) -> Result<Standalone> {
+        let p = self.project(id)?;
+        if source.len() > MAX_STANDALONE {
+            return Err(CoreError::invalid_input("the document is too large"));
+        }
+        if name.is_empty() || name.chars().count() > 128 {
+            return Err(CoreError::invalid_input("a short name is required"));
+        }
+        let _one = lock(&self.standalone);
+        let work = self
+            .options
+            .data_dir
+            .join("standalone")
+            .join(fsops::unique_id());
+        let result = self.compile_alone(&p.root, &work, source);
+        let _ = std::fs::remove_dir_all(&work);
+        result
+    }
+
+    fn compile_alone(&self, project: &Path, work: &Path, source: &str) -> Result<Standalone> {
+        std::fs::create_dir_all(work.join("source"))?;
+        let root = dunce::canonicalize(work.join("source"))?;
+        // A fixed file name: nothing from the caller reaches a command line.
+        std::fs::write(root.join("figure.tex"), source)?;
+        let theirs = config::load(project);
+        let config = BuildConfig {
+            engine: match theirs.engine {
+                Engine::Xelatex => Engine::Xelatex,
+                _ => Engine::Pdflatex,
+            },
+            root_document: Some("figure.tex".into()),
+            timeout_secs: theirs.timeout_secs.min(120),
+            ..BuildConfig::default()
+        };
+        let keep_dir = work.join("output");
+        let result = build::run(&build::BuildRequest {
+            root: &root,
+            config: &config,
+            trusted: false,
+            keep_dir: &keep_dir,
+            build_id: build::new_build_id(),
+            cancel: &self.stopping,
+            on_output: &|_| {},
+        })?;
+        if result.status != BuildStatus::Success {
+            let code = if result.status == BuildStatus::Cancelled {
+                Code::Cancelled
+            } else {
+                Code::InvalidInput
+            };
+            return Err(
+                CoreError::new(code, "The document did not compile").with_detail(
+                    serde_json::json!({ "log": result.log, "diagnostics": result.diagnostics }),
+                ),
+            );
+        }
+        let pdf = retry::read(build::kept_pdf(&keep_dir))?;
+        Ok(Standalone {
+            base64: base64::engine::general_purpose::STANDARD.encode(pdf),
+            log: result.log,
+        })
+    }
+
     /// Kills every running compiler; call before the application exits.
     pub fn shutdown(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        drop(lock(&self.standalone));
         let projects: Vec<_> = lock(&self.projects).values().cloned().collect();
         for p in projects {
             lock(&p.cancel).store(true, Ordering::SeqCst);

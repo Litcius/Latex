@@ -18,6 +18,9 @@ pub struct Outcome {
 }
 
 const MAX_OUTPUT: usize = 2 << 20;
+/// `CREATE_NO_WINDOW`: no console flashes up from the desktop application.
+#[cfg(windows)]
+const NO_WINDOW: u32 = 0x0800_0000;
 
 fn kill_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
@@ -27,7 +30,9 @@ fn kill_tree(child: &mut std::process::Child) {
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
+        let mut taskkill = Command::new("taskkill");
+        std::os::windows::process::CommandExt::creation_flags(&mut taskkill, NO_WINDOW);
+        let _ = taskkill
             .args(["/T", "/F", "/PID", &child.id().to_string()])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -49,7 +54,7 @@ pub fn run(
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    std::os::windows::process::CommandExt::creation_flags(&mut command, NO_WINDOW);
     let mut child = command.spawn()?;
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let pipes: [Option<Box<dyn Read + Send>>; 2] = [
@@ -106,8 +111,11 @@ pub fn run(
             break End::TimedOut;
         }
         if let Some(status) = child.try_wait()? {
-            // Reap stragglers left in the group.
-            kill_tree(&mut child);
+            // Reap stragglers left in the group. Windows cannot find the tree
+            // of a process that has already exited.
+            if cfg!(unix) {
+                kill_tree(&mut child);
+            }
             break End::Exited(status.success());
         }
     };

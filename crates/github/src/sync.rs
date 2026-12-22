@@ -21,6 +21,8 @@ use crate::types::*;
 const MARKER: &str = "litcius-sync";
 /// The OAuth app of Litcius TeX (public, no secret).
 const CLIENT_ID: &str = "Ov23litDRavwXJ8hEAxM";
+/// Tries of a cycle that hits a lock or a busy file.
+const ATTEMPTS: u64 = 4;
 const ROUNDS: u32 = 4;
 
 /// What the application provides.
@@ -491,7 +493,21 @@ impl GithubSync {
             schedule.running = true;
         }
         self.emit(project);
-        let problem = self.cycle(project).err();
+        // Every step of a cycle may be repeated: commits of an unchanged tree
+        // are skipped, merges check the files first and pushes never force.
+        let mut tries = 0;
+        let problem = loop {
+            match self.cycle(project).err() {
+                Some(Problem::Transient(why)) => {
+                    tries += 1;
+                    if tries == ATTEMPTS {
+                        break Some(Problem::Error(why));
+                    }
+                    std::thread::sleep(Duration::from_millis(100 * tries));
+                }
+                other => break other,
+            }
+        };
         {
             let mut schedule = lock(&project.schedule);
             schedule.running = false;
@@ -786,38 +802,49 @@ impl GithubSync {
     }
 
     fn cycle(&self, project: &Project) -> std::result::Result<(), Problem> {
-        let fail = |e: SyncError| {
-            let token = self.0.tokens.get();
-            let text = match e.detail.as_ref().and_then(|d| d.as_str()) {
-                Some(d) => format!("{}: {d}", e.message),
-                None => e.message,
-            };
-            Problem::Error(scrub(&text, token.as_ref()))
+        let fail = |what: &'static str| {
+            move |e: SyncError| {
+                let token = self.0.tokens.get();
+                let text = scrub(&format!("Could not {what}: {}", e.full()), token.as_ref());
+                if e.transient() {
+                    Problem::Transient(text)
+                } else {
+                    Problem::Error(text)
+                }
+            }
         };
-        let (repository, data, url) = self.open_connected(project).map_err(fail)?;
-        let branch = repo::branch(&repository).map_err(fail)?;
+        let (repository, data, url) = self
+            .open_connected(project)
+            .map_err(fail("open the project repository"))?;
+        let branch = repo::branch(&repository).map_err(fail("read the branch"))?;
         if let Some(conflict) = &data.conflict {
             // Resolved outside Litcius when their commit is already merged in.
-            let theirs = Oid::from_str(&conflict.theirs).map_err(|e| fail(e.into()))?;
+            let theirs = Oid::from_str(&conflict.theirs)
+                .map_err(|e| fail("read the conflict state")(e.into()))?;
             if !repo::head(&repository).is_some_and(|h| contains(&repository, h, theirs)) {
                 return Err(Problem::Conflict);
             }
-            self.update(project, |s| s.conflict = None).map_err(fail)?;
+            self.update(project, |s| s.conflict = None)
+                .map_err(fail("save the sync state"))?;
         }
         let mut blocked = None;
         let mut refused: Option<(Option<Oid>, String)> = None;
         for _ in 0..ROUNDS {
             // Saves are committed even when the push cannot happen.
-            let local = self.commit(project, &repository).map_err(fail)?;
+            let local = self
+                .commit(project, &repository)
+                .map_err(fail("commit the local changes"))?;
             let Some(token) = self.0.tokens.get() else {
                 return Err(Problem::Auth);
             };
             let remote_problem = |e| match e {
                 RemoteError::Auth => Problem::Auth,
                 RemoteError::Offline(m) => Problem::Offline(m),
+                RemoteError::Busy(m) => Problem::Transient(m),
                 RemoteError::Rejected(m) | RemoteError::Other(m) => Problem::Error(m),
             };
-            std::fs::create_dir_all(&self.0.state_dir).map_err(|e| fail(e.into()))?;
+            std::fs::create_dir_all(&self.0.state_dir)
+                .map_err(|e| fail("create the transfer folder")(e.into()))?;
             let shadow = Shadow::new(
                 &self.0.state_dir,
                 &repository,
@@ -874,7 +901,7 @@ impl GithubSync {
                 s.synced = Some(tip.to_string());
                 s.last_synced_at = Some(now);
             })
-            .map_err(fail)?;
+            .map_err(fail("save the sync state"))?;
             return Ok(());
         }
         Err(match blocked {
@@ -895,36 +922,47 @@ impl GithubSync {
         ours: Oid,
         theirs: Oid,
     ) -> std::result::Result<std::result::Result<Oid, String>, Problem> {
-        let git = |e: git2::Error| Problem::Error(scrub(e.message(), None));
-        let fail = |e: SyncError| Problem::Error(e.message);
+        let fail = |what: &'static str| {
+            move |e: SyncError| {
+                let text = format!("Could not {what}: {}", e.full());
+                if e.transient() {
+                    Problem::Transient(text)
+                } else {
+                    Problem::Error(text)
+                }
+            }
+        };
+        let git = |what: &'static str| move |e: git2::Error| fail(what)(e.into());
         let target = if contains(repository, theirs, ours) {
             theirs
         } else {
             repository
                 .merge_base(ours, theirs)
                 .map_err(|_| Problem::Error("The remote history is unrelated".into()))?;
-            let mut index = merge(repository, ours, theirs).map_err(git)?;
+            let mut index = merge(repository, ours, theirs).map_err(git("merge the changes"))?;
             if index.has_conflicts() {
-                let paths = conflict_paths(&index).map_err(git)?;
+                let paths = conflict_paths(&index).map_err(git("list the conflicts"))?;
                 repository
                     .reference("refs/litcius/theirs", theirs, true, "litcius")
-                    .map_err(git)?;
+                    .map_err(git("record the conflict"))?;
                 self.update(project, |s| {
                     s.conflict = Some(ConflictState {
                         theirs: theirs.to_string(),
                         paths,
                     });
                 })
-                .map_err(fail)?;
+                .map_err(fail("save the sync state"))?;
                 return Err(Problem::Conflict);
             }
-            let tree = index.write_tree_to(repository).map_err(git)?;
+            let tree = index
+                .write_tree_to(repository)
+                .map_err(git("write the merged files"))?;
             self.merge_commit(repository, tree, ours, theirs)
-                .map_err(fail)?
+                .map_err(fail("create the merge commit"))?
         };
         match self
             .check_out(project, repository, branch, ours, target)
-            .map_err(fail)?
+            .map_err(fail("update the working files"))?
         {
             Applied::Done => Ok(Ok(target)),
             Applied::Changed(path) => Ok(Err(path)),
