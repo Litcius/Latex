@@ -2460,6 +2460,7 @@ dependencies = [
  "litcius-core",
  "litcius-github",
  "litcius-impact",
+ "litcius-publish",
  "litcius-shell",
  "litcius-si",
  "litcius-workspace",
@@ -2538,6 +2539,16 @@ dependencies = [
 
 [[package]]
 name = "litcius-impact"
+version = "0.1.0"
+dependencies = [
+ "litcius-workspace",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "litcius-publish"
 version = "0.1.0"
 dependencies = [
  "litcius-workspace",

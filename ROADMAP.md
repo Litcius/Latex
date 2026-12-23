@@ -16,7 +16,7 @@ Production deployment, websites, CI/CD and release automation are outside the sp
 | M6 | Dependency engine, regeneration, reverse provenance, cross-app navigation | Implemented and tested: stale detection, regeneration, provenance in the artifacts panel. Open: moving between the two applications (they share files only) |
 | M7 | Impact analysis, claim linking, review | Implemented and tested: linked claims, impact view and review in both applications |
 | M8 | Supporting Information | Backend done (`crates/si`); Litcius TeX screen not started. Not yet covered: data listings, spectra, simulation and convergence results, research scripts |
-| M9 | Publication snapshots, research diff, audit trail, reproducibility, validation | Not started (local snapshots and reference checks exist) |
+| M9 | Publication snapshots, research diff, audit trail, reproducibility, validation | Snapshots and research diff: backend done (`crates/publish`), no screen. Reproducibility check and readiness report: not started |
 | M10 | Advanced statistics and signals, sweeps, uncertainty, diagrams, references (AI left out for now by the owner) | Diagram builder, nomenclature and reference management exist; rest not started |
 
 PDF layout editor ([specification](docs/specification/pdf-layout-editor.md), [design](docs/architecture/layout-editor.md)):

@@ -67,7 +67,7 @@ export interface Resolution { path: string; choice: 'ours' | 'theirs' | 'merged'
 type P = { projectId: string };
 type PP = P & { path: string };
 
-export interface Operations extends ResearchOperations, ResearchRecoveryOperations, ImpactOperations, SiOperations {
+export interface Operations extends ResearchOperations, ResearchRecoveryOperations, ImpactOperations, SiOperations, PublicationOperations {
   projectOpen: [{ root: string }, ProjectInfo];
   projectCreate: [{ parent: string; name: string; template: string }, ProjectInfo];
   projectImportZip: [{ zipPath: string; parent: string; name: string }, ProjectInfo];
@@ -269,6 +269,63 @@ export interface AuditEvent {
   reviewed?: { text?: string; evidence: SeenEvidence[] };
   artifacts?: { artifactId: string; before?: string; after?: string }[];
 }
+// Publication snapshots and research diff, docs/architecture/publication.md.
+export interface SnapshotSummary { name: string; createdAt?: string; note?: string | null; files?: number; warnings?: number; problem?: string }
+export interface SnapshotRecord {
+  schemaVersion: string; name: string; createdAt: string; note?: string;
+  files: { path: string; projectPath: string | null; sha256: string; size: number; role: string; stored: boolean }[];
+  artifacts: { artifactId: string; type: string; name?: string; path: string; dependencies: string[]; configuration?: unknown; state: string }[];
+  claims: unknown[]; software: string[]; warnings: string[];
+}
+export interface SnapshotCheck {
+  name: string; intact: boolean;
+  problems: { path: string; problem: 'missing' | 'changed' | 'added' | 'notListed' }[];
+  activityLog: 'matches' | 'differs' | 'notRecorded';
+  notKept: { path: string; sha256: string; available: boolean }[];
+}
+export type DiffCause = 'data' | 'method' | 'dataAndMethod' | 'environment' | 'unexplained';
+export type DiffChange = 'added' | 'removed' | 'changed';
+export interface DiffLine { sign: '+' | '-'; line: number; text: string }
+export interface DiffFile {
+  path: string; change: DiffChange; cause?: DiffCause;
+  /** null: too many lines, or the bytes are not available */
+  lines?: DiffLine[] | null;
+  detail?: {
+    rowsBefore: number; rowsAfter: number; addedColumns: string[]; removedColumns: string[];
+    changedCells: Record<string, number>;
+    examples: { row: number; column: string; before?: string; after?: string }[];
+  } | null;
+}
+export interface DiffValue { value?: string; uncertainty?: string; unit?: string }
+export interface ResearchDiff {
+  from: string; to: string | null;
+  datasets: DiffFile[]; figures: DiffFile[]; tables: DiffFile[];
+  manuscript: DiffFile[]; supplementary: DiffFile[]; other: DiffFile[];
+  processing: { path: string; step?: string; change: DiffChange; before?: unknown; after?: unknown; lines?: DiffLine[] | null }[];
+  parameters: { artifactId: string; before: unknown; after: unknown }[];
+  results: { path: string; name: string; before: DiffValue | null; after: DiffValue | null; difference: number | null; cause: DiffCause }[];
+  claims: { claimId: string; change: DiffChange | 'evidenceChanged'; changedEvidence: string[]; quote: string | null }[];
+  environment: { added: string[]; removed: string[] };
+  dependencies: { added: [string, string][]; removed: [string, string][] };
+}
+export interface PublicationOperations {
+  researchSnapshots: [P, { snapshots: SnapshotSummary[] }];
+  /** save open editors first */
+  researchSnapshotCreate: [
+    P & { name: string; note?: string; datasets?: 'include' | 'hashOnly'; maxStoredBytes?: number },
+    { name: string; createdAt: string; checksums: string; files: number; notKept: string[]; warnings: string[] },
+  ];
+  researchSnapshot: [P & { name: string }, SnapshotRecord];
+  researchSnapshotVerify: [P & { name: string }, SnapshotCheck];
+  /** `destination`: an absolute path of a new or empty folder */
+  researchSnapshotRestore: [
+    P & { name: string; destination: string },
+    { destination: string; restored: number; takenFromWorkspace: string[]; missing: string[] },
+  ];
+  /** `to` absent: the workspace now */
+  researchDiff: [P & { from: string; to?: string }, ResearchDiff];
+}
+
 // Supporting Information, docs/architecture/supporting-information.md.
 export type SiKind =
   | 'experiment' | 'datasets' | 'processing' | 'analysis' | 'figures'

@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::Events;
 
-pub const OPERATIONS: [&str; 19] = [
+pub const OPERATIONS: [&str; 25] = [
     "researchStatus",
     "researchAllow",
     "researchArtifact",
@@ -34,6 +34,12 @@ pub const OPERATIONS: [&str; 19] = [
     "researchSi",
     "researchSiSave",
     "researchSiGenerate",
+    "researchSnapshots",
+    "researchSnapshotCreate",
+    "researchSnapshot",
+    "researchSnapshotVerify",
+    "researchSnapshotRestore",
+    "researchDiff",
 ];
 
 /// How far above a project its workspace may be.
@@ -540,6 +546,12 @@ impl Research {
             "researchSi" => self.supporting(project, "si", &args),
             "researchSiSave" => self.supporting(project, "siSave", &args),
             "researchSiGenerate" => self.supporting(project, "siGenerate", &args),
+            "researchSnapshots" => self.publication(project, "snapshots", &args),
+            "researchSnapshotCreate" => self.publication(project, "snapshotCreate", &args),
+            "researchSnapshot" => self.publication(project, "snapshot", &args),
+            "researchSnapshotVerify" => self.publication(project, "snapshotVerify", &args),
+            "researchSnapshotRestore" => self.publication(project, "snapshotRestore", &args),
+            "researchDiff" => self.publication(project, "diff", &args),
             _ => Err(CoreError::not_found(format!("unknown operation {name:?}"))),
         }
     }
@@ -697,6 +709,15 @@ impl Research {
     fn supporting(&self, id: &str, operation: &str, args: &Value) -> Result<Value> {
         let bound = self.bind(id)?;
         let mut result = litcius_si::run(&bound.workspace, operation, args).map_err(convert)?;
+        add_project_paths(&mut result, &bound.found);
+        Ok(result)
+    }
+
+    /// Snapshots and the research diff (docs/architecture/publication.md).
+    fn publication(&self, id: &str, operation: &str, args: &Value) -> Result<Value> {
+        let bound = self.bind(id)?;
+        let mut result =
+            litcius_publish::run(&bound.workspace, operation, args).map_err(convert)?;
         add_project_paths(&mut result, &bound.found);
         Ok(result)
     }

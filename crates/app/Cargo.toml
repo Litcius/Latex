@@ -14,6 +14,7 @@ litcius-core = { path = "../core" }
 litcius-github = { path = "../github" }
 litcius-shell = { path = "../shell" }
 litcius-impact = { path = "../impact" }
+litcius-publish = { path = "../publish" }
 litcius-si = { path = "../si" }
 litcius-workspace = { path = "../workspace" }
 serde_json.workspace = true
