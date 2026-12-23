@@ -20,6 +20,7 @@ jobs:
           sudo -n true && echo "sudo without password" || echo "no sudo"
           test -e /.dockerenv && echo "in a container" || true
           for t in git node npm python3 rustc cargo cc cmake pkg-config latexmk pdflatex biber xvfb-run zstd docker gh; do printf '%s: ' "$t"; command -v "$t" || echo missing; done
+          docker ps -q 2>&1 | wc -l; docker info --format "{{.ServerVersion}} {{.SecurityOptions}}" || true
           pkg-config --modversion webkit2gtk-4.1 || true
       - if: runner.os == 'Windows'
         shell: powershell

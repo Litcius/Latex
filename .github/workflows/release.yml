@@ -1,0 +1,57 @@
+# Puts the installers of a finished Installers run in a draft prerelease, without
+# building again. The notes are docs/releases/<tag>.md; a person publishes it.
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: ID of the Installers run
+        required: true
+      tag:
+        description: Tag to create, for example v0.1.0-beta.1
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  draft:
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/installers
+          pattern: litcius-*
+          merge-multiple: true
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - uses: actions/github-script@v7
+        env:
+          RUN: ${{ inputs.run }}
+          TAG: ${{ inputs.tag }}
+          FOLDER: ${{ runner.temp }}/installers
+        with:
+          script: |
+            const fs = require('fs'), path = require('path'), crypto = require('crypto');
+            const { RUN, TAG, FOLDER } = process.env;
+            if (!/^v[0-9A-Za-z.-]+$/.test(TAG)) throw new Error('not a version tag');
+            const files = fs.readdirSync(FOLDER, { recursive: true, withFileTypes: true })
+              .filter((f) => f.isFile()).map((f) => path.join(f.parentPath ?? f.path, f.name));
+            // GitHub turns spaces into dots; do the same so that the sums match
+            const assets = files.map((f) => ({ name: path.basename(f).replaceAll(' ', '.'), data: fs.readFileSync(f) }));
+            if (!assets.length || new Set(assets.map((a) => a.name)).size !== assets.length) throw new Error('missing or clashing files');
+            const sum = (d) => crypto.createHash('sha256').update(d).digest('hex');
+            assets.push({ name: 'SHA256SUMS', data: Buffer.from(assets.map((a) => `${sum(a.data)}  ${a.name}\n`).join('')) });
+            const { data: run } = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: Number(RUN) });
+            const { data: release } = await github.rest.repos.createRelease({
+              ...context.repo, tag_name: TAG, target_commitish: run.head_sha, name: `Litcius ${TAG.slice(1)}`,
+              body: fs.readFileSync(`docs/releases/${TAG}.md`, 'utf8'), draft: true, prerelease: true,
+            });
+            for (const a of assets) {
+              await github.rest.repos.uploadReleaseAsset({ ...context.repo, release_id: release.id, name: a.name, data: a.data });
+              core.info(`${a.name} ${a.data.length}`);
+            }
+            core.info(`draft ${release.id}`);
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/installers"
