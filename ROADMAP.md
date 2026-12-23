@@ -17,7 +17,7 @@ Production deployment, websites, CI/CD and release automation are outside the sp
 | M7 | Impact analysis, claim linking, review | Not started |
 | M8 | Supporting Information | Not started |
 | M9 | Publication snapshots, research diff, audit trail, reproducibility, validation | Not started (local snapshots and reference checks exist) |
-| M10 | Advanced statistics and signals, sweeps, uncertainty, diagrams, references, optional AI | Diagram builder, nomenclature and reference management exist; rest not started |
+| M10 | Advanced statistics and signals, sweeps, uncertainty, diagrams, references (AI left out for now by the owner) | Diagram builder, nomenclature and reference management exist; rest not started |
 
 PDF layout editor ([specification](docs/specification/pdf-layout-editor.md), [design](docs/architecture/layout-editor.md)):
 
@@ -46,7 +46,7 @@ The end-to-end demonstration (specification section 34) grows with M3-M9 and mus
 | M4 | Visual mode | M2 |
 | M5 | Bibliography, symbols, plots, diagrams, checks | Done early: M1/M2; diagrams and references also listed in M10; checks feed M9 |
 | M6 | Cross-platform, performance, accessibility, installers | M11 |
-| M7 | Optional AI, extension permissions, research workflows | AI: M10. Research workflows: M3-M9. Extensions: specification section 32, unscheduled |
+| M7 | Optional AI, extension permissions, research workflows | AI: left out for now. Research workflows: M3-M9. Extensions: specification section 32, unscheduled |
 
 ## Dependency order
 
@@ -115,4 +115,3 @@ or M5 but must be done before the application is called complete.
   earlier if the bundled Python is shipped to macOS users).
 - Confirm that Google Drive and OneDrive stay deferred although the new specification lists them.
   Google Cloud and Microsoft Entra registrations are needed only if they resume.
-- Whether optional AI (M10) is wanted at all.
