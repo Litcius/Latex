@@ -20,40 +20,57 @@ fn tidy(name: &[u8]) -> Vec<u8> {
     name
 }
 
-fn absolute(name: &[u8], folder: &[u8]) -> Vec<u8> {
-    let name = tidy(name);
-    if name.starts_with(b"/") || name.get(1) == Some(&b':') {
-        return name;
-    }
-    [folder, b"/", &name].concat()
+/// What follows one of `folders` in `name`. TeX may have changed the case of
+/// the drive letter.
+fn below<'a>(name: &'a [u8], folders: &[Vec<u8>]) -> Option<&'a [u8]> {
+    folders.iter().find_map(|folder| {
+        let (start, rest) = name.split_at_checked(folder.len())?;
+        start
+            .eq_ignore_ascii_case(folder)
+            .then_some(rest.strip_prefix(b"/")?)
+    })
 }
 
-/// `synctex` (uncompressed) with its input names restored. `encode` is what TeX
-/// did to them. `None` if there is nothing to change.
+/// `synctex` (uncompressed) with its input names restored. `root` is the folder
+/// TeX ran in, `encode` what TeX did to names. `None` if there is nothing to
+/// change.
+///
+/// The folder and the file name may be damaged independently: TeX 2026 reports
+/// the folder in the system's code page and leaves names below it in UTF-8. So
+/// the folder is recognized however it is spelled and replaced by the real one,
+/// and only what follows it is looked up in the recorder file.
 pub(crate) fn restore(
     synctex: &[u8],
     recorder: &str,
+    root: &str,
     encode: &dyn Fn(&str) -> Vec<u8>,
 ) -> Option<Vec<u8>> {
-    let folder = recorder
-        .lines()
-        .find_map(|l| l.strip_prefix("PWD "))?
-        .trim_end();
-    let folder = folder.replace('\\', "/");
-    // Damaged name to the real ones that turn into it, in order.
+    let root = root.replace('\\', "/");
+    let root = root.trim_end_matches('/');
+    let recorded = recorder.lines().find_map(|l| l.strip_prefix("PWD "));
+    let folders: Vec<Vec<u8>> = [Some(root), recorded.map(str::trim_end)]
+        .into_iter()
+        .flatten()
+        .flat_map(|f| [tidy(f.as_bytes()), tidy(&encode(f))])
+        .collect();
+    let relative = |name: &[u8]| !name.starts_with(b"/") && name.get(1) != Some(&b':');
+    // Damaged name, below the folder or in full, to the real ones, in order.
     let mut names: HashMap<Vec<u8>, Vec<String>> = HashMap::new();
     for name in recorder.lines().filter_map(|l| l.strip_prefix("INPUT ")) {
-        let real = absolute(name.trim_end().as_bytes(), folder.as_bytes());
-        let real = String::from_utf8(real).ok()?;
-        let damaged = tidy(&encode(&real));
+        let name = tidy(name.trim_end().as_bytes());
+        let real = below(&name, &folders).unwrap_or(&name);
+        // The recorder's own spelling of the folder may be the damaged one.
+        let Ok(real) = std::str::from_utf8(real) else {
+            continue;
+        };
+        let damaged = tidy(&encode(real));
         if damaged != real.as_bytes() {
             let list = names.entry(damaged).or_default();
-            if !list.contains(&real) {
-                list.push(real);
+            if !list.iter().any(|n| n == real) {
+                list.push(real.to_string());
             }
         }
     }
-    let folder = tidy(&encode(&folder));
     let mut seen: HashMap<Vec<u8>, usize> = HashMap::new();
     let mut changed = false;
     let mut out = Vec::with_capacity(synctex.len());
@@ -65,13 +82,27 @@ pub(crate) fn restore(
                 .iter()
                 .position(|&b| b == b'\r' || b == b'\n')
                 .unwrap_or(name.len());
-            let damaged = absolute(&name[..end], &folder);
-            let real = names.get(&damaged)?;
-            // Names that collide are told apart by the order they come in.
-            let nth = seen.entry(damaged).or_default();
-            let real = &real[(*nth).min(real.len() - 1)];
-            *nth += 1;
-            Some([b"Input:", tag, b":", real.as_bytes(), &name[end..]].concat())
+            let written = tidy(&name[..end]);
+            let inside =
+                below(&written, &folders).or_else(|| relative(&written).then_some(&written[..]));
+            let key = inside.unwrap_or(&written);
+            let real = match names.get(key) {
+                // Names that collide are told apart by the order they come in.
+                Some(list) => {
+                    let nth = seen.entry(key.to_vec()).or_default();
+                    let real = &list[(*nth).min(list.len() - 1)];
+                    *nth += 1;
+                    real.as_str()
+                }
+                None => std::str::from_utf8(inside?).ok()?,
+            };
+            let real = if inside.is_some() && relative(real.as_bytes()) {
+                format!("{root}/{real}")
+            } else {
+                real.to_string()
+            };
+            (real.as_bytes() != written)
+                .then(|| [b"Input:", tag, b":", real.as_bytes(), &name[end..]].concat())
         });
         changed |= restored.is_some();
         out.extend_from_slice(restored.as_deref().unwrap_or(line));
@@ -144,14 +175,33 @@ mod tests {
         let synctex = b"SyncTeX Version:1\nInput:1:C:/w/??/./main.tex\n\
                         Input:2:C:/tl/article.cls\nInput:3:C:/w/??/./chapters/??.tex\n\
                         Input:4:C:/w/??/./chapters/??.tex\nContent:\n";
-        let restored = restore(synctex, recorder, &western).unwrap();
+        let restored = restore(synctex, recorder, "C:\\w\\논문", &western).unwrap();
         assert_eq!(
             String::from_utf8(restored).unwrap(),
             "SyncTeX Version:1\nInput:1:C:/w/논문/main.tex\nInput:2:C:/tl/article.cls\n\
              Input:3:C:/w/논문/chapters/서론.tex\nInput:4:C:/w/논문/chapters/본론.tex\nContent:\n"
         );
+        // Only the folder damaged, as TeX Live 2026 writes it, with the
+        // recorder file damaged alike or missing.
+        let mixed = "SyncTeX Version:1\nInput:1:C:/w/??/./main.tex\r\n\
+                     Input:2:c:/tl/article.cls\nInput:3:C:/w/??/chapters/서론.tex\n\
+                     Input:4:c:/w/??/.litcius/build/main.aux\nContent:\n";
+        let expected = "SyncTeX Version:1\nInput:1:C:/w/논문/main.tex\r\n\
+                        Input:2:c:/tl/article.cls\nInput:3:C:/w/논문/chapters/서론.tex\n\
+                        Input:4:C:/w/논문/.litcius/build/main.aux\nContent:\n";
+        for recorder in [
+            "PWD C:/w/??\r\nINPUT ./main.tex\r\nINPUT ./chapters/서론.tex\r\n",
+            "",
+        ] {
+            let restored = restore(mixed.as_bytes(), recorder, "C:\\w\\논문", &western).unwrap();
+            assert_eq!(String::from_utf8(restored).unwrap(), expected);
+        }
+
         // Nothing to do where names arrive as they are.
         let same = |name: &str| name.as_bytes().to_vec();
-        assert_eq!(restore(synctex, recorder, &same), None);
+        assert_eq!(
+            restore(expected.as_bytes(), recorder, "C:\\w\\논문", &same),
+            None
+        );
     }
 }

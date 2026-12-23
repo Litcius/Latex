@@ -9,6 +9,7 @@ import { explain } from '../lib/messages';
 import { show } from '../lib/values';
 import type { ImpactReport, ImpactValue } from '../platform/types';
 import { call, select, useApp } from '../state/app';
+import { partOfFigure } from './Explorer';
 import { Notice, StateBadge } from './shared';
 
 const PLACES: Record<ImpactReport['occurrences'][number]['kind'], MessageKey> = {
@@ -19,8 +20,12 @@ const CLAIMS: Partial<Record<ImpactReport['claims'][number]['state'], MessageKey
   automaticallyUpdated: msg('Regenerated; linked values are the same'),
 };
 
-const withUncertainty = (value?: string, uncertainty?: string, unit?: string) =>
-  (value === undefined ? '—' : `${value}${uncertainty ? ` ± ${uncertainty}` : ''}${unit ? ` ${unit}` : ''}`);
+/** Shortened for reading; the digits as recorded are in the tooltip. */
+const rounded = (text: string) => (Number.isFinite(Number(text)) ? show(Number(text)) : text);
+function Value({ value, uncertainty, unit }: { value?: string; uncertainty?: string; unit?: string }) {
+  if (value === undefined) return '—';
+  return <span title={uncertainty ? `${value} ± ${uncertainty}` : value}>{rounded(value)}{uncertainty ? ` ± ${rounded(uncertainty)}` : ''}{unit ? ` ${unit}` : ''}</span>;
+}
 
 function change(v: ImpactValue): string {
   if (v.changed === false) return t('Same');
@@ -56,8 +61,8 @@ function Artifact({ artifact, places }: { artifact: ImpactReport['artifacts'][nu
               {artifact.values.map((v) => (
                 <tr key={`${v.kind}-${v.name}`}>
                   <th scope="row" className="mono">{v.name}</th>
-                  <td>{withUncertainty(v.previous, v.previousUncertainty, v.unit)}</td>
-                  <td>{withUncertainty(v.current, v.currentUncertainty, v.unit)}</td>
+                  <td><Value value={v.previous} uncertainty={v.previousUncertainty} unit={v.unit} /></td>
+                  <td><Value value={v.current} uncertainty={v.currentUncertainty} unit={v.unit} /></td>
                   <td>{change(v)}</td>
                 </tr>
               ))}
@@ -79,6 +84,7 @@ function Artifact({ artifact, places }: { artifact: ImpactReport['artifacts'][nu
 export function Impact() {
   const changed = useApp((s) => s.impactOf);
   const revision = useApp((s) => s.revision);
+  const all = useApp((s) => s.status!.artifacts);
   const [report, setReport] = useState<ImpactReport | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
@@ -104,7 +110,8 @@ export function Impact() {
         <div className="view-body impact" tabIndex={0} role="region" aria-label={t('Impact report')}>
           {report.artifacts.length === 0 && <p>{t('Nothing has changed that other results depend on.')}</p>}
           <p className="hint">{t('Places are found from what the manuscript includes and cites. Text that only paraphrases a number is not found. Nothing is rewritten.')}</p>
-          {report.artifacts.map((a) => <Artifact key={a.artifactId} artifact={a} places={report.occurrences.filter((o) => o.artifactId === a.artifactId)} />)}
+          {/* a figure's settings and data are listed only if the manuscript itself uses them */}
+          {report.artifacts.filter((a) => !partOfFigure(a, all) || report.occurrences.some((o) => o.artifactId === a.artifactId)).map((a) => <Artifact key={a.artifactId} artifact={a} places={report.occurrences.filter((o) => o.artifactId === a.artifactId)} />)}
           {report.artifacts.length > 0 && report.occurrences.length === 0 && <p>{t('No place in a manuscript of this workspace uses them.')}</p>}
           {claims.length > 0 && (
             <section aria-label={t('Linked claims')}>

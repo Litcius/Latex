@@ -120,14 +120,14 @@ test('units and descriptions are saved, and a change from outside is not overwri
   await page.getByLabel('Description of the dataset').fill('counts over time');
   await audit(page, 'metadata');
   await shot(page, '34-metadata');
-  await page.getByRole('button', { name: 'Save metadata' }).click();
+  await page.getByRole('button', { name: 'Save metadata', exact: true }).click();
   await expect.poll(() => app.read('data/metadata/growth.json')).toContain('"s"');
-  await expect(page.getByRole('button', { name: 'Save metadata' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save metadata', exact: true })).toBeDisabled();
 
   await page.getByLabel('Unit of y').fill('m');
   const changed = app.read('data/metadata/growth.json').replace('counts over time', 'edited outside');
   writeFileSync(join(app.workspace, 'data/metadata/growth.json'), changed);
-  await page.getByRole('button', { name: 'Save metadata' }).click();
+  await page.getByRole('button', { name: 'Save metadata', exact: true }).click();
   const ask = page.getByRole('dialog', { name: 'The metadata file changed' });
   await expect(ask).toBeVisible();
   expect(app.read('data/metadata/growth.json')).toBe(changed);

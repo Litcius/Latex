@@ -187,6 +187,10 @@ impl Core {
         }
         let text = root.to_string_lossy().into_owned();
         let id = project_id(&text);
+        // Only now: once it is open, a save of ours may be half way.
+        if !lock(&self.projects).contains_key(&id) {
+            commit::restore_interrupted(&root);
+        }
         let project = lock(&self.projects)
             .entry(id.clone())
             .or_insert_with(|| {
@@ -576,12 +580,20 @@ impl Core {
         std::mem::replace(&mut *lock(&p.cancel), token.clone()).store(true, Ordering::SeqCst);
         lock(&p.layout).store(true, Ordering::SeqCst);
         let _running = lock(&p.build_lock);
+        layout::discard(&p.root);
         let keep_dir = self.keep_dir(&p);
         let build_id = build::new_build_id();
         if token.load(Ordering::SeqCst) {
             return Ok(build::cancelled(build_id, &keep_dir));
         }
-        let config = config::load(&p.root);
+        // A save replaces its file in two steps on Windows: wait while these
+        // are read. None of it takes long enough to hold up typing.
+        let (config, sources, own) = {
+            let _writes = lock(&p.write_lock);
+            let config = config::load(&p.root);
+            let sources = layout::source_revs(&p.root, &config);
+            (config, sources, self.ownership(&p.root))
+        };
         let output = |chunk: &str| {
             self.sink.emit(CoreEvent::BuildOutput {
                 project_id: p.id.clone(),
@@ -589,12 +601,11 @@ impl Core {
                 chunk: chunk.to_string(),
             })
         };
-        let sources = layout::source_revs(&p.root, &config);
         let result = build::run(&build::BuildRequest {
             root: &p.root,
             config: &config,
             trusted: self.store.is_trusted(&p.root.to_string_lossy()),
-            own: self.ownership(&p.root),
+            own,
             keep_dir: &keep_dir,
             build_id: build_id.clone(),
             cancel: &token,
@@ -612,6 +623,7 @@ impl Core {
         let token = Arc::new(AtomicBool::new(false));
         std::mem::replace(&mut *lock(&p.layout), token.clone()).store(true, Ordering::SeqCst);
         let _running = lock(&p.build_lock);
+        layout::discard(&p.root);
         let config = config::load(&p.root);
         layout::map(&build::BuildRequest {
             root: &p.root,
@@ -669,6 +681,12 @@ impl Core {
             return Err(CoreError::invalid_input("a short name is required"));
         }
         let _one = lock(&self.standalone);
+        // files of a layout pass would count against ownership: stop it and wait
+        if layout::leftovers(&p.root) {
+            lock(&p.layout).store(true, Ordering::SeqCst);
+            let _idle = lock(&p.build_lock);
+            layout::discard(&p.root);
+        }
         let work = self
             .options
             .data_dir

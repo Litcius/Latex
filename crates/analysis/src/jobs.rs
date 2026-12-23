@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
+use base64::Engine;
 use litcius_workspace::{self as ws, Document};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -49,6 +50,9 @@ const TEST: [&str; 10] = [
 ];
 const FORMATS: [&str; 3] = ["svg", "png", "pgfplots"];
 const MAX_FIGURE: u64 = 32 << 20;
+/// A larger SVG preview stalls a window that shows it, so it gets pixels.
+const MAX_PREVIEW_SVG: u64 = 2 << 20;
+const PREVIEW_WIDTH_PX: f64 = 2400.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Model {
@@ -102,6 +106,9 @@ pub(crate) struct Input {
 
 /// Output files, what to record about them and what to report.
 type Rendered = (Vec<Vec<u8>>, Map<String, Value>, Value);
+
+/// Rendered figure files (`None` where too large), record and report.
+type Drawn = (Vec<Option<Vec<u8>>>, Map<String, Value>, Value);
 
 /// Everything needed to run a computation again. It is stored in the manifests
 /// it produced and names no file and no program, only artifacts and parameters.
@@ -895,8 +902,18 @@ impl Analysis {
             } => {
                 let mut wanted = vec!["pdf", "csv"];
                 wanted.extend(formats.iter().map(String::as_str));
-                let (mut files, record, report) =
-                    self.draw(session, workspace, catalog, datasets, config, &wanted)?;
+                let (files, record, report) = self.draw(
+                    session,
+                    workspace,
+                    catalog,
+                    datasets,
+                    config,
+                    (&wanted, MAX_FIGURE),
+                )?;
+                let mut files = files
+                    .into_iter()
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| invalid("the figure is too large"))?;
                 let csv = files.remove(1);
                 files.insert(1, ws::canonical(config));
                 files.insert(2, csv);
@@ -939,7 +956,8 @@ impl Analysis {
         }
     }
 
-    /// Renders a figure in the formats asked for, in that order.
+    /// Renders a figure in the formats asked for, in that order; a file larger
+    /// than `max` bytes is `None`.
     fn draw(
         &self,
         session: &mut Session<'_>,
@@ -947,8 +965,8 @@ impl Analysis {
         catalog: &ws::Catalog,
         datasets: &[Input],
         config: &Value,
-        formats: &[&str],
-    ) -> Result<Rendered> {
+        (formats, max): (&[&str], u64),
+    ) -> Result<Drawn> {
         check_figure(config)?;
         let mut named = Map::new();
         for input in datasets {
@@ -967,10 +985,8 @@ impl Analysis {
         let mut files = Vec::new();
         for format in formats {
             let path = dir.path().join(format);
-            if std::fs::metadata(&path)?.len() > MAX_FIGURE {
-                return Err(invalid("the figure is too large"));
-            }
-            files.push(std::fs::read(path)?);
+            let fits = std::fs::metadata(&path)?.len() <= max;
+            files.push(fits.then(|| std::fs::read(&path)).transpose()?);
         }
         let mut record = Map::new();
         for key in ["units", "libraries", "fonts"] {
@@ -1035,7 +1051,7 @@ impl Analysis {
         Ok(json!({ "files": files }))
     }
 
-    /// A figure as SVG, without publishing it.
+    /// A figure as SVG, or as PNG if that is large, without publishing it.
     pub(crate) fn preview_figure(
         &self,
         workspace: &ws::Workspace,
@@ -1051,16 +1067,34 @@ impl Analysis {
         };
         let catalog = workspace.load()?;
         let mut session = self.worker.session(&run.cancel, &*run.progress)?;
-        let (files, _, mut report) = self.draw(
+        let (mut files, _, mut report) = self.draw(
             &mut session,
             workspace,
             &catalog,
             datasets,
             config,
-            &["svg"],
+            (&["svg"], MAX_PREVIEW_SVG),
         )?;
+        if let Some(svg) = files.pop().flatten() {
+            report["svg"] = String::from_utf8_lossy(&svg).into();
+        } else {
+            let mut small = config.clone();
+            let width = config["size"]["width"].as_f64().unwrap_or(600.0);
+            let widest = (PREVIEW_WIDTH_PX * 25.4 / width).floor().max(50.0) as u64;
+            small["dpi"] = config["dpi"].as_u64().unwrap_or(300).min(widest).into();
+            let (mut files, _, _) = self.draw(
+                &mut session,
+                workspace,
+                &catalog,
+                datasets,
+                &small,
+                (&["png"], MAX_FIGURE),
+            )?;
+            let png = files.pop().flatten();
+            let png = png.ok_or_else(|| invalid("the figure is too large"))?;
+            report["png"] = base64::engine::general_purpose::STANDARD.encode(png).into();
+        }
         self.trim(&mut session);
-        report["svg"] = String::from_utf8_lossy(&files[0]).into();
         Ok(report)
     }
 

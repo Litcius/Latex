@@ -468,7 +468,8 @@ export interface Operations {
   analysisPlotSchema: [Req, { schema: Record<string, unknown> }];
   analysisFigurePreview: [
     In<FigureArgs>,
-    { svg: string; series: unknown[]; fits: unknown[]; warnings: unknown[] },
+    /** `svg`, or for large figures `png` (base64) */
+    { svg?: string; png?: string; series: unknown[]; fits: unknown[]; warnings: unknown[] },
   ];
   /** writes `<id>` (PDF), `<id>-config`, `<id>-data` (CSV) and `<id>-<format>` */
   analysisPublishFigure: [

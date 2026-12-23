@@ -650,6 +650,81 @@ fn a_hostile_document_cannot_point_outside_the_project() {
     assert!(map.floats.is_empty(), "{:?}", map.floats);
 }
 
+/// Extra arguments of a trusted project would override the pass's own flags.
+#[test]
+fn the_pass_of_a_trusted_project_takes_no_extra_arguments() {
+    if !tex(&["pdflatex", "latexmk"]) {
+        return;
+    }
+    let env = env();
+    let shell = "\\immediate\\write18{echo x >> ran}";
+    let p = project(&env, "p", &simple(shell));
+    env.trust(&p.id);
+    let mut config = p.config.clone();
+    config.extra_args = vec!["-shell-escape".into(), "-output-directory=.".into()];
+    env.core.project_set_config(&p.id, config.clone()).unwrap();
+    // the build itself follows the trusted configuration into the root
+    config.extra_args.pop();
+    env.core.project_set_config(&p.id, config).unwrap();
+    env.core.build_run(&p.id).unwrap();
+    let ran = env.root.join("p/ran");
+    let before = std::fs::read_to_string(&ran).unwrap();
+    env.core.layout_map(&p.id).unwrap();
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), before);
+    assert!(!env.root.join("p/main.pdf").exists());
+}
+
+#[test]
+fn what_a_cut_short_pass_leaves_does_not_cost_ownership_or_leave_the_computer() {
+    if !tex(&["pdflatex", "latexmk"]) {
+        return;
+    }
+    let env = env();
+    let p = env.own("p", &[("main.tex", &simple(""))]);
+    put_pictures(&env.root.join("p"));
+    let left = env.root.join("p/.litcius/layout");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("main.aux"), "\\relax").unwrap();
+    let zip = env.root.join("p.zip");
+    env.core
+        .project_export_zip(&p.id, &zip.to_string_lossy())
+        .unwrap();
+    let back = env
+        .core
+        .project_import_zip(&zip.to_string_lossy(), &env.path(""), "back")
+        .unwrap();
+    assert!(!Path::new(&back.root).join(".litcius/layout").exists());
+    assert_eq!(mapped(&env, &p).reason, None);
+    assert!(!left.exists());
+    let mut config = p.config.clone();
+    config.build_dir = ".litcius/layout".into();
+    assert!(env.core.project_set_config(&p.id, config).is_err());
+}
+
+#[test]
+fn a_source_changed_during_the_pass_is_stale() {
+    if !tex(&["pdflatex", "latexmk"]) {
+        return;
+    }
+    let env = env();
+    // the pass alone waits long enough for the edit
+    let slow = "\\ExplSyntaxOn\\cs_if_exist:cT{g__litc_out}{\\int_step_inline:nn{3000000}{}}\\ExplSyntaxOff";
+    let p = project(&env, "p", &simple(slow));
+    env.core.build_run(&p.id).unwrap();
+    let (core, id) = (env.core.clone(), p.id.clone());
+    let pass = std::thread::spawn(move || core.layout_map(&id).unwrap());
+    let started = std::time::Instant::now();
+    while !env.root.join("p/.litcius/layout").exists() {
+        assert!(started.elapsed().as_secs() < 30);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    env.edit(&p.id, "main.tex", &simple("edited"));
+    assert_eq!(pass.join().unwrap().reason.as_deref(), Some("stale"));
+    env.edit(&p.id, "main.tex", &simple(slow));
+    assert_eq!(env.core.layout_map(&p.id).unwrap().reason, None);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_in_place_of_the_private_folder_is_not_followed() {

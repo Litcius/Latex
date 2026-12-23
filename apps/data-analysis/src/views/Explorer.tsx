@@ -14,7 +14,7 @@ export const NEW_TABLE = ':new-table';
 export const isFigure = (a: Artifact, all: Artifact[]) => a.type === 'figure' && all.some((b) => b.artifactId === `${a.artifactId}-config`);
 
 /** The settings, data and further formats that belong to a figure are reached through it. */
-const partOfFigure = (a: Artifact, all: Artifact[]) => all.some((f) => isFigure(f, all) && ['config', 'data', 'svg', 'png', 'pgfplots'].some((s) => a.artifactId === `${f.artifactId}-${s}`));
+export const partOfFigure = (a: Pick<Artifact, 'artifactId'>, all: Artifact[]) => all.some((f) => isFigure(f, all) && ['config', 'data', 'svg', 'png', 'pgfplots'].some((s) => a.artifactId === `${f.artifactId}-${s}`));
 
 const GROUPS = [
   { title: msg('Datasets'), match: isDataset, empty: msg('No datasets yet. Import a file to begin.') },

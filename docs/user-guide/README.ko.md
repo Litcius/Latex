@@ -5,6 +5,9 @@
 프로젝트는 내 컴퓨터에 있는 평범한 LaTeX 파일 폴더입니다. 계정이나 네트워크가
 필요 없습니다.
 
+측정 데이터와 거기서 계산한 그림, 수치는
+[Data Analysis 사용 설명서](data-analysis.ko.md)를 보세요.
+
 ![분할 모드: 파일, 소스, PDF](images/workspace-ko.png)
 
 ## 설치

@@ -52,6 +52,10 @@ export const KO: Record<string, Entry[]> = {
     [/; (?<name>\S+) is a guess/, '바이트 순서 표시가 없어 {name}(으)로 추정했습니다.'],
   ],
   'import.unknown_sheet': from(/no sheet '(?<sheet>.*)'\.$/, "'{sheet}' 시트가 없습니다."),
+  'limit.plot': [
+    [/too many points/, '그림의 점이 너무 많습니다(최대 {maxPoints}개). 파이프라인에서 집계하거나 다시 표본화하거나 히스토그램을 사용하세요.'],
+    [/raster/, '래스터 이미지가 너무 큽니다. DPI나 크기를 줄이세요.'],
+  ],
   'limit.file_size': one('파일이 너무 큽니다.'),
   'limit.memory': one('이 작업을 하기에 메모리가 부족합니다.'),
   'limit.table': from(/too large|Too many/, '표가 처리할 수 있는 크기를 넘습니다.'),

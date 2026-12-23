@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 litcius-impact = { path = "../impact" }
 litcius-workspace = { path = "../workspace" }
 serde.workspace = true

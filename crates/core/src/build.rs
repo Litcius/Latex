@@ -7,8 +7,8 @@ use crate::types::*;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime};
 
 const MAX_PASSES: usize = 5;
 
@@ -69,6 +69,15 @@ fn require(name: &str) -> Result<PathBuf> {
 }
 
 fn root_document(root: &Path, config: &BuildConfig) -> Result<String> {
+    // Looked at again if it is not there: it may be in the middle of a save.
+    let there = |doc: &String| crate::paths::resolve(root, doc).is_ok_and(|p| p.is_file());
+    let absent = match &config.root_document {
+        Some(doc) => !there(doc),
+        None => crate::rootdoc::candidates(root, None).is_empty(),
+    };
+    if absent {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let chosen = match &config.root_document {
         Some(doc) if crate::paths::resolve(root, doc).is_ok_and(|p| p.is_file()) => doc.clone(),
         _ => crate::rootdoc::candidates(root, None)
@@ -225,7 +234,7 @@ fn refusal(req: &BuildRequest, reason: &str, message: &str) -> CoreError {
 }
 
 /// The SyncTeX data with the file names Windows' TeX damaged put back.
-fn with_real_names(compressed: Vec<u8>, recorder: &str) -> Vec<u8> {
+fn with_real_names(compressed: Vec<u8>, recorder: &str, root: &Path) -> Vec<u8> {
     use std::io::{Read as _, Write as _};
     if !cfg!(windows) {
         return compressed;
@@ -235,7 +244,12 @@ fn with_real_names(compressed: Vec<u8>, recorder: &str) -> Vec<u8> {
         .take(256 << 20)
         .read_to_end(&mut plain);
     let restored = read.ok().and_then(|_| {
-        crate::synctex_names::restore(&plain, recorder, &crate::synctex_names::system_encoding)
+        crate::synctex_names::restore(
+            &plain,
+            recorder,
+            &root.to_string_lossy(),
+            &crate::synctex_names::system_encoding,
+        )
     });
     let Some(restored) = restored else {
         return compressed;
@@ -453,7 +467,75 @@ pub fn clean(root: &Path, config: &BuildConfig, generated: &BTreeSet<String>) ->
     Ok(())
 }
 
+/// Builds, and builds once more if a file was missing only while it was being
+/// replaced: on Windows a save takes it away for a moment, ours or another
+/// program's, and saves do not wait for a build.
 pub fn run(req: &BuildRequest) -> Result<BuildResult> {
+    let began = SystemTime::now();
+    let result = run_once(req)?;
+    let finished = matches!(result.status, BuildStatus::Success | BuildStatus::Failed);
+    if finished && !req.cancel.load(Ordering::SeqCst) && was_being_replaced(req, &result, began) {
+        // Or latexmk would think that nothing changed.
+        let stem = result_stem(req)?;
+        let build = crate::paths::resolve(req.root, &req.config.build_dir)?;
+        let _ = std::fs::remove_file(build.join(format!("{stem}.fdb_latexmk")));
+        return run_once(req);
+    }
+    Ok(result)
+}
+
+fn result_stem(req: &BuildRequest) -> Result<String> {
+    let document = root_document(req.root, req.config)?;
+    Ok(Path::new(&document)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default())
+}
+
+/// Whether the build names, as missing, a file of the project that is there
+/// and was written since the build began.
+fn was_being_replaced(req: &BuildRequest, result: &BuildResult, began: SystemTime) -> bool {
+    // Clocks and file time stamps are not exact to each other.
+    let since = began - Duration::from_secs(2);
+    let written = |name: &str| {
+        let Some(rel) = crate::paths::normalize_tool_path(req.root, name) else {
+            return false;
+        };
+        // LaTeX leaves the extension out of some of these messages.
+        ["", ".tex", ".bib", ".pdf", ".png", ".jpg"]
+            .iter()
+            .any(|ext| {
+                std::fs::metadata(req.root.join(format!("{rel}{ext}")))
+                    .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t >= since))
+            })
+    };
+    result
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .chain([result.log.as_str()])
+        .flat_map(missing_names)
+        .any(written)
+}
+
+/// The names that TeX, LaTeX or BibTeX say they could not find.
+fn missing_names(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|line| {
+        let quoted = |after: &str| line.split_once(after)?.1.split_once('\'');
+        if let Some((name, rest)) = quoted("File `") {
+            return rest.starts_with(" not found").then_some(name);
+        }
+        if let Some((name, _)) = quoted("I can't find file `") {
+            return Some(name);
+        }
+        if let Some(rest) = line.strip_prefix("I couldn't open database file ") {
+            return Some(rest.trim_end());
+        }
+        line.strip_prefix("No file ")?.trim_end().strip_suffix('.')
+    })
+}
+
+fn run_once(req: &BuildRequest) -> Result<BuildResult> {
     let started = Instant::now();
     let root = req.root;
     let config = req.config;
@@ -739,7 +821,7 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
             match std::fs::read(build.join(format!("{stem}.synctex.gz"))) {
                 Ok(bytes) => {
                     let recorder = read_lossy(&build.join(format!("{stem}.fls")));
-                    let bytes = with_real_names(bytes, &recorder);
+                    let bytes = with_real_names(bytes, &recorder, root);
                     atomic_write(&kept_synctex(req.keep_dir), &bytes)?
                 }
                 Err(_) => {
@@ -827,9 +909,7 @@ pub(crate) fn single_pass(req: &BuildRequest, out_dir: &str, first: &str) -> Res
     ]);
     args.push(format!("-output-directory={out_dir}"));
     args.push(format!("-jobname={stem}"));
-    if req.trusted {
-        args.extend(config.extra_args.clone());
-    }
+    // not the project's extra arguments: a later one would override these
     args.push(format!("\\input{{{first}}}\\input{{./{document}}}"));
     let end = runner.run(&engine_path, &args, root, &[])?;
     Ok(Some(Pass { end, stem }))

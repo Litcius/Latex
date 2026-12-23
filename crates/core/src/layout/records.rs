@@ -22,6 +22,10 @@ pub struct Graphic {
     /// The argument of `\includegraphics` as TeX saw it.
     pub name: String,
     pub rect: PdfRect,
+    /// `\linewidth`, `\columnwidth` and `\textwidth` where it stands, in points.
+    pub line_width: f64,
+    pub column_width: f64,
+    pub text_width: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -136,7 +140,7 @@ pub fn parse(root: &Path, text: &str) -> Vec<Float> {
             float.end_line = line_no(rest).unwrap_or(0);
             continue;
         }
-        let fields: Vec<&str> = rest.splitn(13, '|').collect();
+        let fields: Vec<&str> = rest.splitn(16, '|').collect();
         let Some(m) = fields.get(..6).and_then(mark) else {
             continue;
         };
@@ -151,17 +155,24 @@ pub fn parse(root: &Path, text: &str) -> Vec<Float> {
                         .extend(rect(&m, w, h, d).filter(|_| float.boxes.len() < 64));
                 }
             }
-            ("g", [width, height, depth, flag, at, path, name]) => {
+            ("g", [width, height, depth, flag, line, column, text, at, path, name]) => {
                 float.rotated |= *flag == "rotated";
                 let size = (number(width), number(height), number(depth));
                 let (Some(w), Some(h), Some(d)) = size else {
                     continue;
                 };
-                let (Some(line), Some(path), Some(rect)) =
+                let (Some(at_line), Some(path), Some(rect)) =
                     (line_no(at), file(path), rect(&m, w, h, d))
                 else {
                     continue;
                 };
+                let length = |s: &str| number(s).filter(|v| *v > 0).map(|v| v as f64 / SP_PER_BP);
+                let (Some(line_width), Some(column_width), Some(text_width)) =
+                    (length(line), length(column), length(text))
+                else {
+                    continue;
+                };
+                let line = at_line;
                 if graphics < MAX_GRAPHICS && name.len() <= 512 {
                     graphics += 1;
                     float.graphics.push(Graphic {
@@ -169,6 +180,9 @@ pub fn parse(root: &Path, text: &str) -> Vec<Float> {
                         line,
                         name: name.to_string(),
                         rect,
+                        line_width,
+                        column_width,
+                        text_width,
                     });
                 }
             }
@@ -227,12 +241,12 @@ mod tests {
         let mark = "1|4736286|4736286|39158276|55380996|1000";
         let text = format!(
             "litc1|b|1|figure|3|./main.tex\nlitc1|e|1|5\n\
-             litc1|g|1|{mark}|65536|65536|0||4|./main.tex|a\n\
-             litc1|g|1|{mark}|999999999999|1|0||4|./main.tex|huge\n\
-             litc1|g|1|{mark}|65536|65536|0||4|../../etc/passwd|out\n\
-             litc1|g|1|{mark}|65536|65536|0||4|/etc/passwd|abs\n\
-             litc1|g|1|{PAGE}|-1|65536|0||4|./main.tex|negative\n\
-             litc1|g|9|{mark}|65536|65536|0||4|./main.tex|undeclared\n\
+             litc1|g|1|{mark}|65536|65536|0||65536|65536|65536|4|./main.tex|a\n\
+             litc1|g|1|{mark}|999999999999|1|0||65536|65536|65536|4|./main.tex|huge\n\
+             litc1|g|1|{mark}|65536|65536|0||65536|65536|65536|4|../../etc/passwd|out\n\
+             litc1|g|1|{mark}|65536|65536|0||65536|65536|65536|4|/etc/passwd|abs\n\
+             litc1|g|1|{PAGE}|-1|65536|0||65536|65536|65536|4|./main.tex|negative\n\
+             litc1|g|9|{mark}|65536|65536|0||65536|65536|65536|4|./main.tex|undeclared\n\
              litc1|b|2|table|3|./main.tex\nlitc1|e|2|5\n\
              litc1|b|3|figure|3|./main.tex\nlitc1|b|3|figure|9|./main.tex\nlitc1|e|3|12\n\
              litc1|b|4|figure|7|./main.tex\n\

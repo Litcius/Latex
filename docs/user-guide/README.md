@@ -5,6 +5,9 @@
 Your project is an ordinary folder of LaTeX files on your computer. No account or
 network is needed.
 
+For measurement data, figures and numbers computed from it, see the
+[Data Analysis user guide](data-analysis.md).
+
 ![Split mode: files, source and PDF](images/workspace.png)
 
 ## Install

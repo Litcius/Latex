@@ -13,7 +13,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::fsops::unique_id;
+use crate::fsops::{unique_id, TEMP_PREFIX};
 
 /// Whether the file at the given path is what the caller means to replace.
 pub type Matches<'a> = &'a dyn Fn(&Path) -> io::Result<bool>;
@@ -87,6 +87,64 @@ fn replace(temp: &Path, target: &Path, matches: Matches, checked: &dyn Fn()) -> 
     found
 }
 
+/// The name `ReplaceFileW` moves the old file to. It says which file that was,
+/// so that [`restore_interrupted`] can put it back.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn backup_name(target: &Path) -> PathBuf {
+    let id = unique_id();
+    let name = target.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    // A longer name would pass the file system's limit.
+    if name.is_empty() || name.len() > 180 {
+        return target.with_file_name(format!("{TEMP_PREFIX}{id}"));
+    }
+    target.with_file_name(format!("{TEMP_PREFIX}{OLD}{id}~{name}"))
+}
+
+const OLD: &str = "old-";
+
+/// Puts back files that a replacement moved aside and never replaced: Windows
+/// does it in two steps, between which the program or the computer can stop, or
+/// another program can take hold of the file. A copy left beside a file that
+/// is there is kept as a plain temporary file, which is never put back: it may
+/// be another program's version, and the file may be deleted later. Call only while nothing is writing below `root`.
+pub fn restore_interrupted(root: &Path) {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if entry.file_name() != ".git" {
+                    stack.push(entry.path());
+                }
+                continue;
+            }
+            let name = entry.file_name();
+            let target = name
+                .to_str()
+                .and_then(|n| n.strip_prefix(TEMP_PREFIX)?.strip_prefix(OLD))
+                .and_then(|n| n.split_once('~'))
+                .map(|(_, target)| dir.join(target));
+            let Some(target) = target.filter(|_| kind.is_file()) else {
+                continue;
+            };
+            // Nothing here fails loudly: the copy stays for the next time.
+            if target.symlink_metadata().is_ok() {
+                let _ = std::fs::rename(
+                    entry.path(),
+                    dir.join(format!("{TEMP_PREFIX}{}", unique_id())),
+                );
+            } else {
+                let _ = create(&entry.path(), &target);
+            }
+        }
+    }
+}
+
 /// A name next to `target` for a version that must not be thrown away.
 fn beside(target: &Path) -> PathBuf {
     let mut name = target.file_name().unwrap_or_default().to_os_string();
@@ -144,7 +202,6 @@ mod sys {
 #[cfg(windows)]
 mod sys {
     use super::*;
-    use crate::fsops::TEMP_PREFIX;
     use std::os::windows::ffi::OsStrExt as _;
     use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, ReplaceFileW};
 
@@ -157,7 +214,7 @@ mod sys {
 
     /// Replaces `target` with `temp` and says where the old file went.
     pub fn exchange(temp: &Path, target: &Path) -> io::Result<PathBuf> {
-        let backup = target.with_file_name(format!("{TEMP_PREFIX}{}", unique_id()));
+        let backup = backup_name(target);
         let (t, r, b) = (wide(target), wide(temp), wide(&backup));
         let done = crate::retry::on_busy(|| {
             // SAFETY: NUL-terminated strings that outlive the call.
@@ -176,7 +233,10 @@ mod sys {
             }
             let error = io::Error::last_os_error();
             if error.raw_os_error() == Some(UNABLE_TO_MOVE_REPLACEMENT_2) {
-                std::fs::rename(&backup, target)?;
+                // The file is away now; a copy will do if it cannot be moved.
+                if crate::retry::rename(&backup, target).is_err() {
+                    let _ = std::fs::copy(&backup, target);
+                }
             }
             Err(error)
         });
@@ -191,6 +251,30 @@ mod sys {
         } else {
             Err(io::Error::last_os_error())
         }
+    }
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    #[test]
+    fn a_file_moved_aside_and_not_replaced_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("chapters")).unwrap();
+        let gone = root.join("chapters/a~b.tex");
+        std::fs::write(backup_name(&gone), "kept").unwrap();
+        let present = root.join("main.tex");
+        std::fs::write(&present, "new").unwrap();
+        let stale = backup_name(&present);
+        std::fs::write(&stale, "old").unwrap();
+
+        restore_interrupted(root);
+        assert_eq!(std::fs::read_to_string(&gone).unwrap(), "kept");
+        assert_eq!(std::fs::read_to_string(&present).unwrap(), "new");
+        assert!(!stale.exists());
+        assert_eq!(std::fs::read_dir(root.join("chapters")).unwrap().count(), 1);
     }
 }
 

@@ -34,7 +34,7 @@ const COLORS: [string, string][] = [
 const LAYOUTS = ['1×1', '1×2', '2×1', '2×2', '1×3', '3×1'];
 const FORMATS = ['svg', 'png', 'pgfplots'] as const;
 
-interface Preview { key: string; svg: string; series: SeriesReport[]; fits: Fit[]; warnings: unknown[] }
+interface Preview { key: string; svg?: string; png?: string; series: SeriesReport[]; fits: Fit[]; warnings: unknown[] }
 interface Fit { panel: number; series: number; n: unknown; coefficients: { term?: string; name?: string; estimate: number; standardError?: number; unit?: string }[] }
 interface Problem { text: string; fonts: boolean }
 
@@ -325,6 +325,8 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
     }
   };
 
+  // a figure with very many points comes as a picture, which the window can show without stalling
+  const image = useMemo(() => (!preview ? null : preview.png ? `data:image/png;base64,${preview.png}` : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.svg ?? '')}`), [preview]);
   const none: Columns = { all: [], numeric: [] };
   const first = datasets[0]?.artifactId;
   const taken = !artifact && artifacts.some((a) => a.artifactId === outputId);
@@ -396,7 +398,7 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
         {preview && key && (
           <div className={`paper${shown ? '' : ' outdated'}`}>
             <img
-              alt={t('Preview of the figure')} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.svg)}`}
+              alt={t('Preview of the figure')} src={image!} decoding="async"
               style={actual ? { width: `${figure.size.width}mm` } : { width: '100%', maxWidth: `${figure.size.width * 2}mm` }}
             />
           </div>

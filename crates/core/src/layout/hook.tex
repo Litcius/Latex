@@ -71,6 +71,9 @@
             \exp_not:N \__litc_mark:nn { g | \l__litc_id_tl }
               {
                 \__litc_dims:N \l__litc_box | \l__litc_flag_tl
+                | \dim_to_decimal_in_sp:n { \linewidth }
+                | \dim_to_decimal_in_sp:n { \columnwidth }
+                | \dim_to_decimal_in_sp:n { \textwidth }
                 | \int_use:N \tex_inputlineno:D | \__litc_file: | \tl_to_str:n {#1}
               }
           }

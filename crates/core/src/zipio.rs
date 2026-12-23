@@ -31,7 +31,7 @@ fn ignored(parts: &[&str]) -> bool {
         .any(|p| *p == "__MACOSX" || *p == ".DS_Store" || p.eq_ignore_ascii_case(".git"))
         || parts
             .windows(2)
-            .any(|w| w == [".litcius", "build"] || w == [".litcius", "trash"])
+            .any(|w| w[0] == ".litcius" && ["build", "layout", "trash"].contains(&w[1]))
 }
 
 /// Extracts into `dest`, which must not exist. On failure nothing is left behind.

@@ -20,6 +20,8 @@ use std::path::Path;
 
 const HOOK: &str = include_str!("hook.tex");
 const OUT: &str = ".litcius/layout";
+/// Most source bytes hashed for one build.
+const MAX_HASHED: u64 = 64 << 20;
 /// Files the compiler reads back on the next pass.
 const READ_BACK: [&str; 16] = [
     "aux", "bbl", "toc", "lof", "lot", "out", "nav", "snm", "vrb", "ind", "gls", "nls", "lol",
@@ -55,6 +57,7 @@ fn extension(rel: &str) -> &str {
 /// Revisions of the project's sources as they are now.
 pub fn source_revs(root: &Path, config: &BuildConfig) -> BTreeMap<String, Rev> {
     let output = format!("{}/", config.build_dir);
+    let mut total = 0;
     walk(root, None)
         .into_iter()
         .filter(|(_, rel)| !rel.starts_with('.') && !rel.starts_with(&output))
@@ -62,7 +65,8 @@ pub fn source_revs(root: &Path, config: &BuildConfig) -> BTreeMap<String, Rev> {
         .take(2000)
         .filter_map(|(path, rel)| {
             let meta = std::fs::metadata(&path).ok()?;
-            (meta.len() < 8 << 20).then_some(())?;
+            total += meta.len();
+            (meta.len() < 8 << 20 && total <= MAX_HASHED).then_some(())?;
             Some((rel, hash(&std::fs::read(path).ok()?)))
         })
         .collect()
@@ -110,6 +114,19 @@ fn remove(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Whether a pass is running or was cut short.
+pub(crate) fn leftovers(root: &Path) -> bool {
+    root.join(OUT).symlink_metadata().is_ok()
+}
+
+/// Removes what a pass that was cut short left in the project. Those files
+/// would count as not written here (see `origin`).
+pub(crate) fn discard(root: &Path) {
+    if crate::paths::resolve(root, ".litcius").is_ok() {
+        let _ = remove(&root.join(OUT));
+    }
+}
+
 /// The map for the build in `req.keep_dir`, compiling once if it is not cached.
 pub fn map(req: &BuildRequest) -> Result<LayoutMap> {
     let dir = req.keep_dir.join("layout");
@@ -136,7 +153,11 @@ pub fn map(req: &BuildRequest) -> Result<LayoutMap> {
     crate::paths::resolve(req.root, ".litcius")?;
     remove(&out)?;
     let result = compile(req, &dir, &out);
-    let _ = remove(&out);
+    discard(req.root);
+    // positions of a source that changed under the compiler are of neither
+    if source_revs(req.root, req.config) != sources {
+        return Ok(unavailable("stale"));
+    }
     let mut map = match result {
         Ok(map) => map,
         Err(e) if e.code == Code::NotTrusted => return Ok(unavailable("notTrusted")),

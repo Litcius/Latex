@@ -69,7 +69,7 @@ stops it from another thread. Long operations emit
 | `analysisFit`, `analysisTest` | `W, datasetId, fit` or `test` (fits also `values?, residuals?`) | Worker result; a test also gets `quantities`; publishes nothing |
 | `analysisPublishTable`, `analysisTablePreview` | `W, datasetId, outputId, content, layout?` | A LaTeX table; the preview writes nothing |
 | `analysisPlotSchema` | | `{ schema }` |
-| `analysisFigurePreview` | `W, datasets, config` | `{ svg, series, fits, warnings }`; writes nothing |
+| `analysisFigurePreview` | `W, datasets, config` | `{ svg, series, fits, warnings }`, with `png` (base64, at most about 2400 px wide) in place of an `svg` over 2 MiB; writes nothing |
 | `analysisPublishFigure` | `W, outputId, datasets, config, formats?, overwrite?` | PDF, configuration, plotted data (CSV) and optional `svg`, `png`, `pgfplots` |
 | `analysisPublishPreview` | as `analysisPublish` | `{ files: [{ artifactId, path, text, exists }] }`; writes nothing |
 | `analysisRecorded` | `W, artifactId` | `{ job }` that published it (any of the job's outputs), or `job: null` |

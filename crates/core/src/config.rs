@@ -27,7 +27,9 @@ pub fn check_build_dir(root: &Path, dir: &str) -> Result<()> {
     // Inside `.litcius` everything is deletable output, so the trash is off limits.
     let reserved = first.eq_ignore_ascii_case(".litcius")
         && parts.next().is_none_or(|p| {
-            p.eq_ignore_ascii_case("trash") || p.eq_ignore_ascii_case("project.json")
+            ["trash", "layout", "project.json"]
+                .iter()
+                .any(|r| p.eq_ignore_ascii_case(r))
         });
     if first.eq_ignore_ascii_case(".git") || reserved || !shell_safe(dir) {
         return Err(CoreError::invalid_path(format!(

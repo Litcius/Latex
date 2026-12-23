@@ -129,6 +129,19 @@ fn fits_tests_tables_and_figures() {
     });
     let preview = host.run("analysisFigurePreview", at(figure.clone()));
     assert!(preview["svg"].as_str().unwrap().contains("<svg"));
+    // A preview too large to show as SVG comes as pixels.
+    let many: String = (0..60_000).map(|i| format!("{i},{}\n", i % 977)).collect();
+    let source_many = tmp.path().join("many.csv");
+    std::fs::write(&source_many, format!("t,signal\n{many}")).unwrap();
+    host.run(
+        "analysisImport",
+        at(json!({ "path": source_many, "artifactId": "many", "acceptProposals": true })),
+    );
+    let mut large = figure.clone();
+    large["datasets"] = json!({ "d": "many" });
+    let drawn = host.run("analysisFigurePreview", at(large));
+    assert_eq!(drawn.get("svg"), None);
+    assert!(drawn["png"].as_str().unwrap().starts_with("iVBOR"));
     host.run("analysisPublishFigure", at(figure.clone()));
     let csv = std::fs::read_to_string(root.join("results/figures/decay-figure.csv")).unwrap();
     assert!(csv.lines().count() == 7, "{csv}");

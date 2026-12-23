@@ -818,3 +818,36 @@ fn walk_files(dir: &Path) -> Vec<std::path::PathBuf> {
         })
         .collect()
 }
+
+#[test]
+fn a_file_that_is_away_while_it_is_read_is_built_again() {
+    if !tex(BASE) {
+        return;
+    }
+    let mut e = env();
+    let part = e.root.join("p/part.tex");
+    // As a save that TeX runs into: the file is there again by the time TeX has
+    // said that it is not.
+    let seen = std::sync::Mutex::new(String::new());
+    let options = litcius_core::CoreOptions {
+        data_dir: e.root.join("data"),
+        os_trash: false,
+        ..Default::default()
+    };
+    e.core = std::sync::Arc::new(litcius_core::Core::new(
+        options,
+        std::sync::Arc::new(move |event| {
+            if let litcius_core::CoreEvent::BuildOutput { chunk, .. } = event {
+                let mut seen = seen.lock().unwrap();
+                seen.push_str(&chunk);
+                if seen.contains("part.tex' not found") && !part.exists() {
+                    std::fs::write(&part, "Here again.\n").unwrap();
+                }
+            }
+        }),
+    ));
+    let p = e.project("p", &[("main.tex", &doc("\\input{part}"))]);
+    // latexmk may notice by itself that the file has come.
+    configure(&e, &p, |c| c.use_latexmk = false);
+    assert_success(&build(&e, &p));
+}

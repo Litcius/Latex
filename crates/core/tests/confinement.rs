@@ -80,29 +80,8 @@ fn what_tex_reads_and_writes_outside_its_folder() {
         ));
     }
 
-    // `\b` is a backslash that TeX does not take for a command (`\csstring`
-    // is not in every pdfTeX).
-    let mut source = String::from(
-        "\\documentclass{article}\n\\begin{document}\n\
-         \\makeatletter\\edef\\b{\\@backslashchar}\\makeatother\n\\newread\\r\n",
-    );
-    for (n, form) in forms.iter().enumerate() {
-        let name = form.replace('\\', "\\b ");
-        source.push_str(&format!(
-            "\\edef\\name{{{name}}}\n\
-             \\openin\\r={{\\name}} \\ifeof\\r\\typeout{{FORM {n} openin blocked}}\
-             \\else\\read\\r to\\x\\typeout{{FORM {n} openin READ \\x}}\\fi\\closein\\r\n\
-             \\typeout{{FORM {n} size [\\pdffilesize{{\\name}}]}}\n"
-        ));
-    }
     // Proof that a read which is allowed shows up.
     std::fs::write(dir.join("inside.tex"), "CONTROL\n").unwrap();
-    source.push_str(
-        "\\openin\\r={inside.tex} \\read\\r to\\x\\typeout{FORM control READ \\x}\\closein\\r\n\
-         x\n\\end{document}\n",
-    );
-    std::fs::write(dir.join("probe.tex"), source).unwrap();
-
     let direct = ["-no-shell-escape", "-interaction=nonstopmode", "probe.tex"];
     let through_latexmk = [
         "-norc",
@@ -111,29 +90,50 @@ fn what_tex_reads_and_writes_outside_its_folder() {
         "-interaction=nonstopmode",
         "probe.tex",
     ];
-    for (tool, args) in [("pdflatex", &direct[..]), ("latexmk", &through_latexmk[..])] {
-        let _ = std::fs::remove_file(dir.join("probe.log"));
-        run(tool, &dir, args);
-        let log = std::fs::read_to_string(dir.join("probe.log")).unwrap_or_default();
-        let lines: Vec<&str> = log
-            .lines()
-            .filter(|l| l.starts_with("FORM ") || l.contains("Not reading"))
-            .collect();
-        for line in &lines {
-            say(format!("{tool}: {line}"));
-        }
-        assert!(log.contains("FORM control READ CONTROL"), "{log}");
-        if claims {
-            assert_eq!(
-                lines
-                    .iter()
-                    .filter(|l| l.ends_with("openin blocked"))
-                    .count(),
-                forms.len(),
-                "{log}"
-            );
-            assert!(!log.contains("READ TOPSECRET"), "{log}");
-            assert!(!log.contains("size [1"), "{log}");
+    // Each form in a run of its own: one that ends TeX must not hide the rest.
+    for (n, form) in forms.iter().enumerate() {
+        let name = form.replace('\\', "\\b ");
+        // `\b` is a backslash that TeX does not take for a command
+        // (`\csstring` is not in every pdfTeX).
+        let source = format!(
+            "\\documentclass{{article}}\n\\begin{{document}}\n\
+             \\makeatletter\\edef\\b{{\\@backslashchar}}\\makeatother\n\\newread\\r\n\
+             \\openin\\r={{inside.tex}} \\read\\r to\\x\\typeout{{FORM control READ \\x}}\\closein\\r\n\
+             \\edef\\name{{{name}}}\n\
+             \\openin\\r={{\\name}} \\ifeof\\r\\typeout{{FORM {n} openin blocked}}\
+             \\else\\read\\r to\\x\\typeout{{FORM {n} openin READ \\x}}\\fi\\closein\\r\n\
+             \\typeout{{FORM {n} size [\\pdffilesize{{\\name}}]}}\nx\n\\end{{document}}\n"
+        );
+        std::fs::write(dir.join("probe.tex"), source).unwrap();
+        for (tool, args) in [("pdflatex", &direct[..]), ("latexmk", &through_latexmk[..])] {
+            let _ = std::fs::remove_file(dir.join("probe.log"));
+            let (ran, output) = run(tool, &dir, args);
+            // The console has what a log cut short by a crash has lost.
+            let log = std::fs::read_to_string(dir.join("probe.log")).unwrap_or_default();
+            let text = format!("{log}\n{output}");
+            let lines: Vec<&str> = log
+                .lines()
+                .filter(|l| l.starts_with("FORM ") || l.contains("Not reading"))
+                .collect();
+            for line in &lines {
+                say(format!("{tool}: {line}"));
+            }
+            let finished = lines.iter().any(|l| l.contains(&format!("FORM {n} size")));
+            if !finished {
+                let tail: Vec<&str> = output.lines().rev().take(8).collect();
+                say(format!(
+                    "{tool}: form {n} {form:?} ended the run (success {ran}): {tail:?}"
+                ));
+            }
+            assert!(text.contains("FORM control READ CONTROL"), "{text}");
+            if claims {
+                assert!(
+                    lines.contains(&format!("FORM {n} openin blocked").as_str()),
+                    "{text}"
+                );
+                assert!(!text.contains("READ TOPSECRET"), "{text}");
+                assert!(!text.contains("size [1"), "{text}");
+            }
         }
     }
 
