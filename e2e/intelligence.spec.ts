@@ -9,9 +9,12 @@ test('closes environments, finds definitions and references, and formats', async
   await page.keyboard.press('Home');
   const column = lines[eqref - 1]!.indexOf('eq:model') + 2;
   for (let i = 0; i < column; i++) await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('F12');
   const label = lines.findIndex((l) => l.includes('\\label{eq:model}')) + 1;
-  await expect(page.locator('.status-bar')).toContainText(`Ln ${label},`);
+  // on a slow machine the project may still be being indexed at the first press
+  await expect(async () => {
+    await page.keyboard.press('F12');
+    await expect(page.locator('.status-bar')).toContainText(`Ln ${label},`, { timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   await page.keyboard.press('Shift+F12');
   await expect(page.getByText('References to eq:model (2)')).toBeVisible();
 

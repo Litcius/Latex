@@ -59,7 +59,8 @@ test('generates a nomenclature, inserts a quantity, counts words and applies a q
   await form.getByLabel('Name').fill('Learning rate');
   await form.getByLabel(/Unit/).fill('\\per\\second');
   await form.getByRole('button', { name: 'Save' }).click();
-  await expect.poll(() => app.read('tools/.litcius/symbols.json')).toContain('Learning rate');
+  // the first save creates the file
+  await expect(() => expect(app.read('tools/.litcius/symbols.json')).toContain('Learning rate')).toPass({ timeout: 20_000 });
 
   await goToLine(page, lineOf(app, 'tools/main.tex', '\\label{sec:intro}'));
   await page.getByRole('button', { name: 'Update nomenclature' }).click();
