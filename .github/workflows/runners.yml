@@ -1,0 +1,30 @@
+# What the organization's own runners have installed. Started by hand; reads only.
+name: Runner check
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [Linux, Windows, macOS]
+    runs-on: [self-hosted, "${{ matrix.os }}"]
+    timeout-minutes: 5
+    steps:
+      - if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          echo "$RUNNER_NAME $RUNNER_OS $RUNNER_ARCH"; uname -srm; head -3 /etc/os-release || sw_vers
+          nproc || sysctl -n hw.ncpu; free -g || true; df -h .; id -u
+          sudo -n true && echo "sudo without password" || echo "no sudo"
+          test -e /.dockerenv && echo "in a container" || true
+          for t in git node npm python3 rustc cargo cc cmake pkg-config latexmk pdflatex biber xvfb-run zstd docker gh; do printf '%s: ' "$t"; command -v "$t" || echo missing; done
+          pkg-config --modversion webkit2gtk-4.1 || true
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          "$env:RUNNER_NAME $env:RUNNER_OS $env:RUNNER_ARCH"; [Environment]::OSVersion.VersionString; $env:NUMBER_OF_PROCESSORS
+          Get-PSDrive C | Format-Table Used,Free
+          foreach ($t in 'git','bash','pwsh','node','npm','python','rustc','cargo','cl','cmake','latexmk','pdflatex','biber','perl','zstd','choco','gh') { $c = Get-Command $t -ErrorAction SilentlyContinue; if ($c) { "${t}: $($c.Source)" } else { "${t}: missing" } }
+          Test-Path "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
