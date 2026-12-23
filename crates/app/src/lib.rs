@@ -2,7 +2,10 @@
 //! desktop shell and the development server go through [`App`].
 
 mod doi;
+#[cfg(feature = "test-endpoints")]
+pub mod fake_zotero;
 pub mod research;
+mod zotero;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +24,10 @@ use serde_json::{json, Value};
 pub const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 /// Operations whose replies [`App::dispatch_once`] does not keep.
-const READ_ONLY: [&str; 7] = [
+const READ_ONLY: [&str; 10] = [
+    "zoteroStatus",
+    "zoteroSearch",
+    "zoteroItems",
     "fsReadText",
     "fsReadBinary",
     "fsTree",
@@ -58,6 +64,9 @@ pub struct AppOptions {
     /// Base URL of a fake DOI service on this computer.
     #[cfg(feature = "test-endpoints")]
     pub doi: Option<String>,
+    /// Base URL of a fake Zotero on this computer.
+    #[cfg(feature = "test-endpoints")]
+    pub zotero: Option<String>,
 }
 
 impl AppOptions {
@@ -69,6 +78,8 @@ impl AppOptions {
             github: None,
             #[cfg(feature = "test-endpoints")]
             doi: None,
+            #[cfg(feature = "test-endpoints")]
+            zotero: None,
         }
     }
 }
@@ -157,6 +168,7 @@ pub struct App {
     core: Arc<Core>,
     sync: GithubSync,
     doi: doi::Doi,
+    zotero: zotero::Zotero,
     once: litcius_shell::Once<CoreError>,
     research: research::Research,
     closed: AtomicBool,
@@ -198,7 +210,15 @@ impl App {
         };
         #[cfg(not(feature = "test-endpoints"))]
         let doi = doi::Doi::default();
+        #[cfg(feature = "test-endpoints")]
+        let zotero = match options.zotero {
+            Some(service) => zotero::Zotero::local(&service)?,
+            None => zotero::Zotero::default(),
+        };
+        #[cfg(not(feature = "test-endpoints"))]
+        let zotero = zotero::Zotero::default();
         Ok(Self {
+            zotero,
             core,
             sync,
             doi,
@@ -234,6 +254,9 @@ impl App {
         }
         if research::OPERATIONS.contains(&name) {
             return self.research.dispatch(name, args);
+        }
+        if zotero::OPERATIONS.contains(&name) {
+            return self.zotero.dispatch(name, args);
         }
         // Here rather than in the core, which never uses the network.
         if name == "referenceLookupDoi" {

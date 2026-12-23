@@ -12,7 +12,7 @@ export interface Question {
 }
 export type DialogId =
   | 'newProject' | 'importZip' | 'buildConfig' | 'toolchain' | 'settings' | 'shortcuts' | 'palette' | 'quickOpen'
-  | 'githubConnect' | 'syncConflicts' | 'stats' | 'report' | 'si' | 'publication' | 'readiness';
+  | 'githubConnect' | 'syncConflicts' | 'stats' | 'report' | 'si' | 'publication' | 'readiness' | 'zotero' | 'zoteroUpdate';
 export type SidebarView = 'files' | 'outline' | 'search' | 'check' | 'snapshots' | 'history' | 'references' | 'symbols' | 'research' | 'claims';
 export type BottomView = 'problems' | 'log';
 export type ViewMode = 'source' | 'visual' | 'split';

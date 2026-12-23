@@ -226,19 +226,22 @@ export function citationCommand(sources: readonly string[]): string {
   return /,biblatex\b/.test(packages) ? 'autocite' : /,natbib\b/.test(packages) ? 'citep' : 'cite';
 }
 
-/** Adds `key` to the citation around `offset`, or inserts a new one there. */
-export function citeAt(source: string, offset: number, key: string, command: string): TextEdit[] {
+/** Adds the keys to the citation around `offset`, or inserts a new one there. */
+export function citeAt(source: string, offset: number, key: string | readonly string[], command: string): TextEdit[] {
+  const wanted = [...new Set(typeof key === 'string' ? [key] : key)];
+  if (!wanted.length) return [];
   const pattern = /\\[a-zA-Z]*[cC]ite[a-zA-Z]*\*?(?:\[[^\]\n]*\])*\{([^{}]*)\}/g;
   for (const m of source.matchAll(pattern)) {
     const open = m.index + m[0].length - m[1]!.length - 1;
     if (offset > m.index && offset <= open + m[1]!.length) {
       const keys = m[1]!.split(',').map((k) => k.trim());
-      if (keys.includes(key)) return [];
+      const added = wanted.filter((k) => !keys.includes(k)).join(',');
+      if (!added) return [];
       const at = open + m[1]!.trimEnd().length;
-      return [{ from: at, to: at, insert: keys.some(Boolean) ? `,${key}` : key }];
+      return [{ from: at, to: at, insert: keys.some(Boolean) ? `,${added}` : added }];
     }
   }
-  return [{ from: offset, to: offset, insert: `\\${command}{${key}}` }];
+  return [{ from: offset, to: offset, insert: `\\${command}{${wanted.join(',')}}` }];
 }
 
 /** Edits per file that rename a citation key in entries, cross references and citations. */

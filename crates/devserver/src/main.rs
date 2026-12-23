@@ -25,6 +25,10 @@
 //!   `notFound`. `mockDoiSetOnline {"online": false}` gives `io` with
 //!   `detail.reason` "offline".
 //!
+//! Zotero: `--mock-zotero` answers `zotero*` from a fake with three items (one
+//! Korean, one in a group); `mockZoteroSet {"mode": "ready"|"off"|"denied",
+//! "betterBibtex": bool, "title": {"itemKey", "title"}}` changes it.
+//!
 //! With `--mock-github`, `POST /rpc/{name}` (same token header) also accepts:
 //!
 //! * `mockGithubSetOnline {"online": false}`: API and repositories unreachable.
@@ -40,7 +44,7 @@ use litcius_devserver::{serve_all, Config, Github, Target};
 
 const USAGE: &str = "usage: litcius-devserver [--port N] [--token T] [--origin URL] \
 [--static DIR] [--data-dir DIR] [--mock-github | --github-api URL --github-remote-base URL] \
-[--github-memory-tokens] [--mock-doi] [--analysis [--worker DIR]]\nThe token may also come from LITCIUS_TOKEN.";
+[--github-memory-tokens] [--mock-doi] [--mock-zotero] [--analysis [--worker DIR]]\nThe token may also come from LITCIUS_TOKEN.";
 
 type Parsed = (
     Config,
@@ -74,6 +78,7 @@ fn parse() -> Result<Parsed, String> {
             "--github-remote-base" => git = Some(value()?),
             "--github-memory-tokens" => github.memory_tokens = true,
             "--mock-doi" => github.mock_doi = true,
+            "--mock-zotero" => github.mock_zotero = true,
             "--analysis" => analysis = true,
             "--worker" => worker = Some(value()?.into()),
             _ => return Err(format!("unknown argument {flag}")),

@@ -104,6 +104,7 @@ export const commandList: Command[] = [
   { id: 'insert.plot', title: msg('Insert plot (plot builder)'), category: msg('Insert'), enabled: hasText, run: () => openNewBuilder('plot') },
   { id: 'insert.diagram', title: msg('Insert diagram (diagram builder)'), category: msg('Insert'), enabled: hasText, run: () => openNewBuilder('diagram') },
   { id: 'edit.visual', title: msg('Edit visually'), category: msg('Edit'), key: 'Mod+Alt+V', enabled: hasText, run: () => openVisualEditor() },
+  { id: 'insert.zotero', title: msg('Cite from Zotero'), category: msg('Insert'), key: 'Mod+Alt+C', enabled: hasText, run: () => ui().openDialog('zotero') },
   { id: 'build.compile', title: msg('Compile'), category: msg('Build'), key: 'Mod+Enter', enabled: hasProject, run: () => void compile() },
   { id: 'build.cancel', title: msg('Cancel compile'), category: msg('Build'), enabled: () => useBuild.getState().running, run: () => void cancelBuild() },
   { id: 'build.clean', title: msg('Clean build files'), category: msg('Build'), enabled: hasProject, run: () => void cleanBuild() },

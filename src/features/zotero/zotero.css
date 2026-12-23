@@ -1,0 +1,14 @@
+.zotero-section { padding: 6px 12px 10px; border-top: 1px solid var(--border); flex: none; }
+.zotero-section h3 { margin: 0; font-size: 13px; }
+.zotero-search { width: 100%; }
+.zotero-hits, .zotero-chosen, .zotero-changes { list-style: none; margin: 0; padding: 0; }
+.zotero-hits { max-height: 45vh; overflow: auto; }
+.zotero-hits li { display: flex; flex-direction: column; padding: 4px 8px; cursor: pointer; border-left: 3px solid transparent; overflow-wrap: anywhere; }
+.zotero-hits li[aria-selected="true"], .zotero-hits li[data-active] { background: var(--hover); }
+.zotero-hits li[data-active] { border-left-color: var(--accent); }
+.zotero-chosen { display: flex; flex-wrap: wrap; gap: 4px; }
+.zotero-changes li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.zotero-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.zotero-diff figure { margin: 4px 0 0; min-width: 0; }
+.zotero-diff figcaption { color: var(--muted); font-size: 12px; }
+.zotero-diff pre { margin: 0; overflow: auto; max-height: 200px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

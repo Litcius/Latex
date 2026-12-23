@@ -71,7 +71,7 @@ export interface Resolution { path: string; choice: 'ours' | 'theirs' | 'merged'
 type P = { projectId: string };
 type PP = P & { path: string };
 
-export interface Operations extends ResearchOperations, ResearchRecoveryOperations, ImpactOperations, SiOperations, PublicationOperations {
+export interface Operations extends ResearchOperations, ResearchRecoveryOperations, ImpactOperations, SiOperations, PublicationOperations, ZoteroOperations {
   projectOpen: [{ root: string }, ProjectInfo];
   projectCreate: [{ parent: string; name: string; template: string }, ProjectInfo];
   projectImportZip: [{ zipPath: string; parent: string; name: string }, ProjectInfo];
@@ -274,6 +274,28 @@ export interface AuditEvent {
   reviewed?: { text?: string; evidence: SeenEvidence[] };
   artifacts?: { artifactId: string; before?: string; after?: string }[];
 }
+// Zotero on this computer, docs/architecture/zotero.md. Errors carry `detail.reason`, a state below.
+export interface ZoteroStatus {
+  state: 'ready' | 'notRunning' | 'notAllowed' | 'unsupported' | 'error';
+  betterBibtex: boolean;
+  /** what the user can do, in English; empty when ready */
+  message: string;
+}
+export interface ZoteroRef { library: string; itemKey: string }
+export interface ZoteroHit extends ZoteroRef {
+  libraryName: string; title: string; creators: string; year: string; type: string; citationKey: string | null;
+}
+/** Pass to `planZoteroAdd` / `planZoteroRefresh` of `@litcius/latex-model`. */
+export interface ZoteroItem extends ZoteroRef {
+  format: 'bibtex' | 'biblatex'; citationKey: string | null; bibtex: string; doi: string;
+}
+export interface ZoteroOperations {
+  zoteroStatus: [Record<never, never>, ZoteroStatus];
+  /** empty query: recent items. `library` is `user` or `group:<id>` */
+  zoteroSearch: [{ query: string; library?: string; limit?: number }, { items: ZoteroHit[]; truncated: boolean }];
+  zoteroItems: [{ items: ZoteroRef[]; format: 'bibtex' | 'biblatex' }, { items: ZoteroItem[]; missing: ZoteroRef[] }];
+}
+
 // Publication snapshots and research diff, docs/architecture/publication.md.
 export interface SnapshotSummary { name: string; createdAt?: string; note?: string | null; files?: number; warnings?: number; problem?: string }
 export interface SnapshotRecord {

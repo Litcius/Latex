@@ -32,6 +32,8 @@ pub struct Github {
     pub target: Target,
     /// Answer DOI lookups from a few fixed entries instead of doi.org.
     pub mock_doi: bool,
+    /// Answer `zotero*` from a fake Zotero instead of the one on this computer.
+    pub mock_zotero: bool,
 }
 
 #[derive(Default)]
@@ -83,6 +85,7 @@ struct Server {
     analysis: Option<litcius_analysis::Analysis>,
     mock: Option<Arc<mock::Mock>>,
     mock_doi: Option<Arc<mock_doi::MockDoi>>,
+    mock_zotero: Option<litcius_app::fake_zotero::FakeZotero>,
     events: broadcast::Sender<(&'static str, String)>,
     token: String,
     /// Allowed `Origin` values: the configured one and the server itself.
@@ -117,6 +120,34 @@ fn as_core(e: litcius_analysis::Error) -> CoreError {
     }
 }
 
+/// `mockZoteroSet {mode?, betterBibtex?, title?: {itemKey, title}}`.
+fn mock_zotero(
+    fake: &litcius_app::fake_zotero::FakeZotero,
+    name: &str,
+    args: &Value,
+) -> Result<Value, CoreError> {
+    if name != "mockZoteroSet" {
+        return Err(CoreError::not_found(format!("unknown operation {name:?}")));
+    }
+    let mut state = fake.state.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(mode) = args["mode"].as_str() {
+        state.mode = mode.into();
+    }
+    if let Some(better) = args["betterBibtex"].as_bool() {
+        state.better_bibtex = better;
+    }
+    let (key, title) = (
+        args["title"]["itemKey"].as_str(),
+        args["title"]["title"].as_str(),
+    );
+    if let (Some(key), Some(title)) = (key, title) {
+        for item in state.items.iter_mut().filter(|i| i[1] == key) {
+            item[2] = title.into();
+        }
+    }
+    Ok(Value::Null)
+}
+
 async fn rpc(
     State(server): State<Arc<Server>>,
     Path(name): Path<String>,
@@ -147,6 +178,9 @@ async fn rpc(
     let result = tokio::task::spawn_blocking(move || match &server.mock {
         // Controls of the fake GitHub, which the desktop application never has.
         Some(mock) if name.starts_with("mockGithub") => mock.control(&name, args),
+        _ if name.starts_with("mockZotero") && server.mock_zotero.is_some() => {
+            mock_zotero(server.mock_zotero.as_ref().expect("checked"), &name, &args)
+        }
         _ => match &server.mock_doi {
             Some(doi) if name == "mockDoiSetOnline" => match args["online"].as_bool() {
                 Some(online) => {
@@ -307,6 +341,12 @@ pub async fn serve_all(
         app_options.doi = Some(url);
         mock_doi = Some(fake);
     }
+    let mut mock_zotero = None;
+    if github.mock_zotero {
+        let fake = litcius_app::fake_zotero::start()?;
+        app_options.zotero = Some(fake.url.clone());
+        mock_zotero = Some(fake);
+    }
     let backend = App::new(app_options, Arc::new(sink))
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.message))?;
     let server = Arc::new(Server {
@@ -314,6 +354,7 @@ pub async fn serve_all(
         analysis,
         mock,
         mock_doi,
+        mock_zotero,
         events: events_tx,
         token: config.token,
         origins,

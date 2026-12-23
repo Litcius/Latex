@@ -4,6 +4,8 @@ import { RecoveryDialogs } from '../features/editor';
 import { ConflictDialog, ConnectDialog } from '../features/github/project';
 import { PublicationDialog } from '../features/publication/PublicationDialog';
 import { ReadinessDialog } from '../features/publication/ReadinessDialog';
+import { ZoteroCiteDialog } from '../features/zotero/CiteDialog';
+import { ZoteroUpdateDialog } from '../features/zotero/UpdateDialog';
 import { SiDialog } from '../features/si/SiDialog';
 import { ValueChooser } from '../features/research/ValueChooser';
 import { setupMonaco } from '../monaco/setup';
@@ -18,7 +20,9 @@ import { t } from '../i18n';
 // Loaded before the first document opens: buffers are Monaco models.
 setupMonaco();
 
-export function ProjectDialogs({ dialog }: { dialog: 'githubConnect' | 'syncConflicts' | 'si' | 'publication' | 'readiness' }) {
+export function ProjectDialogs({ dialog }: { dialog: 'githubConnect' | 'syncConflicts' | 'si' | 'publication' | 'readiness' | 'zotero' | 'zoteroUpdate' }) {
+  if (dialog === 'zotero') return <ZoteroCiteDialog />;
+  if (dialog === 'zoteroUpdate') return <ZoteroUpdateDialog />;
   if (dialog === 'readiness') return <ReadinessDialog />;
   if (dialog === 'publication') return <PublicationDialog />;
   if (dialog === 'si') return <SiDialog />;

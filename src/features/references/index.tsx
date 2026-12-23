@@ -7,6 +7,7 @@ import { Button, IconButton } from '../../ui/controls';
 import { EntryDialog } from './EntryDialog';
 import { ImportDialog } from './ImportDialog';
 import { bibPaths, editEntry, insertCitation, type Reference, references } from './library';
+import { ZoteroSection } from '../zotero/ZoteroSection';
 import { RenameDialog } from './RenameDialog';
 import './references.css';
 import { t } from '../../i18n';
@@ -131,6 +132,7 @@ export function ReferencesPanel() {
           <li className="empty">{all.length ? t('No reference matches.') : t('No references yet. Add one, or import from a DOI or BibTeX.')}</li>
         )}
       </ul>
+      <ZoteroSection />
       {open?.kind === 'edit' && <EntryDialog reference={open.reference} file={target} onClose={() => setOpen(null)} />}
       {open?.kind === 'import' && <ImportDialog file={target} onClose={() => setOpen(null)} />}
       {open?.kind === 'rename' && <RenameDialog citationKey={open.key} onClose={() => setOpen(null)} />}

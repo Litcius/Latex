@@ -80,6 +80,27 @@ lookup sends the DOI to doi.org / Crossref, only when you ask.
 it into the document. **References and problems check** finds missing labels,
 citations and files without compiling.
 
+### Citing from Zotero
+
+With Zotero (7 or later) running, turn on **Settings, Advanced, Allow other
+applications on this computer to communicate with Zotero**. In Source or Visual
+mode put the cursor where the citation goes and press **Ctrl+Alt+C** (Cmd+Alt+C
+on macOS), or run **Cite from Zotero**. Type a title, author or year, move with
+the arrows and press **Enter**. **Shift+Enter** chooses several. Inside an existing
+`\cite` the keys are added to it.
+
+Entries you do not have yet are added to your `.bib` file (or a new
+`references.bib`, which you then load with `\bibliography` or
+`\addbibresource`). Undo takes back the citation; the entry stays until you undo
+it in the `.bib` file. Each added entry has a `litcius-zotero` field, which
+BibTeX ignores; keep it so it can be updated.
+
+**Update from Zotero** (under **Bibliography**) shows what differs and changes
+nothing until you choose. An entry you edited is not ticked.
+
+Limits: not yet tried with a real Zotero. EndNote is not supported. Citations are
+ordinary `\cite` commands: page numbers and the style are set in LaTeX.
+
 ## Research results, provenance and claims
 
 This continues the water-cooling experiment of the

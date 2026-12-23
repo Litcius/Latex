@@ -55,6 +55,8 @@ function Dialogs() {
     case 'si':
     case 'publication':
     case 'readiness':
+    case 'zotero':
+    case 'zoteroUpdate':
     case 'githubConnect':
     case 'syncConflicts':
       return hasProject ? <Suspense fallback={null}><ProjectDialogs dialog={dialog} /></Suspense> : null;

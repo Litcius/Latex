@@ -17,6 +17,7 @@ litcius-impact = { path = "../impact" }
 litcius-publish = { path = "../publish" }
 litcius-si = { path = "../si" }
 litcius-workspace = { path = "../workspace" }
+serde.workspace = true
 serde_json.workspace = true
 url = "2"
 ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"] }

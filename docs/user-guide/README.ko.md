@@ -78,6 +78,25 @@ doi.org / Crossref로 보냅니다.
 **기호 및 용어**는 기호와 약어 목록을 관리해 문서에 씁니다. **참조 및 문제 검사**는
 컴파일하지 않고 누락된 레이블, 인용, 파일을 찾습니다.
 
+### Zotero에서 인용
+
+Zotero(7 이상)를 켜고 **설정, 고급**에서 **Allow other applications on this computer
+to communicate with Zotero**를 켭니다. 소스 모드나 비주얼 모드에서 인용할 자리에 커서를
+두고 **Ctrl+Alt+C**(macOS는 Cmd+Alt+C)를 누르거나 **Zotero에서 인용** 명령을 실행합니다.
+제목, 저자, 연도를 입력하고 화살표로 고른 뒤 **Enter**를 누릅니다. **Shift+Enter**로 여러
+개를 고릅니다. 이미 있는 `\cite` 안이면 그 인용에 키가 더해집니다.
+
+없는 항목은 `.bib` 파일에 추가됩니다. 파일이 없으면 `references.bib`를 만들며,
+`\bibliography`나 `\addbibresource`로 문서에 연결해야 합니다. 실행 취소는 인용만 되돌리고,
+항목은 `.bib` 파일에서 실행 취소하기 전까지 남습니다. 추가한 항목의 `litcius-zotero`
+필드는 BibTeX이 무시하며, 업데이트하려면 지우지 마세요.
+
+**Zotero에서 업데이트**(**참고문헌** 사이드바)는 달라진 점을 보여 주고, 선택하기 전에는
+아무것도 바꾸지 않습니다. 직접 고친 항목은 체크되지 않은 채로 나옵니다.
+
+한계: 실제 Zotero로는 아직 시험하지 않았습니다. EndNote는 지원하지 않습니다. 인용은 보통의
+`\cite` 명령이므로 쪽수와 형식은 LaTeX에서 정합니다.
+
 ## 연구 결과, 출처, 주장
 
 [Data Analysis 사용 설명서](data-analysis.ko.md)의 물 냉각 실험에서 이어집니다. 작업

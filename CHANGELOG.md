@@ -15,6 +15,8 @@ Second prerelease, for private testing. The new features were tested on Linux on
   scatter plots can be drawn as density.
 - Start screen says when TeX is missing; problem report you send yourself.
 - Beta tester guide.
+- Cite from Zotero (Ctrl+Alt+C) in Source and Visual mode, and update those entries
+  after showing the differences. Not yet tried with a real Zotero.
 
 ### Changed
 

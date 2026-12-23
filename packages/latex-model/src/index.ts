@@ -26,6 +26,7 @@ export { checkProject } from './checks';
 export type { CheckOptions, ProjectFiles } from './checks';
 export { parseBib } from './bib';
 export * from './bibEdit';
+export * from './zotero';
 export { BIB_TYPES } from './bibTypes';
 export type { BibTypeInfo } from './bibTypes';
 export { projectStats, documentClosure, documentRoots } from './projectStats';

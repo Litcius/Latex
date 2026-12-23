@@ -35,6 +35,7 @@ impl Server {
         let github = Github {
             memory_tokens: true,
             mock_doi: false,
+            mock_zotero: false,
             target: Target::Mock,
         };
         let (port, server) = runtime
