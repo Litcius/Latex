@@ -3,6 +3,7 @@ name = "litcius-shell"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [features]
 # The commands both desktop applications register.

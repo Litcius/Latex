@@ -32,6 +32,7 @@
     "active": true,
     "targets": "all",
     "publisher": "Litcius Foundation",
+    "license": "GPL-3.0-only",
     "category": "Education",
     "shortDescription": "Offline-first research data analysis",
     "longDescription": "Import, process and analyse research data on your own computer, and publish the results to a Litcius research workspace.",
@@ -44,6 +45,7 @@
       "../../../src-tauri/icons/icon.png"
     ],
     "resources": {
+      "../../../LICENSE": "LICENSE",
       "../../../worker/litcius_worker/*.py": "worker/litcius_worker/",
       "../../../worker/litcius_worker/*.json": "worker/litcius_worker/"
     }

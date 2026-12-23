@@ -4,6 +4,7 @@ description = "Reference implementation of the Litcius Workspace Protocol"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 rust-version = "1.89"
 
 [dependencies]

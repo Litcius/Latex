@@ -9,7 +9,7 @@
 | 5 | Revision = SHA-256 of the bytes | Timestamps are unreliable across sync clients and filesystems |
 | 6 | Loopback dev server for end-to-end tests | Drives the real UI, core and TeX in a normal browser on CI |
 | 7 | App data as plain files, SQLite deferred | No query workload yet; the bibliography works from `.bib` files |
-| 8 | Dependencies must be MIT/Apache/BSD/MPL compatible | Keeps the license choice open |
+| 8 | Dependencies must be compatible with GPL-3.0 | The license of the project (below) |
 | 9 | GitHub is the only sync provider at first | Owner decision, 2026-12-22 |
 | 10 | `git2` (vendored libgit2) instead of the Git CLI | Works without Git installed; never runs hooks or configured programs; credentials pass through a callback, not URLs or process arguments. License: GPL-2.0 with a linking exception |
 | 11 | One repository until the owner creates `litcius/workspace` and `litcius/data-analysis` | Shared code changes together while the contracts are young |
@@ -22,10 +22,12 @@
 | 18 | Python is [bundled](python-runtime.md) with Data Analysis only; the two apps have separate installers (owner, 2026-12-22) | Works offline without setup; TeX stays small; one numerics version for reproducibility |
 | 19 | `Litcius/Litcius` (paper search; Electron, Next.js, Express) is not reused now | No overlap; a possible source for Litcius Reference |
 
-## License: recommendation pending owner approval
+## License
 
-**MPL-2.0** is recommended. Changes to Litcius files stay open, while templates,
-extensions and institutional integrations can use other licenses. Alternatives:
-Apache-2.0 (maximum adoption, allows closed forks) and AGPL-3.0 (strongest
-copyleft, discourages some institutional use). Until the owner decides there is
-no `LICENSE` file and the code must not be distributed publicly as open source.
+**GPL-3.0-only** for the whole repository (owner, 2026-12-23), text in [LICENSE](../../LICENSE).
+Anyone who distributes a changed Litcius must publish its source under the same license.
+The libraries the applications contain are under licenses that may be combined with it (checked
+2026-12-23 from the Cargo, npm and Python package metadata).
+
+Open: `templates/` is copied into users' documents and `protocol/` is meant for other programs. Both
+would suit a permissive license; until the owner decides, they are GPL-3.0-only as well.

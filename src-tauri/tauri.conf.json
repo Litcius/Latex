@@ -30,6 +30,8 @@
     "active": true,
     "targets": "all",
     "publisher": "Litcius Foundation",
+    "license": "GPL-3.0-only",
+    "resources": { "../LICENSE": "LICENSE" },
     "category": "Education",
     "shortDescription": "Offline-first LaTeX editor",
     "longDescription": "Write, compile and preview LaTeX documents on your own computer, with optional synchronisation to GitHub.",

@@ -105,8 +105,7 @@ or M5 but must be done before the application is called complete.
 
 ## Needs the project owner
 
-- License choice ([recommendation](docs/design-decisions/README.md)), including whether the
-  protocol should be more permissive than the applications.
+- Whether `templates/` and `protocol/` get a more permissive license than GPL-3.0 ([decision](docs/design-decisions/README.md)).
 - Test the Windows installer with a real GitHub account.
 - Create `litcius/workspace` and `litcius/data-analysis` when the code should be split.
 - Choose how the Python runtime is shipped ([comparison](docs/design-decisions/python-runtime.md)),
