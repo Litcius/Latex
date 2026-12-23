@@ -24,7 +24,7 @@ PDF layout editor ([specification](docs/specification/pdf-layout-editor.md), [de
 | Milestone | Scope | Status (2026-12-23) |
 | --- | --- | --- |
 | L0 | Source-to-PDF mapping, figure outlines and inspector, View and Layout Edit modes | Figures done on Linux (TeX Live 2023). Open: tables, equations and subfigure boxes; Windows, macOS, TeX Live 2026; IEEEtran, elsarticle, REVTeX |
-| L1 | Resizing, placement options, alignment, source edits, undo and redo | Not started |
+| L1 | Resizing, placement options, alignment, source edits, undo and redo | Figures done on Linux (TeX Live 2023). Open: subfigure boxes (L3), cropping and rotation |
 | L2 | Anchored drag and drop between blocks, compilation feedback | Not started |
 | L3 | Two-column and full-width figures, subfigure editing, guides, conflict detection | Not started |
 | L4 | Tables, equations, captions, text blocks | Not started |

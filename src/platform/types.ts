@@ -38,7 +38,11 @@ export interface SourceLocation { path: string; line: number; column: number }
 
 /** Where the figures of the last build are; `reason` says why that is unknown. */
 export type LayoutReason = 'noBuild' | 'stale' | 'engine' | 'notTrusted' | 'toolMissing' | 'failed' | 'differs' | 'cancelled';
-export interface LayoutGraphic { file: string; line: number; name: string; rect: SyncRect }
+export interface LayoutGraphic {
+  file: string; line: number; name: string; rect: SyncRect;
+  /** \linewidth, \columnwidth and \textwidth where the picture stands, in PDF points */
+  lineWidth: number; columnWidth: number; textWidth: number;
+}
 export interface LayoutFloat {
   id: number; env: 'figure' | 'figure*'; file: string; beginLine: number; endLine: number;
   boxes: SyncRect[]; graphics: LayoutGraphic[]; captions: SyncRect[]; rotated: boolean;

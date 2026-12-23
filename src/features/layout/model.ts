@@ -14,12 +14,13 @@ export interface FigureElement {
   file: string;
   line: number;
   env: 'figure' | 'figure*';
+  endLine: number;
   /** the environment in the compiled source; null when it is not written there */
   range: { from: number; to: number } | null;
   label: string | null;
   caption: string | null;
   placement: string | null;
-  graphics: { path: string; width: string | null; boxes: SyncRect[] }[];
+  graphics: (SourceGraphic & { boxes: SyncRect[]; widths: Widths | null })[];
   /** the whole float; else one box per page around its pictures */
   boxes: SyncRect[];
   captions: SyncRect[];
@@ -40,7 +41,10 @@ function argument(text: string, node: SyntaxNode, optional = false): string | nu
   return arg ? uncommented(text.slice(arg.contentFrom ?? arg.from, arg.contentTo ?? arg.to)).trim() : null;
 }
 
-interface SourceFigure {
+export interface Widths { line: number; column: number; text: number }
+export interface SourceGraphic { path: string; width: string | null; from: number; to: number }
+
+export interface SourceFigure {
   env: 'figure' | 'figure*';
   from: number;
   to: number;
@@ -49,7 +53,7 @@ interface SourceFigure {
   label: string | null;
   caption: string | null;
   placement: string | null;
-  graphics: { path: string; width: string | null }[];
+  graphics: SourceGraphic[];
   transformed: boolean;
 }
 
@@ -72,9 +76,11 @@ export function sourceFigures(text: string): SourceFigure[] {
       if (n.type !== 'command') return true;
       if (n.name === 'includegraphics') {
         const width = /(?:^|,)\s*width\s*=\s*([^,]+)/.exec(argument(text, n, true) ?? '')?.[1]?.trim() ?? null;
-        figure.graphics.push({ path: argument(text, n) ?? '', width });
+        figure.graphics.push({ path: argument(text, n) ?? '', width, from: n.from, to: n.to });
       }
-      if (!sub && n.name === 'caption') figure.caption = argument(text, n);
+      // as written, so that it can be edited and written back
+      const caption = !sub && n.name === 'caption' ? n.args?.find((a) => a.type !== 'optional') : undefined;
+      if (caption) figure.caption = text.slice(caption.contentFrom ?? caption.from, caption.contentTo ?? caption.to);
       if (!sub && n.name === 'label') figure.label = argument(text, n);
       return true;
     });
@@ -103,14 +109,14 @@ function around(rects: SyncRect[]): SyncRect[] {
 }
 
 /** Boxes of each source picture, or null unless TeX placed exactly those written in the figure. */
-function place(source: SourceFigure, record: LayoutFloat): SyncRect[][] | null {
+function place(source: SourceFigure, record: LayoutFloat): LayoutGraphic[][] | null {
   const sorted: LayoutGraphic[] = [...record.graphics].sort((a, b) => a.line - b.line);
   if (sorted.length !== source.graphics.length || sorted.some((g) => g.file !== record.file)) return null;
-  const boxes: SyncRect[][] = source.graphics.map(() => []);
+  const boxes: LayoutGraphic[][] = source.graphics.map(() => []);
   for (const g of sorted) {
     const at = source.graphics.findIndex((s, i) => !boxes[i]!.length && squeeze(s.path) === squeeze(g.name));
     if (at < 0 || g.line < record.beginLine || g.line > record.endLine) return null;
-    boxes[at]!.push(g.rect);
+    boxes[at]!.push(g);
   }
   return boxes;
 }
@@ -149,7 +155,7 @@ export function figureElements(floats: LayoutFloat[], texts: Map<string, string>
     else if (records.some((r) => r.boxes.length && r.graphics.some((g) => !r.boxes.some((b) => inside(g.rect, b))))) reason = 'mismatch';
 
     const shared = {
-      file: first.file, line: first.beginLine, env: first.env, reason,
+      file: first.file, line: first.beginLine, endLine: first.endLine, env: first.env, reason,
       range: source && { from: source.from, to: source.to },
       label: source?.label ?? null, caption: source?.caption ?? null, placement: source?.placement ?? null,
     };
@@ -158,13 +164,17 @@ export function figureElements(floats: LayoutFloat[], texts: Map<string, string>
       // each occurrence by itself, so that it can be pointed at and explained
       records.forEach((r, i) => elements.push({
         ...shared, id: `unsupported:${key}:${i}`, boxes: whole(r), captions: [],
-        graphics: (source?.graphics ?? []).map((g) => ({ ...g, boxes: [] })),
+        graphics: (source?.graphics ?? []).map((g) => ({ ...g, boxes: [], widths: null })),
       }));
       continue;
     }
     elements.push({
       ...shared, id: identity(first.file, source!),
-      graphics: source!.graphics.map((g, i) => ({ ...g, boxes: placed.flatMap((p) => p![i]!) })),
+      graphics: source!.graphics.map((g, i) => {
+        const found = placed.flatMap((p) => p![i]!);
+        const widths = found[0] ? { line: found[0].lineWidth, column: found[0].columnWidth, text: found[0].textWidth } : null;
+        return { ...g, boxes: found.map((f) => f.rect), widths };
+      }),
       boxes: records.flatMap(whole), captions: records.flatMap((r) => r.captions),
     });
   }

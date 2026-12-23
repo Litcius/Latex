@@ -725,6 +725,31 @@ fn a_source_changed_during_the_pass_is_stale() {
     assert_eq!(env.core.layout_map(&p.id).unwrap().reason, None);
 }
 
+#[test]
+fn every_picture_records_the_widths_it_could_be_written_against() {
+    if !tex(&["pdflatex", "latexmk"]) {
+        return;
+    }
+    let env = env();
+    let p = env.own(
+        "p",
+        &[(
+            "main.tex",
+            "\\documentclass[twocolumn]{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\begin{figure}[t]\n\\includegraphics[width=2cm]{red}\n\\begin{minipage}{.5\\linewidth}\\includegraphics[width=1cm]{green}\\end{minipage}\n\\end{figure}\nText.\n\\end{document}\n",
+        )],
+    );
+    put_pictures(&env.root.join("p"));
+    let map = mapped(&env, &p);
+    let [outer, inner] = &map.floats[0].graphics[..] else {
+        panic!("{:?}", map.reason);
+    };
+    assert_eq!(outer.line_width, outer.column_width);
+    assert!(outer.text_width > 2.0 * outer.column_width);
+    assert!((inner.line_width - outer.line_width / 2.0).abs() < 0.01);
+    // a minipage is its own column
+    assert_eq!(inner.column_width, inner.line_width);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_in_place_of_the_private_folder_is_not_followed() {

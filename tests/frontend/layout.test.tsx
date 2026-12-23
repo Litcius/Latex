@@ -30,7 +30,7 @@ const box = (x: number, y: number, page = 1): SyncRect => ({ page, x, y, width: 
 const float = (beginLine: number, endLine: number, names: [string, number][], extra: Partial<LayoutFloat> = {}): LayoutFloat => ({
   id: beginLine, env: 'figure', file: 'main.tex', beginLine, endLine, rotated: false, captions: [],
   boxes: [{ page: 1, x: 0, y: 0, width: 400, height: 300 }],
-  graphics: names.map(([name, line], i) => ({ file: 'main.tex', line, name, rect: box(i * 110, 10) })),
+  graphics: names.map(([name, line], i) => ({ file: 'main.tex', line, name, rect: box(i * 110, 10), lineWidth: 400, columnWidth: 400, textWidth: 400 })),
   ...extra,
 });
 const RED = float(3, 6, [['red', 4]]);
@@ -101,7 +101,7 @@ describe('Layout Edit mode', () => {
     expect(outline.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('red: 0.8\\linewidth')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'main.tex:3' })).toBeTruthy();
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: useLayout.getState().elements[1]!.id } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Figure' }), { target: { value: useLayout.getState().elements[1]!.id } });
     expect(screen.getByText(/produced by a macro/)).toBeTruthy();
   });
 

@@ -553,3 +553,77 @@ fn claims_from_a_project_inside_the_workspace() {
     );
     assert!(!report["artifacts"].as_array().unwrap().is_empty());
 }
+
+/// What a layout edit writes: the size of a linked figure. It is manuscript layout, so the
+/// artifact, its manifest and the claim over the figure stay as they were, and regenerating the
+/// figure leaves the size alone.
+#[test]
+fn resizing_a_linked_figure_keeps_its_research_links() {
+    let f = Fixture::new();
+    let id = f.open("ws/manuscript");
+    let root = f.run("researchStatus", json!({ "projectId": id }))["workspace"]["root"].clone();
+    f.run(
+        "researchAllow",
+        json!({ "projectId": id, "root": root, "allow": true }),
+    );
+    f.insert(&id, "main.tex", "lift-curve-figure", None);
+    let main = f.path("manuscript/main.tex");
+    let read = || std::fs::read_to_string(&main).unwrap();
+    let write = |text: &str| std::fs::write(&main, text).unwrap();
+    let text = read();
+    let units = |byte: usize| text[..byte].encode_utf16().count();
+    let made = f.run(
+        "researchClaimCreate",
+        json!({
+            "projectId": id, "path": "main.tex", "buffers": { "main.tex": text },
+            "from": units(text.find("\\begin{figure}").unwrap()),
+            "to": units(text.find("\\end{figure}").unwrap() + "\\end{figure}".len()),
+            "evidence": [{ "artifactId": "lift-curve-figure" }],
+        }),
+    );
+    let mut marked: Vec<u16> = text.encode_utf16().collect();
+    for edit in made["edits"].as_array().unwrap().iter().rev() {
+        let at = |k: &str| edit[k].as_u64().unwrap() as usize;
+        let new: Vec<u16> = edit["text"].as_str().unwrap().encode_utf16().collect();
+        marked.splice(at("from")..at("to"), new);
+    }
+    write(&String::from_utf16(&marked).unwrap());
+    let claim = || f.run("researchClaims", json!({ "projectId": id }))["claims"][0].clone();
+    let before = claim();
+    assert_eq!(before["anchor"]["status"], "resolved", "{before}");
+    let manifests = || {
+        let mut all: Vec<(PathBuf, Vec<u8>)> = std::fs::read_dir(f.path("results/manifests"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .map(|p| (p.clone(), std::fs::read(p).unwrap()))
+            .collect();
+        all.sort();
+        all
+    };
+    let recorded = manifests();
+
+    let resized = read().replace("width=\\linewidth", "width=0.6\\linewidth");
+    write(&resized);
+    let after = claim();
+    assert_eq!(after["state"], before["state"], "{after}");
+    assert_eq!(after["anchor"]["status"], "resolved");
+    assert_eq!(f.states(&id)["lift-curve-figure"], "current");
+    assert_eq!(manifests(), recorded);
+    let line = resized
+        .lines()
+        .position(|l| l.contains("includegraphics"))
+        .unwrap();
+    let at = json!({ "path": "main.tex", "line": line + 1, "column": 3 });
+    assert_eq!(f.locate(&id, at).0, "lift-curve-figure");
+
+    let figure = f.path("results/figures/lift_curve.pdf");
+    let mut newer = std::fs::read(&figure).unwrap();
+    newer.extend_from_slice(b"% regenerated\n");
+    std::fs::write(&figure, &newer).unwrap();
+    let done = f.run("researchRefresh", json!({ "projectId": id }));
+    assert_eq!(
+        done["updated"],
+        json!(["linked/results/figures/lift_curve.pdf"])
+    );
+    assert_eq!(read(), resized);
+}

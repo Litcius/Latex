@@ -75,11 +75,29 @@ its file and line.
 - Not run: Windows, macOS, TeX Live 2026, IEEEtran, elsarticle, REVTeX, acmart
   (not installed), the desktop shell.
 
-## For L1
+## Resizing and the inspector (L1)
 
-Edits are `TextEdit`s on the figure's range, applied with `editFile` so that
-undo, autosave and conflicts work as elsewhere; `parseFigure` and
-`replaceFigure` already rewrite width and placement. L1 must re-check the
-file's revision at the moment of the edit, then compile and ask for the map
-again. Width handles need the column and text widths, which the hook should
-record.
+Only figures matched with certainty, in files that still hold the compiled text, get handles and
+the edit form. `src/features/layout/edit.ts` makes the source edits and `apply.ts` writes them.
+
+* **Edit path.** Before writing, the disk revision, the document revision and the absence of
+  unsaved changes are checked against the compiled revision; a refusal changes nothing. Each edit
+  is one `applyEdits` on the editor buffer (one undo step there too), followed by a compile. The
+  layout history takes an edit back or makes it again only while the files still hold exactly what
+  it left. If the compile fails the last PDF stays and the edit can be reverted.
+* **Sizes.** The number in front of the unit is scaled, so `\linewidth`, `\columnwidth`,
+  `\textwidth`, a macro or a length stays as written. Without a width, `height` or `scale`, a
+  fraction of `\linewidth` is written: it is right in one column, two columns, minipages and
+  subfigures (there `\columnwidth` is the minipage's own width, not the page's column). The pass
+  records all three widths per picture; only `\linewidth` limits a resize. Expressions such as
+  `\dimexpr` are refused. Changing the ratio needs an explicit drag with Shift or the lock off.
+* **Several pictures.** Each has its own handle. Subfigure boxes are not resized (L3).
+* **Keyboard.** Arrow keys on a handle preview, Enter applies, Escape cancels; the inspector also
+  has a width field and smaller and larger buttons.
+* **Feedback.** After compiling, the requested and actual width and page are compared; the log
+  supplies "float too large" and changed placement letters when it has them. A vertical move within
+  a page is not reported, and the log lines are not tied to one float by anything but their text.
+* **Labels.** A renamed label takes its references in the project with it, in one history step.
+  Placement `H` is offered only where the source already has it.
+* **Not covered.** Cropping and rotation are not edited. Undo in the source editor after a label
+  rename undoes one file at a time.

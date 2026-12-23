@@ -15,3 +15,14 @@
 .layout-details code { display: block; }
 .layout-mode { display: inline-flex; gap: 0.15rem; }
 .layout-mode .btn[aria-pressed='true'] { background: var(--accent-bg); color: var(--accent-text); }
+.layout-handle { position: absolute; z-index: 5; width: 14px; height: 14px; margin: -7px 0 0 -7px; padding: 0; background: #1d5fd0; border: 2px solid #fff; border-radius: 3px; cursor: nwse-resize; touch-action: none; }
+.layout-handle:focus-visible { outline: 3px solid #b86e00; outline-offset: 2px; }
+.layout-preview { position: absolute; z-index: 5; pointer-events: none; border: 2px dashed #b86e00; }
+.layout-preview span { position: absolute; top: 0; left: 0; padding: 0 0.3rem; font-size: 0.75rem; white-space: nowrap; background: #fff; color: #1a1a1a; }
+.layout-edit { display: flex; flex-direction: column; gap: 0.4rem; margin: 0.5rem 0 0; padding: 0.4rem 0.6rem; border: 1px solid var(--border); }
+.layout-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.layout-field label { display: flex; flex: 1; align-items: center; gap: 0.4rem; min-width: 10rem; }
+.layout-field input:not([type='checkbox']), .layout-field textarea { flex: 1; min-width: 0; }
+.layout-hint { margin: 0; color: var(--muted); font-size: 0.85em; }
+.layout-warning { margin: 0.5rem 0 0; }
+.layout-notice { margin: 0.5rem 0 0; padding-left: 1.2rem; }

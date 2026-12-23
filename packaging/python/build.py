@@ -64,6 +64,8 @@ TARGETS = {
 # Standard library parts the worker never uses.
 UNUSED_STDLIB = [
     "test", "idlelib", "tkinter", "turtledemo", "turtle.py", "ensurepip", "venv",
+    # Tk itself is removed below; linuxdeploy (AppImage) fails on what needs it.
+    "lib-dynload/_tkinter.*",
     "lib2to3", "pydoc_data", "config-3.13-*",
 ]
 UNUSED_TOP = [

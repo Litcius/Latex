@@ -4,6 +4,7 @@ import { type FigureElement, figureElements } from '../features/layout/model';
 import { errorMessage } from '../platform/backend';
 import { backend } from '../platform/platform';
 import type { LayoutReason } from '../platform/types';
+import { useBuild } from './build';
 import { findDoc, getBuffer } from './documents';
 import { projectId } from './project';
 
@@ -19,21 +20,49 @@ interface LayoutState {
   revs: Record<string, string>;
   selected: string | null;
   reveal: { page: number; y: number; nonce: number } | null;
+  /** an edit is being written and compiled */
+  busy: boolean;
+  keepRatio: boolean;
+  /** what LaTeX made of the last edit */
+  notice: string[];
+  /** the compile after the last edit failed; it can be reverted */
+  failed: boolean;
+  past: Change[];
+  future: Change[];
 }
+
+/** One layout edit: the files it changed, so that it can be taken back. */
+export type Change = { path: string; before: string; after: string }[];
 
 const empty: LayoutState = {
   project: '', mode: 'view', loading: false, reason: null, error: null, elements: [], revs: {}, selected: null, reveal: null,
+  busy: false, keepRatio: true, notice: [], failed: false, past: [], future: [],
 };
 
 export const useLayout = create<LayoutState>()(() => ({ ...empty }));
 
 export function setLayoutMode(mode: 'view' | 'edit'): void {
-  useLayout.setState({ mode, project: projectId() });
+  // history belongs to the files of one project
+  const project = projectId();
+  useLayout.setState(useLayout.getState().project === project ? { mode } : { ...empty, mode, project });
 }
 
 let latest = 0;
+let pending: { key: string; done: Promise<void> } | null = null;
 
-export async function loadLayout(): Promise<void> {
+/** Finds the figures of the compiled PDF; callers for the same PDF share one run. */
+export function loadLayout(): Promise<void> {
+  const key = `${projectId()}\n${useBuild.getState().pdf?.rev}`;
+  if (pending?.key === key) return pending.done;
+  const run = { key, done: Promise.resolve() };
+  pending = run;
+  run.done = load().finally(() => {
+    if (pending === run) pending = null;
+  });
+  return run.done;
+}
+
+async function load(): Promise<void> {
   const id = projectId();
   const run = ++latest;
   const done = (changes: Partial<LayoutState>) => {
