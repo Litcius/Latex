@@ -65,7 +65,7 @@ fn a_project_with_hangul_and_spaces_compiles_and_syncs_positions() {
     }
     let env = korean_home();
     let p = env.project(PROJECT, &files());
-    let result = env.core.build_run(&p.id).unwrap();
+    let result = env.core.build_run(&p.id, None).unwrap();
     assert_eq!(result.status, BuildStatus::Success, "{}", result.log);
 
     let forward = env
@@ -88,7 +88,7 @@ fn a_project_with_hangul_and_spaces_compiles_and_syncs_positions() {
 
     // An error in the Korean file is reported against it.
     env.edit(&p.id, "chapters/서론.tex", "Fine.\n\\nosuchcommand\n");
-    let result = env.core.build_run(&p.id).unwrap();
+    let result = env.core.build_run(&p.id, None).unwrap();
     assert_eq!(result.status, BuildStatus::Failed);
     assert!(
         result
@@ -113,7 +113,7 @@ fn a_project_with_hangul_compiles_without_latexmk() {
     config.root_document = Some("main.tex".into());
     config.use_latexmk = false;
     env.core.project_set_config(&p.id, config).unwrap();
-    let result = env.core.build_run(&p.id).unwrap();
+    let result = env.core.build_run(&p.id, None).unwrap();
     assert_eq!(result.status, BuildStatus::Success, "{}", result.log);
     assert!(
         !result.log.contains("undefined citations"),

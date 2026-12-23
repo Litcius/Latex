@@ -57,9 +57,9 @@ interface SearchHit { path: string; line: number; column: number; length: number
 | `recoveryList` | `{ projectId }` | `RecoveryEntry[]` |
 | `recoveryDiscard` | `{ projectId, path }` | `null` |
 | `toolchainDetect` | `{}` | `Toolchain` |
-| `buildRun` | `{ projectId }`; a new run cancels the previous one | `BuildResult` |
+| `buildRun` | `{ projectId, rootDocument? }`; a new run cancels the previous one. `rootDocument` (a `.tex` file of the project) is built this once; the settings are not changed, and layout editing is unavailable until the main document is built again | `BuildResult` |
 | `buildCancel` | `{ projectId }` | `null` |
-| `buildReadPdf` | `{ projectId }`; last *successful* PDF | `{ base64, rev }` |
+| `buildReadPdf` | `{ projectId }`; last *successful* PDF | `{ base64, rev, document }`; `document` is null for the main document |
 | `buildExportPdf` | `{ projectId, dest }` | `null` |
 | `reportSave` | `{ dest, text }` (`.txt`, at most 1 MB) | `null` |
 | `buildClean` | `{ projectId }` | `null` |

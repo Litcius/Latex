@@ -141,7 +141,7 @@ fn configure(env: &Env, p: &ProjectInfo, engine: Engine, latexmk: bool) {
 }
 
 fn mapped(env: &Env, p: &ProjectInfo) -> LayoutMap {
-    let built = env.core.build_run(&p.id).unwrap();
+    let built = env.core.build_run(&p.id, None).unwrap();
     assert_eq!(built.status, BuildStatus::Success, "{}", built.log);
     let map = env.core.layout_map(&p.id).unwrap();
     assert_eq!(map.pdf_rev, built.pdf_rev, "{:?}", map.reason);
@@ -666,7 +666,7 @@ fn the_pass_of_a_trusted_project_takes_no_extra_arguments() {
     // the build itself follows the trusted configuration into the root
     config.extra_args.pop();
     env.core.project_set_config(&p.id, config).unwrap();
-    env.core.build_run(&p.id).unwrap();
+    env.core.build_run(&p.id, None).unwrap();
     let ran = env.root.join("p/ran");
     let before = std::fs::read_to_string(&ran).unwrap();
     env.core.layout_map(&p.id).unwrap();
@@ -710,7 +710,7 @@ fn a_source_changed_during_the_pass_is_stale() {
     // the pass alone says it has read the source, then waits for go.flag: no timing
     let slow = "\\ifcsname g__litc_out\\endcsname\\newwrite\\s\\immediate\\openout\\s=started.flag \\immediate\\closeout\\s\\newread\\w\\loop\\openin\\w=go.flag \\ifeof\\w\\repeat\\closein\\w\\fi";
     let p = project(&env, "p", &simple(slow));
-    env.core.build_run(&p.id).unwrap();
+    env.core.build_run(&p.id, None).unwrap();
     let (core, id) = (env.core.clone(), p.id.clone());
     let pass = std::thread::spawn(move || core.layout_map(&id).unwrap());
     let started = std::time::Instant::now();

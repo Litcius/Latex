@@ -1,0 +1,5 @@
+.publication-snapshots { list-style: none; margin: 0; padding: 0; }
+.publication-snapshots .list-row[aria-pressed='true'] { background: var(--accent-bg); color: var(--accent-text); }
+.publication-snapshots .list-row[aria-pressed='true'] .hint { color: inherit; }
+.publication-list { margin: 0; padding-left: 1.2rem; }
+.publication-lines { max-height: 12rem; overflow: auto; border: 1px solid var(--border); padding: 0.5rem; }

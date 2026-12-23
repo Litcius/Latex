@@ -231,7 +231,7 @@ impl Job {
         })
     }
 
-    fn outputs(&self) -> Vec<String> {
+    pub(crate) fn outputs(&self) -> Vec<String> {
         match self {
             Job::Pipeline { output_id, .. } => {
                 vec![output_id.clone(), metadata_id(output_id)]
@@ -733,7 +733,7 @@ impl Analysis {
 
     /// Runs a job and publishes its outputs as one generation. On failure or
     /// cancellation the previous files stay.
-    fn execute(
+    pub(crate) fn execute(
         &self,
         workspace: &ws::Workspace,
         job: &Job,

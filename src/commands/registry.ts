@@ -1,5 +1,6 @@
 import { exportPdf } from '../features/pdf/export';
 import { showClaimAtCursor, startLink } from '../state/claims';
+import { granted, useResearch } from '../state/research';
 import { provenanceAtCursor } from '../state/provenance';
 import { newFile } from '../features/explorer';
 import { platform } from '../platform/platform';
@@ -121,6 +122,8 @@ export const commandList: Command[] = [
   view('claims', msg('Show impact and claims')),
   { id: 'research.link', title: msg('Link to evidence'), category: msg('Edit'), key: 'Mod+Alt+K', enabled: hasText, run: () => startLink() },
   { id: 'research.claim', title: msg('Show the claim at the cursor'), category: msg('Go'), enabled: hasText, run: () => showClaimAtCursor() },
+  { id: 'research.si', title: msg('Supporting Information…'), category: msg('Project'), enabled: () => hasProject() && granted(useResearch.getState().status), run: () => ui().openDialog('si') },
+  { id: 'research.publication', title: msg('Publication snapshots…'), category: msg('Project'), enabled: () => hasProject() && granted(useResearch.getState().status), run: () => ui().openDialog('publication') },
   { id: 'research.provenance', title: msg('Show provenance at cursor'), category: msg('Go'), key: 'Mod+Alt+P', enabled: hasText, run: () => void provenanceAtCursor() },
   { id: 'view.stats', title: msg('Document statistics'), category: msg('View'), enabled: hasProject, run: () => ui().openDialog('stats') },
   { id: 'github.connect', title: msg('Connect to GitHub'), category: msg('Project'), enabled: () => hasProject() && !isConnected(), run: () => ui().openDialog('githubConnect') },

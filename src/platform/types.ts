@@ -22,6 +22,8 @@ export interface Diagnostic {
 export interface BuildResult {
   buildId: string; status: 'success' | 'failed' | 'cancelled' | 'timeout'; durationMs: number;
   pdfAvailable: boolean; pdfRev: Rev | null; diagnostics: Diagnostic[]; log: string; command: string;
+  /** what the kept PDF was built from, if not the main document */
+  document: string | null;
 }
 export interface Toolchain {
   tools: { name: string; path: string | null; version: string | null }[];
@@ -99,9 +101,10 @@ export interface Operations extends ResearchOperations, ResearchRecoveryOperatio
   recoveryDiscard: [PP, null];
   toolchainDetect: [Record<string, never>, Toolchain];
   reportSave: [{ dest: string; text: string }, null];
-  buildRun: [P, BuildResult];
+  buildRun: [P & { rootDocument?: string }, BuildResult];
   buildCancel: [P, null];
-  buildReadPdf: [P, { base64: string; rev: Rev }];
+  /** `document`: what the PDF was built from, null for the main document */
+  buildReadPdf: [P, { base64: string; rev: Rev; document: string | null }];
   buildExportPdf: [P & { dest: string }, null];
   buildClean: [P, null];
   buildStandalone: [P & { source: string; name: string }, { base64: string; log: string }];
@@ -308,7 +311,15 @@ export interface ResearchDiff {
   environment: { added: string[]; removed: string[] };
   dependencies: { added: [string, string][]; removed: [string, string][] };
 }
+export interface ReadinessReport {
+  /** no errors were found; not a statement about the science */
+  ready: boolean;
+  issues: { severity: 'error' | 'warning' | 'info'; code: string; message: string; artifactId?: string; claimId?: string; file?: string; projectFile?: string | null; line?: number }[];
+  lastReproducibilityCheck: { at: string; snapshot: string | null; classification: string | null } | null;
+  notChecked: string[];
+}
 export interface PublicationOperations {
+  researchValidate: [P, ReadinessReport];
   researchSnapshots: [P, { snapshots: SnapshotSummary[] }];
   /** save open editors first */
   researchSnapshotCreate: [

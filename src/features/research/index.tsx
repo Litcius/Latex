@@ -6,6 +6,7 @@ import { insertArtifact, insertable } from '../../lib/researchInsert';
 import type { ResearchArtifactSummary, ResearchStatus } from '../../platform/types';
 import { provenanceAtCursor } from '../../state/provenance';
 import { allowWorkspace, createWorkspace, inspect, loadResearch, setAccess, useResearch, isInterrupted, recoverPublications } from '../../state/research';
+import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { ARTIFACT_DRAG } from './dragType';
 import { Provenance } from './Provenance';
@@ -60,6 +61,8 @@ function List({ status }: { status: ResearchStatus }) {
           <Button onClick={() => void recoverPublications()}>{t('Recover…')}</Button>
         </div>
       )}
+      <Button onClick={() => useUi.getState().openDialog('si')}>{t('Supporting Information…')}</Button>
+      <Button onClick={() => useUi.getState().openDialog('publication')}>{t('Publication snapshots…')}</Button>
       <input type="search" className="research-search" aria-label={t('Search artifacts')} placeholder={t('Search artifacts')} value={query} onChange={(e) => setQuery(e.target.value)} />
       <p className="hint">{t('Drag an artifact into the editor, or use Insert to put it at the cursor.')}</p>
       {types.map((type) => (

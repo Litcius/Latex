@@ -190,7 +190,7 @@ export class MemoryBackend implements Backend {
     toolchainDetect: (): Toolchain => ({ tools: [], distribution: null }),
     buildRun: (): BuildResult => ({
       buildId: 'b1', status: 'success', durationMs: 5, pdfAvailable: false, pdfRev: null,
-      diagnostics: [], log: '', command: 'latexmk', ...this.buildResult,
+      diagnostics: [], log: '', command: 'latexmk', document: null, ...this.buildResult,
     }),
     buildCancel: () => null,
     buildReadPdf: () => {

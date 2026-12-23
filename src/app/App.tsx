@@ -52,6 +52,8 @@ function Dialogs() {
     case 'palette': return <CommandPalette />;
     case 'quickOpen': return <QuickOpen />;
     case 'stats': return hasProject ? <Suspense fallback={null}><StatsDialog /></Suspense> : null;
+    case 'si':
+    case 'publication':
     case 'githubConnect':
     case 'syncConflicts':
       return hasProject ? <Suspense fallback={null}><ProjectDialogs dialog={dialog} /></Suspense> : null;

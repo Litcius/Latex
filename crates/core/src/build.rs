@@ -48,6 +48,25 @@ pub fn kept_synctex(keep_dir: &Path) -> PathBuf {
     keep_dir.join("last.synctex.gz")
 }
 
+/// Names the document of the kept PDF when it is not the main one.
+fn kept_document_file(keep_dir: &Path) -> PathBuf {
+    keep_dir.join("last.document")
+}
+
+pub fn kept_document(keep_dir: &Path) -> Option<String> {
+    std::fs::read_to_string(kept_document_file(keep_dir)).ok()
+}
+
+pub fn keep_document(keep_dir: &Path, document: Option<&str>) -> Result<()> {
+    match document {
+        Some(name) => atomic_write(&kept_document_file(keep_dir), name.as_bytes()),
+        None => match std::fs::remove_file(kept_document_file(keep_dir)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        },
+    }
+}
+
 /// A result for a build that was superseded before it started.
 pub fn cancelled(build_id: String, keep_dir: &Path) -> BuildResult {
     let pdf = std::fs::read(kept_pdf(keep_dir)).ok();
@@ -60,6 +79,7 @@ pub fn cancelled(build_id: String, keep_dir: &Path) -> BuildResult {
         diagnostics: Vec::new(),
         log: String::new(),
         command: String::new(),
+        document: None,
     }
 }
 
@@ -848,6 +868,7 @@ fn run_once(req: &BuildRequest) -> Result<BuildResult> {
         diagnostics,
         log,
         command: runner.commands.join("\n"),
+        document: None,
     })
 }
 

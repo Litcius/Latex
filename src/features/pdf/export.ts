@@ -1,3 +1,4 @@
+import { useBuild } from '../../state/build';
 import { errorMessage } from '../../platform/backend';
 import { backend, platform } from '../../platform/platform';
 import { projectId, useProject } from '../../state/project';
@@ -5,7 +6,8 @@ import { useUi } from '../../state/ui';
 import { t } from '../../i18n';
 
 export async function exportPdf(): Promise<void> {
-  const name = `${useProject.getState().info?.name ?? 'document'}.pdf`;
+  const other = useBuild.getState().pdfDocument?.split('/').pop()?.replace(/\.tex$/i, '');
+  const name = `${other ?? useProject.getState().info?.name ?? 'document'}.pdf`;
   try {
     const dest = await platform().dialogs.saveFile(t('Export PDF'), name, [{ name: 'PDF', extensions: ['pdf'] }]);
     if (!dest) return;

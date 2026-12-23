@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::Events;
 
-pub const OPERATIONS: [&str; 25] = [
+pub const OPERATIONS: [&str; 26] = [
     "researchStatus",
     "researchAllow",
     "researchArtifact",
@@ -40,6 +40,7 @@ pub const OPERATIONS: [&str; 25] = [
     "researchSnapshotVerify",
     "researchSnapshotRestore",
     "researchDiff",
+    "researchValidate",
 ];
 
 /// How far above a project its workspace may be.
@@ -552,6 +553,7 @@ impl Research {
             "researchSnapshotVerify" => self.publication(project, "snapshotVerify", &args),
             "researchSnapshotRestore" => self.publication(project, "snapshotRestore", &args),
             "researchDiff" => self.publication(project, "diff", &args),
+            "researchValidate" => self.publication(project, "validate", &args),
             _ => Err(CoreError::not_found(format!("unknown operation {name:?}"))),
         }
     }

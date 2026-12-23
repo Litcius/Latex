@@ -20,12 +20,14 @@ interface BuildState {
   pdf: Pdf | null;
   /** The shown PDF comes from an earlier build than the latest attempt. */
   stale: boolean;
+  /** What the shown PDF was built from; null is the main document. */
+  pdfDocument: string | null;
   /** Why the latest attempt never produced a result; shown until the next one. */
   problem: string | null;
 }
 
 const initial: BuildState = {
-  running: false, startedAt: 0, result: null, diagnostics: [], log: '', pdf: null, stale: false, problem: null,
+  running: false, startedAt: 0, result: null, diagnostics: [], log: '', pdf: null, pdfDocument: null, stale: false, problem: null,
 };
 
 export const useBuild = create<BuildState>()(() => ({ ...initial }));
@@ -47,9 +49,10 @@ export function appendBuildOutput(chunk: string): void {
 export async function loadPdf(): Promise<boolean> {
   const project = projectId;
   try {
-    const { base64, rev } = await backend().call('buildReadPdf', { projectId });
+    const { base64, rev, document } = await backend().call('buildReadPdf', { projectId });
     if (project !== projectId) return false;
     if (useBuild.getState().pdf?.rev !== rev) useBuild.setState({ pdf: { data: base64ToBytes(base64), rev } });
+    useBuild.setState({ pdfDocument: document });
     return true;
   } catch (e) {
     if (errorCode(e) !== 'notFound') useUi.getState().notify(t('Cannot read the PDF: {error}', { error: errorMessage(e) }), 'error');
@@ -57,7 +60,8 @@ export async function loadPdf(): Promise<boolean> {
   }
 }
 
-export async function compile(): Promise<BuildResult | null> {
+/** `document` builds that file instead of the main one, which stays the project's setting. */
+export async function compile(document?: string): Promise<BuildResult | null> {
   if (useBuild.getState().running || !projectId) return null;
   const ui = useUi.getState();
   const project = projectId;
@@ -76,11 +80,11 @@ export async function compile(): Promise<BuildResult | null> {
       return null;
     }
     // linked research copies are brought up to date first
-    if (!(await prepareResearchBuild(() => void compile()))) {
+    if (!(await prepareResearchBuild(() => void compile(document)))) {
       fail(t('Results are being published'));
       return null;
     }
-    const result = await backend().call('buildRun', { projectId });
+    const result = await backend().call('buildRun', { projectId, ...(document !== undefined && { rootDocument: document }) });
     if (project !== projectId) return null;
     useBuild.setState({ result, diagnostics: result.diagnostics, log: result.log });
     if (result.status === 'success' && result.pdfAvailable) {
@@ -97,7 +101,7 @@ export async function compile(): Promise<BuildResult | null> {
     if (isTrustRefusal(e)) {
       fail(t('Compiling this project needs your trust'));
       // not awaited: this run is over, and agreeing starts a new one
-      void offerTrust(e).then((trusted) => (trusted ? compile() : null));
+      void offerTrust(e).then((trusted) => (trusted ? compile(document) : null));
       return null;
     }
     if (code === 'notTrusted') ui.openDialog('buildConfig');

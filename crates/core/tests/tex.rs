@@ -12,7 +12,7 @@ fn doc(body: &str) -> String {
 }
 
 fn build(env: &Env, p: &ProjectInfo) -> BuildResult {
-    env.core.build_run(&p.id).unwrap()
+    env.core.build_run(&p.id, None).unwrap()
 }
 
 fn configure(env: &Env, p: &ProjectInfo, change: impl FnOnce(&mut BuildConfig)) {
@@ -104,7 +104,7 @@ fn imported_overleaf_project_compiles_and_synctex_round_trips() {
         .unwrap()
         .iter()
         .any(|v| v.name() == "buildOutput"));
-    assert!(e.core.build_read_pdf(&p.id).unwrap().rev == r.pdf_rev.clone().unwrap());
+    assert!(e.core.build_read_pdf(&p.id).unwrap().pdf.rev == r.pdf_rev.clone().unwrap());
     e.core
         .build_export_pdf(&p.id, &e.path("thesis.pdf"))
         .unwrap();
@@ -316,7 +316,7 @@ fn untrusted_projects_cannot_run_code_or_reach_outside() {
         // Reads cannot be confined here, so a folder from elsewhere is not
         // compiled at all. The rest is checked on one started in Litcius.
         let outside = e.opened("elsewhere", &[("main.tex", &doc(&body))]);
-        let refused = e.core.build_run(&outside.id).unwrap_err();
+        let refused = e.core.build_run(&outside.id, None).unwrap_err();
         assert_eq!(refused.code, Code::NotTrusted);
         assert_eq!(refused.detail.unwrap()["reason"], "unconfined");
         assert!(!Path::new(&outside.root).join(".litcius/build").exists());
@@ -375,10 +375,10 @@ fn lualatex_and_hostile_names_are_refused() {
     let e = env();
     let p = e.project("p", &[("main.tex", &doc("x"))]);
     configure(&e, &p, |c| c.engine = Engine::Lualatex);
-    assert_eq!(e.core.build_run(&p.id).unwrap_err().code, Code::NotTrusted);
+    assert_eq!(e.core.build_run(&p.id, None).unwrap_err().code, Code::NotTrusted);
     let p = e.project("q", &[("a$(touch pwned).tex", &doc("x"))]);
     assert_eq!(
-        e.core.build_run(&p.id).unwrap_err().code,
+        e.core.build_run(&p.id, None).unwrap_err().code,
         Code::InvalidInput
     );
 }
@@ -583,7 +583,7 @@ fn links_leaving_an_untrusted_project_block_compilation() {
                 &Path::new(&p.root).join("via"),
             );
         }
-        let err = e.core.build_run(&p.id).unwrap_err();
+        let err = e.core.build_run(&p.id, None).unwrap_err();
         assert_eq!(err.code, Code::NotTrusted, "{name}: {err}");
         assert_eq!(err.detail.unwrap()["links"][0], link);
         assert!(!Path::new(&p.root).join(".litcius/build").exists());
@@ -638,7 +638,7 @@ fn build_directories_with_user_files_are_refused() {
     std::fs::create_dir_all(Path::new(&p.root).join(".litcius")).unwrap();
     let project_json = Path::new(&p.root).join(".litcius/project.json");
     std::fs::write(project_json, r#"{"buildDir":"out"}"#).unwrap();
-    assert_eq!(e.core.build_run(&p.id).unwrap_err().code, Code::InvalidPath);
+    assert_eq!(e.core.build_run(&p.id, None).unwrap_err().code, Code::InvalidPath);
     e.core.build_clean(&p.id).unwrap();
     assert!(Path::new(&p.root).join("out/notes.log").exists());
     let tree = e.call("fsTree", args(&p.id)).unwrap().to_string();
@@ -714,7 +714,7 @@ const BIB: &str = "@article{k,author={A B},title={Honest},journal={J},year={2000
 
 /// Asserts that the build is refused for Biber and that it never ran.
 fn assert_refused_for_biber(e: &Env, p: &ProjectInfo) {
-    let refused = e.core.build_run(&p.id).unwrap_err();
+    let refused = e.core.build_run(&p.id, None).unwrap_err();
     assert_eq!(refused.code, Code::NotTrusted, "{refused:?}");
     // Where TeX cannot be confined, that refusal comes first.
     let reason = if cfg!(windows) { "unconfined" } else { "biber" };
@@ -801,7 +801,7 @@ fn biber_runs_only_for_trusted_or_own_projects() {
     e.edit(&p.id, "r.bib", &BIB.replace("Honest", "Edited"));
     assert_success(&build(&e, &p));
     std::fs::write(Path::new(&p.root).join("pulled.bib"), "@misc{x}").unwrap();
-    let refused = e.core.build_run(&p.id).unwrap_err();
+    let refused = e.core.build_run(&p.id, None).unwrap_err();
     assert_eq!(refused.detail.unwrap()["changed"][0], "pulled.bib");
 }
 
@@ -850,4 +850,28 @@ fn a_file_that_is_away_while_it_is_read_is_built_again() {
     // latexmk may notice by itself that the file has come.
     configure(&e, &p, |c| c.use_latexmk = false);
     assert_success(&build(&e, &p));
+}
+
+#[test]
+fn one_build_of_another_document_leaves_the_settings_alone() {
+    let e = env();
+    let main = doc("main");
+    let other = doc("other");
+    let p = e.project("p", &[("main.tex", &main), ("other.tex", &other)]);
+    let root = std::path::PathBuf::from(&p.root);
+    let settings = || std::fs::read(root.join(".litcius/project.json")).ok();
+    let before = settings();
+
+    let built = e.core.build_run(&p.id, Some("other.tex")).unwrap();
+    assert_eq!(built.status, BuildStatus::Success, "{}", built.log);
+    assert_eq!(built.document.as_deref(), Some("other.tex"));
+    assert_eq!(settings(), before);
+    assert_eq!(e.core.build_read_pdf(&p.id).unwrap().document.as_deref(), Some("other.tex"));
+    assert_eq!(e.core.layout_map(&p.id).unwrap().reason.as_deref(), Some("noBuild"));
+    assert_eq!(
+        e.core.build_run(&p.id, Some("../x.tex")).unwrap_err().code,
+        Code::InvalidPath
+    );
+
+    assert_eq!(e.core.build_run(&p.id, None).unwrap().document, None);
 }

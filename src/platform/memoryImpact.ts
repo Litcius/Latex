@@ -24,6 +24,7 @@ export function memoryPublication(): { [N in keyof PublicationOperations]: (args
     researchSnapshotVerify: none,
     researchSnapshotRestore: none,
     researchDiff: none,
+    researchValidate: none,
   };
 }
 

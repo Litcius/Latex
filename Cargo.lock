@@ -2445,6 +2445,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "litcius-impact",
+ "litcius-publish",
  "litcius-workspace",
  "serde",
  "serde_json",
@@ -2551,6 +2552,8 @@ dependencies = [
 name = "litcius-publish"
 version = "0.1.0"
 dependencies = [
+ "litcius-impact",
+ "litcius-si",
  "litcius-workspace",
  "serde",
  "serde_json",

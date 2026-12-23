@@ -1,0 +1,7 @@
+.si-sections { margin: 0; padding-left: 1.5rem; }
+.si-sections li { padding: 0.25rem 0; }
+.si-sections .si-name { display: inline-block; min-width: 16rem; font-weight: 600; }
+.si-sections .row-actions { display: inline-flex; }
+.si-artifacts .check { display: flex; }
+.si-preview { max-height: 16rem; overflow: auto; border: 1px solid var(--border); padding: 0.5rem; }
+.si-notes { margin: 0; padding-left: 1.2rem; }

@@ -84,6 +84,30 @@ export interface TableLimitDetail {
   totalMemoryBytes?: number | null;
 }
 
+export interface ReadinessReport {
+  /** no errors were found; not a statement about the science */
+  ready: boolean;
+  issues: { severity: 'error' | 'warning' | 'info'; code: string; message: string; artifactId?: string; claimId?: string; file?: string; projectFile?: string | null; line?: number }[];
+  lastReproducibilityCheck: { at: string; snapshot: string | null; classification: string | null } | null;
+  notChecked: string[];
+}
+export interface ReproducibilityReport {
+  snapshot: string;
+  /** `numerical`: within tolerance; `executed`: ran, something cannot be compared */
+  classification: 'bitwise' | 'numerical' | 'executed' | 'partial' | 'failed' | 'notAttempted';
+  integrity: { intact: boolean; problems: { path: string; problem: string }[] };
+  artifacts: {
+    artifactId: string; path?: string;
+    outcome: 'identical' | 'withinTolerance' | 'different' | 'notComparable' | 'failed' | 'notRun';
+    reason?: string; detail?: unknown;
+    environment?: { then: unknown; now: unknown } | null;
+  }[];
+  missing?: string[];
+  tolerance: { relative: number; absolute: number };
+  notDone?: string[];
+  reason?: string;
+}
+
 export interface ImportOptions {
   format?: 'delimited' | 'xlsx' | 'json';
   encoding?: string;
@@ -507,6 +531,12 @@ export interface Operations {
   ];
   /** The job that published an artifact; null if this application did not. */
   analysisAcceptLarge: [In<{ artifactId: string; acceptCells: number }>, Record<string, never>];
+  analysisSnapshots: [In<Record<never, never>>, { snapshots: { name: string; createdAt?: string; note?: string | null; problem?: string }[] }];
+  analysisReproduce: [
+    Req<In<{ name: string; tolerance?: { relative: number; absolute: number } }>>,
+    ReproducibilityReport,
+  ];
+  analysisValidate: [In<Record<never, never>>, ReadinessReport];
   analysisRecorded: [In<{ artifactId: string }>, { job: RecordedJob | null }];
   analysisImpact: [In<ImpactArgs>, ImpactReport];
   analysisClaims: [In<Buffers>, { claims: ClaimInfo[]; problems: { path: string; message: string }[] }];

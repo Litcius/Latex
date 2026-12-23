@@ -18,15 +18,22 @@ export function PdfPane() {
   const stale = useBuild((s) => s.stale);
   const running = useBuild((s) => s.running);
   const { rects, nonce } = useSync();
+  // layout editing works on the main document; the PDF of another one must not be edited through it
+  const other = useBuild((s) => s.pdfDocument);
   const layoutProject = useLayout((s) => s.project);
   const reveal = useLayout((s) => s.reveal);
-  const editing = useLayout((s) => s.mode === 'edit') && layoutProject === projectId();
+  const editing = useLayout((s) => s.mode === 'edit') && layoutProject === projectId() && !other;
 
   return (
     <section className="pdf-pane" aria-label={t('PDF preview')}>
       {stale && (
         <p className="banner banner-warning" role="status">
           {t('Showing the last successful build. The latest compile did not produce a new PDF.')}
+        </p>
+      )}
+      {pdf && other !== null && (
+        <p className="banner" role="status">
+          {t('This PDF is {document}, not the main document. Compile to return to the main document.', { document: other })}
         </p>
       )}
       {pdf ? (
@@ -40,7 +47,7 @@ export function PdfPane() {
             <>
               <span className="layout-mode" role="group" aria-label={t('PDF mode')}>
                 <Button aria-pressed={!editing} onClick={() => setLayoutMode('view')}>{t('View|mode')}</Button>
-                <Button aria-pressed={editing} onClick={() => setLayoutMode('edit')}>
+                <Button aria-pressed={editing} disabled={other !== null} onClick={() => setLayoutMode('edit')}>
                   {t('Layout edit')} <span className="layout-experimental">{t('Experimental')}</span>
                 </Button>
               </span>

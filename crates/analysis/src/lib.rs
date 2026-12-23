@@ -5,6 +5,7 @@
 mod datasets;
 mod error;
 mod jobs;
+mod reproduce;
 mod settings;
 mod tables;
 mod worker;
@@ -25,7 +26,7 @@ pub use worker::Runtime;
 
 use error::{invalid, not_found};
 
-pub const OPERATIONS: [&str; 42] = [
+pub const OPERATIONS: [&str; 45] = [
     "analysisRuntime",
     "analysisSetPython",
     "analysisRecent",
@@ -68,11 +69,14 @@ pub const OPERATIONS: [&str; 42] = [
     "analysisClaimRemove",
     "analysisClaimReview",
     "analysisAudit",
+    "analysisSnapshots",
+    "analysisReproduce",
+    "analysisValidate",
 ];
 
 /// Operations that change nothing, for transports that keep replies to run a
 /// repeated delivery only once.
-pub const READ_ONLY: [&str; 19] = [
+pub const READ_ONLY: [&str; 21] = [
     "analysisStatus",
     "analysisRecent",
     "analysisPage",
@@ -92,6 +96,8 @@ pub const READ_ONLY: [&str; 19] = [
     "analysisClaims",
     "analysisAudit",
     "analysisRecorded",
+    "analysisSnapshots",
+    "analysisValidate",
 ];
 
 /// Receives `analysisProgress`.
@@ -274,6 +280,9 @@ impl Analysis {
                     "analysisClaimRemove" => Self::impact(&ws, "claimRemove", &value),
                     "analysisClaimReview" => Self::impact(&ws, "claimReview", &value),
                     "analysisAudit" => Self::impact(&ws, "audit", &value),
+                    "analysisSnapshots" => Ok(litcius_publish::run(&ws, "snapshots", &value)?),
+                    "analysisValidate" => Ok(litcius_publish::run(&ws, "validate", &value)?),
+                    "analysisReproduce" => self.reproduce(&ws, args(value)?, run),
                     "analysisRegenerate" => self.regenerate(&ws, args(value)?, run),
                     _ => Err(not_found(format!("unknown operation {name:?}"))),
                 }

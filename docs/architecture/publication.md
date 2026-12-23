@@ -38,6 +38,35 @@ problems, and never replaces a file. A file kept only by hash is copied from the
 workspace still has exactly those bytes, else listed as `missing`. To export a snapshot, copy its
 folder.
 
+## Reproducibility check
+
+`analysisReproduce` (Data Analysis, which has the computation worker) verifies a snapshot, restores it
+to a temporary folder, runs every recorded analysis there in dependency order and compares each output
+with the snapshot:
+
+| outcome | meaning |
+| --- | --- |
+| `identical` | the same bytes |
+| `withinTolerance` | the same text, numbers within relative 1e-9 or absolute 1e-12 (both adjustable) |
+| `different` | the text or a number differs |
+| `notComparable` | a figure image differs; its content is not compared |
+| `failed`, `notRun` | with the reason |
+
+Overall: `bitwise`, `numerical`, `executed` (ran, something not comparable), `partial` (something did
+not run or data was missing), `failed` (integrity or a difference), `notAttempted`. The manuscript is
+not compiled, the recorded environment is not recreated (library differences are reported per output),
+and custom scripts and notebooks are never run. The workspace's results are not touched; the outcome
+is one line of the activity log.
+
+## Readiness report
+
+`researchValidate` and `analysisValidate` list errors, warnings and information: missing, stale,
+failed or hand-changed artifacts, unreadable records, interrupted publications, missing files, broken
+references, duplicate labels, unresolved citations, errors in the last log left beside a source,
+missing provenance, method or units, claims to review, Supporting Information gaps and snapshots that
+do not verify. It compiles nothing, detects no unit inconsistency beyond a missing unit, and `ready`
+only means that no error was found.
+
 ## Research diff
 
 `researchDiff` compares a snapshot with another or with the workspace now:

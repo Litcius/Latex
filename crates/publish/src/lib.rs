@@ -6,6 +6,7 @@
 mod diff;
 mod snapshot;
 mod state;
+mod validate;
 
 use std::path::PathBuf;
 
@@ -14,16 +15,23 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 /// The operations; applications prefix their names.
-pub const OPERATIONS: [&str; 6] = [
+pub const OPERATIONS: [&str; 7] = [
     "snapshots",
     "snapshotCreate",
     "snapshot",
     "snapshotVerify",
     "snapshotRestore",
     "diff",
+    "validate",
 ];
 /// Those of [`OPERATIONS`] that write nothing.
-pub const READ_ONLY: [&str; 4] = ["snapshots", "snapshot", "snapshotVerify", "diff"];
+pub const READ_ONLY: [&str; 5] = [
+    "snapshots",
+    "snapshot",
+    "snapshotVerify",
+    "diff",
+    "validate",
+];
 
 pub use snapshot::{Record, FILES};
 
@@ -56,6 +64,7 @@ fn text<'a>(value: &'a Value, key: &str) -> ws::Result<&'a str> {
 pub fn run(workspace: &ws::Workspace, operation: &str, arguments: &Value) -> ws::Result<Value> {
     match operation {
         "snapshots" => snapshot::list(workspace),
+        "validate" => validate::validate(workspace),
         "snapshotCreate" => snapshot::create(workspace, args(arguments)?),
         "snapshot" => {
             let record = snapshot::load(workspace, text(arguments, "name")?)?;

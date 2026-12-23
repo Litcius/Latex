@@ -90,4 +90,16 @@ fn a_snapshot_stays_shows_what_changed_and_shows_tampering() {
     let checked = run("snapshotVerify", json!({ "name": "v1" })).unwrap();
     assert_eq!(checked["intact"], false);
     assert_eq!(checked["problems"][0]["problem"], "changed", "{checked}");
+    let report = run("validate", json!({})).unwrap();
+    assert_eq!(report["ready"], false);
+    let codes: Vec<&Value> = report["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["code"])
+        .collect();
+    assert!(
+        codes.contains(&&json!("snapshot")) && codes.contains(&&json!("stale")),
+        "{report:#}"
+    );
 }

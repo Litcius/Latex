@@ -80,6 +80,10 @@ args!(Snap {
     id: String
 });
 args!(Recovery { project_id: String, path: String, text: String, base_rev: Option<String> });
+args!(Run {
+    project_id: String,
+    root_document: Option<String>
+});
 args!(Spans {
     project_id: String,
     path: String,
@@ -232,8 +236,8 @@ impl Core {
                 out(self.report_save(&a.dest, &a.text)?)
             }
             "buildRun" => {
-                let a: Id = parse(args)?;
-                out(self.build_run(&a.project_id)?)
+                let a: Run = parse(args)?;
+                out(self.build_run(&a.project_id, a.root_document.as_deref())?)
             }
             "buildStandalone" => {
                 let a: Alone = parse(args)?;

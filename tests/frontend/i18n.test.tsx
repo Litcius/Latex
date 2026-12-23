@@ -19,6 +19,8 @@ import { model } from '../../src/i18n/ko/model';
 import { project } from '../../src/i18n/ko/project';
 import { claims, claimsBackend } from '../../src/i18n/ko/claims';
 import { research, researchBackend } from '../../src/i18n/ko/research';
+import { publication, publicationBackend } from '../../src/i18n/ko/publication';
+import { si, siBackend } from '../../src/i18n/ko/si';
 import { visual } from '../../src/i18n/ko/visual';
 import { useSettings } from '../../src/state/settings';
 
@@ -67,7 +69,7 @@ describe('Korean', () => {
 
   it('has no key that nothing uses', () => {
     const used = new Set(usedKeys());
-    const interfaceKeys = Object.keys({ ...app, ...project, ...builders, ...academic, ...github, ...visual, ...research, ...claims });
+    const interfaceKeys = Object.keys({ ...app, ...project, ...builders, ...academic, ...github, ...visual, ...research, ...claims, ...si, ...publication });
     expect(interfaceKeys.filter((key) => !used.has(key))).toEqual([]);
     const docs = new Set([...commands.map((c) => c.doc), 'Greek letter {g}.']);
     expect(Object.keys(commandDocs).filter((key) => !docs.has(key))).toEqual([]);
@@ -76,8 +78,8 @@ describe('Korean', () => {
     const fixed = (key: string) => key.split(/\{\w+\}/).sort((a, b) => b.length - a.length)[0]!;
     const code = [...sources(join(root, 'src')), ...sources(join(root, 'packages/latex-model/src'))]
       .map((file) => readFileSync(file, 'utf8')).join('\n');
-    const rust = ['crates/workspace/src/status.rs', 'crates/workspace/src/publish.rs', 'crates/app/src/research.rs', 'crates/impact/src/claims.rs'].map((f) => readFileSync(join(root, f), 'utf8')).join('\n');
-    expect(Object.keys({ ...researchBackend, ...claimsBackend }).filter((key) => !rust.includes(fixed(key)))).toEqual([]);
+    const rust = ['crates/workspace/src/status.rs', 'crates/workspace/src/publish.rs', 'crates/app/src/research.rs', 'crates/impact/src/claims.rs', 'crates/si/src/facts.rs', 'crates/publish/src/snapshot.rs'].map((f) => readFileSync(join(root, f), 'utf8')).join('\n');
+    expect(Object.keys({ ...researchBackend, ...claimsBackend, ...siBackend, ...publicationBackend }).filter((key) => !rust.includes(fixed(key)))).toEqual([]);
     expect(Object.keys(model).filter((key) => !code.includes(fixed(key)))).toEqual([]);
   });
 

@@ -149,6 +149,16 @@ pub struct BuildResult {
     pub diagnostics: Vec<Diagnostic>,
     pub log: String,
     pub command: String,
+    /// What the kept PDF was built from, if that was not the main document.
+    pub document: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KeptPdf {
+    #[serde(flatten)]
+    pub pdf: crate::Binary,
+    /// As in `BuildResult`.
+    pub document: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

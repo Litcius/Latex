@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { LinkDialog } from '../features/claims/LinkDialog';
 import { RecoveryDialogs } from '../features/editor';
 import { ConflictDialog, ConnectDialog } from '../features/github/project';
+import { PublicationDialog } from '../features/publication/PublicationDialog';
+import { SiDialog } from '../features/si/SiDialog';
 import { ValueChooser } from '../features/research/ValueChooser';
 import { setupMonaco } from '../monaco/setup';
 import { useUi } from '../state/ui';
@@ -15,7 +17,9 @@ import { t } from '../i18n';
 // Loaded before the first document opens: buffers are Monaco models.
 setupMonaco();
 
-export function ProjectDialogs({ dialog }: { dialog: 'githubConnect' | 'syncConflicts' }) {
+export function ProjectDialogs({ dialog }: { dialog: 'githubConnect' | 'syncConflicts' | 'si' | 'publication' }) {
+  if (dialog === 'publication') return <PublicationDialog />;
+  if (dialog === 'si') return <SiDialog />;
   return dialog === 'githubConnect' ? <ConnectDialog /> : <ConflictDialog />;
 }
 

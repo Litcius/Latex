@@ -72,6 +72,10 @@ pub fn source_revs(root: &Path, config: &BuildConfig) -> BTreeMap<String, Rev> {
         .collect()
 }
 
+pub fn forget(keep_dir: &Path) {
+    let _ = std::fs::remove_dir_all(keep_dir.join("layout"));
+}
+
 /// After a successful build: what a later layout pass needs, kept outside the
 /// project so that nothing else can change it.
 pub fn keep(root: &Path, config: &BuildConfig, keep_dir: &Path, sources: BTreeMap<String, Rev>) {

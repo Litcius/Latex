@@ -574,8 +574,17 @@ impl Core {
         self.store.recovery_discard(id, path)
     }
 
-    pub fn build_run(&self, id: &str) -> Result<BuildResult> {
+    /// `root_document` builds that file, this once, instead of the main document.
+    /// The project's settings are neither read for it nor changed.
+    pub fn build_run(&self, id: &str, root_document: Option<&str>) -> Result<BuildResult> {
         let p = self.project(id)?;
+        if let Some(doc) = root_document {
+            paths::check_relative(doc)?;
+            let is_tex = doc.to_ascii_lowercase().ends_with(".tex");
+            if !is_tex || !paths::resolve(&p.root, doc)?.is_file() {
+                return Err(CoreError::not_found(format!("there is no document {doc:?}")));
+            }
+        }
         let token = Arc::new(AtomicBool::new(false));
         std::mem::replace(&mut *lock(&p.cancel), token.clone()).store(true, Ordering::SeqCst);
         lock(&p.layout).store(true, Ordering::SeqCst);
@@ -584,16 +593,23 @@ impl Core {
         let keep_dir = self.keep_dir(&p);
         let build_id = build::new_build_id();
         if token.load(Ordering::SeqCst) {
-            return Ok(build::cancelled(build_id, &keep_dir));
+            let mut result = build::cancelled(build_id, &keep_dir);
+            result.document = build::kept_document(&keep_dir);
+            return Ok(result);
         }
         // A save replaces its file in two steps on Windows: wait while these
         // are read. None of it takes long enough to hold up typing.
-        let (config, sources, own) = {
+        let (mut config, sources, own) = {
             let _writes = lock(&p.write_lock);
             let config = config::load(&p.root);
             let sources = layout::source_revs(&p.root, &config);
             (config, sources, self.ownership(&p.root))
         };
+        // Asking for the main document by name is an ordinary build.
+        let other = root_document.filter(|doc| config.root_document.as_deref() != Some(*doc));
+        if let Some(doc) = other {
+            config.root_document = Some(doc.to_string());
+        }
         let output = |chunk: &str| {
             self.sink.emit(CoreEvent::BuildOutput {
                 project_id: p.id.clone(),
@@ -601,7 +617,7 @@ impl Core {
                 chunk: chunk.to_string(),
             })
         };
-        let result = build::run(&build::BuildRequest {
+        let mut result = build::run(&build::BuildRequest {
             root: &p.root,
             config: &config,
             trusted: self.store.is_trusted(&p.root.to_string_lossy()),
@@ -612,8 +628,14 @@ impl Core {
             on_output: &output,
         })?;
         if result.status == BuildStatus::Success {
-            layout::keep(&p.root, &config, &keep_dir, sources);
+            build::keep_document(&keep_dir, other)?;
+            match other {
+                // Layout editing works on the main document only: nothing of another is kept.
+                Some(_) => layout::forget(&keep_dir),
+                None => layout::keep(&p.root, &config, &keep_dir, sources),
+            }
         }
+        result.document = build::kept_document(&keep_dir);
         Ok(result)
     }
 
@@ -772,8 +794,11 @@ impl Core {
             .map_err(|_| CoreError::not_found("no successful build yet"))
     }
 
-    pub fn build_read_pdf(&self, id: &str) -> Result<Binary> {
-        Ok(binary(&self.last_pdf(id)?))
+    pub fn build_read_pdf(&self, id: &str) -> Result<KeptPdf> {
+        let p = self.project(id)?;
+        let pdf = binary(&self.last_pdf(id)?);
+        let document = build::kept_document(&self.keep_dir(&p));
+        Ok(KeptPdf { pdf, document })
     }
 
     pub fn build_export_pdf(&self, id: &str, dest: &str) -> Result<()> {
