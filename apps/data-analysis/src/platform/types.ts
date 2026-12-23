@@ -330,6 +330,60 @@ export interface PublishArgs {
   stem?: string;
 }
 
+// Change impact and claims: docs/architecture/impact.md.
+export type ClaimState =
+  | 'unchanged' | 'automaticallyUpdated' | 'reviewRequired' | 'evidenceMissing' | 'evidenceConflict'
+  | 'reviewed';
+export interface ClaimEvidence { artifactId: string; valueName?: string | null }
+export interface SeenEvidence extends ClaimEvidence {
+  contentHash?: string; value?: string; uncertainty?: string; unit?: string;
+}
+export interface FilePlace { file: string; line: number; projectFile?: string | null }
+export interface ClaimAnchor {
+  status: 'resolved' | 'unresolved';
+  path: string; projectPath?: string | null; quote: string;
+  /** resolved */
+  line?: number; endLine?: number; section?: string | null;
+  /** unresolved */
+  reason?: 'missing' | 'duplicated' | 'incomplete';
+  markers?: FilePlace[]; candidates?: FilePlace[];
+}
+export interface ClaimInfo {
+  claimId: string; note: string | null; createdAt: string; state: ClaimState; reasons: string[];
+  evidence: (ClaimEvidence & { previous: SeenEvidence | null; current: SeenEvidence | null })[];
+  anchor: ClaimAnchor; reviewedAt: string | null;
+  /** pass to the review operation; null if it cannot be reviewed */
+  stateHash: string | null;
+}
+export interface TextEdit { path: string; projectPath?: string | null; from: number; to: number; text: string }
+export interface ImpactValue {
+  name: string; kind: 'value' | 'coefficient' | 'statistic'; unit?: string;
+  previous?: string; current?: string; previousUncertainty?: string; currentUncertainty?: string;
+  changed?: boolean; difference?: number; relativeDifference?: number;
+}
+export interface ImpactReport {
+  sources: string[];
+  artifacts: {
+    artifactId: string; type: string; name: string | null; path: string; projectPath?: string | null;
+    state: ArtifactState; reasons: string[]; source: boolean;
+    previous: { available: true; contentHash: string } | { available: false; reason: 'notKept' | 'unreadable' };
+    contentHash: string | null; contentChanged: boolean | null; values: ImpactValue[];
+  }[];
+  occurrences: (FilePlace & {
+    artifactId: string; kind: 'input' | 'figure' | 'macro' | 'caption' | 'reference';
+    text: string; section?: string;
+  })[];
+  sections: string[];
+  claims: ClaimInfo[];
+}
+export interface AuditEvent {
+  eventId: string; at: string; kind: string; claimId?: string;
+  reviewed?: { text?: string; evidence: SeenEvidence[] };
+  artifacts?: { artifactId: string; before?: string; after?: string }[];
+}
+interface ImpactArgs { changed?: string[]; buffers?: Record<string, string> }
+interface Buffers { buffers?: Record<string, string> }
+interface Selection extends Buffers { path: string; from: number; to: number }
 export interface Operations {
   analysisRuntime: [Req, Runtime];
   analysisSetPython: [Req<{ path: string | null }>, Runtime];
@@ -417,6 +471,16 @@ export interface Operations {
       skipped: { artifactId: string; reason: string }[];
     },
   ];
+  analysisImpact: [In<ImpactArgs>, ImpactReport];
+  analysisClaims: [In<Buffers>, { claims: ClaimInfo[]; problems: { path: string; message: string }[] }];
+  analysisClaimCreate: [
+    In<Selection & { evidence: ClaimEvidence[]; note?: string }>,
+    { claimId: string; edits: TextEdit[] },
+  ];
+  analysisClaimReanchor: [In<Selection & { claimId: string }>, { claimId: string; edits: TextEdit[] }];
+  analysisClaimRemove: [In<Buffers & { claimId: string }>, { claimId: string; edits: TextEdit[] }];
+  analysisClaimReview: [In<Buffers & { claimId: string; stateHash: string }>, ClaimInfo];
+  analysisAudit: [In, { events: AuditEvent[] }];
 }
 
 export type OpName = keyof Operations;

@@ -14,6 +14,8 @@ pub enum Kind {
     Settings,
     Values,
     Metadata,
+    Claim,
+    AuditEvent,
 }
 
 type Object = Map<String, Value>;
@@ -142,6 +144,45 @@ fn secret_key(k: &str) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+fn evidence_refs(v: &Value) -> Result<()> {
+    let list = array(v, "evidence")?;
+    if list.is_empty() || list.len() > 50 {
+        return fail("evidence has 1 to 50 entries");
+    }
+    for item in list {
+        let item = object(item, "evidence")?;
+        id(required(item, "artifactId")?)?;
+        optional(item, "valueName", |v| non_empty(v, "valueName"))?;
+    }
+    Ok(())
+}
+
+fn snapshot(v: &Value) -> Result<()> {
+    let o = object(v, "snapshot")?;
+    optional(o, "text", hash)?;
+    for seen in array(required(o, "evidence")?, "evidence")? {
+        let seen = object(seen, "evidence")?;
+        id(required(seen, "artifactId")?)?;
+        optional(seen, "contentHash", hash)?;
+        for key in ["valueName", "value", "uncertainty", "unit"] {
+            text(seen, key)?;
+        }
+    }
+    Ok(())
+}
+
+fn claim(o: &Object) -> Result<()> {
+    id(required(o, "claimId")?)?;
+    timestamp(required(o, "createdAt")?)?;
+    evidence_refs(required(o, "evidence")?)?;
+    let anchor = object(required(o, "anchor")?, "anchor")?;
+    non_empty(required(anchor, "path")?, "anchor.path")?;
+    paths::check_relative(string(required(anchor, "path")?, "anchor.path")?)?;
+    short(required(anchor, "quote")?, "anchor.quote", 4000)?;
+    snapshot(required(o, "baseline")?)?;
+    optional(o, "note", |v| short(v, "note", 4000).map(drop))
 }
 
 /// Refuses keys that look like credentials, anywhere below `v`.
@@ -320,5 +361,22 @@ pub(crate) fn check(kind: Kind, doc: &Value) -> Result<()> {
             })
         }
         Kind::Values => values::check(o),
+        Kind::Claim => claim(o),
+        Kind::AuditEvent => {
+            id(required(o, "eventId")?)?;
+            timestamp(required(o, "at")?)?;
+            non_empty(required(o, "kind")?, "kind")?;
+            optional(o, "claimId", id)?;
+            optional(o, "reviewed", snapshot)?;
+            optional(o, "artifacts", |v| {
+                for change in array(v, "artifacts")? {
+                    let change = object(change, "artifact")?;
+                    id(required(change, "artifactId")?)?;
+                    optional(change, "before", hash)?;
+                    optional(change, "after", hash)?;
+                }
+                Ok(())
+            })
+        }
     }
 }

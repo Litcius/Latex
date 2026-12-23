@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "hash": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "id": {
+      "maxLength": 128,
+      "pattern": "^(?!(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\.|$))[a-z0-9]([a-z0-9._-]{0,126}[a-z0-9_-])?$",
+      "type": "string"
+    },
+    "noCredentials": {
+      "additionalProperties": {
+        "$ref": "#/$defs/noCredentials"
+      },
+      "items": {
+        "$ref": "#/$defs/noCredentials"
+      },
+      "propertyNames": {
+        "not": {
+          "pattern": "^[_-]*([Pp][_-]*[Aa][_-]*[Ss][_-]*[Ss][_-]*[Ww][_-]*[Oo][_-]*[Rr][_-]*[Dd]|[Pp][_-]*[Aa][_-]*[Ss][_-]*[Ss][_-]*[Ww][_-]*[Dd]|[Ss][_-]*[Ee][_-]*[Cc][_-]*[Rr][_-]*[Ee][_-]*[Tt]|[Cc][_-]*[Ll][_-]*[Ii][_-]*[Ee][_-]*[Nn][_-]*[Tt][_-]*[Ss][_-]*[Ee][_-]*[Cc][_-]*[Rr][_-]*[Ee][_-]*[Tt]|[Tt][_-]*[Oo][_-]*[Kk][_-]*[Ee][_-]*[Nn]|[Aa][_-]*[Cc][_-]*[Cc][_-]*[Ee][_-]*[Ss][_-]*[Ss][_-]*[Tt][_-]*[Oo][_-]*[Kk][_-]*[Ee][_-]*[Nn]|[Rr][_-]*[Ee][_-]*[Ff][_-]*[Rr][_-]*[Ee][_-]*[Ss][_-]*[Hh][_-]*[Tt][_-]*[Oo][_-]*[Kk][_-]*[Ee][_-]*[Nn]|[Aa][_-]*[Pp][_-]*[Ii][_-]*[Kk][_-]*[Ee][_-]*[Yy]|[Pp][_-]*[Rr][_-]*[Ii][_-]*[Vv][_-]*[Aa][_-]*[Tt][_-]*[Ee][_-]*[Kk][_-]*[Ee][_-]*[Yy]|[Cc][_-]*[Rr][_-]*[Ee][_-]*[Dd][_-]*[Ee][_-]*[Nn][_-]*[Tt][_-]*[Ii][_-]*[Aa][_-]*[Ll][_-]*[Ss])[_-]*$"
+        }
+      }
+    },
+    "snapshot": {
+      "properties": {
+        "evidence": {
+          "items": {
+            "properties": {
+              "artifactId": {
+                "$ref": "#/$defs/id"
+              },
+              "contentHash": {
+                "$ref": "#/$defs/hash"
+              },
+              "uncertainty": {
+                "type": "string"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "valueName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "artifactId"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "text": {
+          "$ref": "#/$defs/hash"
+        }
+      },
+      "required": [
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "timestamp": {
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+      "type": "string"
+    },
+    "v1": {
+      "pattern": "^0*1\\.[0-9]+$",
+      "type": "string"
+    }
+  },
+  "$id": "urn:litcius:workspace:v1:claim",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "$ref": "#/$defs/noCredentials"
+    }
+  ],
+  "properties": {
+    "anchor": {
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "quote": {
+          "maxLength": 4000,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "quote"
+      ],
+      "type": "object"
+    },
+    "baseline": {
+      "$ref": "#/$defs/snapshot"
+    },
+    "claimId": {
+      "$ref": "#/$defs/id"
+    },
+    "createdAt": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "evidence": {
+      "items": {
+        "properties": {
+          "artifactId": {
+            "$ref": "#/$defs/id"
+          },
+          "valueName": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifactId"
+        ],
+        "type": "object"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "type": "array"
+    },
+    "note": {
+      "maxLength": 4000,
+      "type": "string"
+    },
+    "schemaVersion": {
+      "$ref": "#/$defs/v1"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "claimId",
+    "createdAt",
+    "evidence",
+    "anchor",
+    "baseline"
+  ],
+  "title": ".litcius/claims/<claimId>.json",
+  "type": "object"
+}

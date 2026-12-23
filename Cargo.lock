@@ -2443,6 +2443,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 name = "litcius-analysis"
 version = "0.1.0"
 dependencies = [
+ "litcius-impact",
  "litcius-workspace",
  "serde",
  "serde_json",
@@ -2457,6 +2458,7 @@ dependencies = [
  "litcius-app",
  "litcius-core",
  "litcius-github",
+ "litcius-impact",
  "litcius-shell",
  "litcius-workspace",
  "serde_json",
@@ -2530,6 +2532,16 @@ dependencies = [
  "tempfile",
  "ureq",
  "zeroize",
+]
+
+[[package]]
+name = "litcius-impact"
+version = "0.1.0"
+dependencies = [
+ "litcius-workspace",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -25,7 +25,7 @@ pub use worker::Runtime;
 
 use error::{invalid, not_found};
 
-pub const OPERATIONS: [&str; 33] = [
+pub const OPERATIONS: [&str; 40] = [
     "analysisRuntime",
     "analysisSetPython",
     "analysisRecent",
@@ -59,11 +59,18 @@ pub const OPERATIONS: [&str; 33] = [
     "analysisPublishFigure",
     "analysisRead",
     "analysisRegenerate",
+    "analysisImpact",
+    "analysisClaims",
+    "analysisClaimCreate",
+    "analysisClaimReanchor",
+    "analysisClaimRemove",
+    "analysisClaimReview",
+    "analysisAudit",
 ];
 
 /// Operations that change nothing, for transports that keep replies to run a
 /// repeated delivery only once.
-pub const READ_ONLY: [&str; 15] = [
+pub const READ_ONLY: [&str; 18] = [
     "analysisStatus",
     "analysisRecent",
     "analysisPage",
@@ -79,6 +86,9 @@ pub const READ_ONLY: [&str; 15] = [
     "analysisTablePreview",
     "analysisPlotSchema",
     "analysisFigurePreview",
+    "analysisImpact",
+    "analysisClaims",
+    "analysisAudit",
 ];
 
 /// Receives `analysisProgress`.
@@ -247,12 +257,24 @@ impl Analysis {
                     "analysisFigurePreview" => self.preview_figure(&ws, args(value)?, run),
                     "analysisPublishFigure" => self.publish_figure(&ws, args(value)?, run),
                     "analysisRead" => self.read(&ws, args(value)?),
+                    "analysisImpact" => Self::impact(&ws, "impact", &value),
+                    "analysisClaims" => Self::impact(&ws, "claims", &value),
+                    "analysisClaimCreate" => Self::impact(&ws, "claimCreate", &value),
+                    "analysisClaimReanchor" => Self::impact(&ws, "claimReanchor", &value),
+                    "analysisClaimRemove" => Self::impact(&ws, "claimRemove", &value),
+                    "analysisClaimReview" => Self::impact(&ws, "claimReview", &value),
+                    "analysisAudit" => Self::impact(&ws, "audit", &value),
                     "analysisRegenerate" => self.regenerate(&ws, args(value)?, run),
                     _ => Err(not_found(format!("unknown operation {name:?}"))),
                 }
             }
             _ => Err(not_found(format!("unknown operation {name:?}"))),
         }
+    }
+
+    /// Change impact and claims, docs/architecture/impact.md.
+    fn impact(workspace: &ws::Workspace, operation: &str, value: &Value) -> Result<Value> {
+        Ok(litcius_impact::run(workspace, operation, value)?)
     }
 
     fn call(&self, run: &Run, method: &str, params: Value) -> Result<Value> {

@@ -4,7 +4,9 @@ use common::*;
 use litcius_workspace::*;
 use std::path::PathBuf;
 
-const SCHEMAS: [&str; 7] = [
+const SCHEMAS: [&str; 9] = [
+    "claim",
+    "audit-event",
     "metadata",
     "pipeline",
     "workspace",
@@ -32,6 +34,8 @@ fn rust_accepts(name: &str, bytes: &[u8]) -> Result<Vec<u8>> {
         "artifact-manifest" => round::<Manifest>(bytes),
         "dependencies" => round::<DeclaredDependencies>(bytes),
         "settings" => round::<Settings>(bytes),
+        "claim" => round::<Claim>(bytes),
+        "audit-event" => round::<AuditEvent>(bytes),
         "metadata" => round::<DatasetMetadata>(bytes),
         _ => round::<ValueSet>(bytes),
     }

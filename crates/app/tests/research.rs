@@ -520,3 +520,36 @@ fn dependency_and_journal_changes_are_announced_and_recovery_restores() {
         before
     );
 }
+
+#[test]
+fn claims_from_a_project_inside_the_workspace() {
+    let f = Fixture::new();
+    let id = f.open("ws/manuscript");
+    let text = "% é\n\\documentclass{article}\n\\begin{document}\n\\section{Lift}\nThe slope holds.\n\\end{document}\n";
+    std::fs::write(f.path("manuscript/main.tex"), text).unwrap();
+    let create = json!({
+        "projectId": id, "path": "main.tex", "buffers": { "main.tex": text },
+        "from": text.encode_utf16().count() - "The slope holds.\n\\end{document}\n".len(),
+        "to": text.encode_utf16().count() - "\n\\end{document}\n".len(),
+        "evidence": [{ "artifactId": "aerodynamics-values", "valueName": "LiftCurveSlope" }],
+    });
+    assert_eq!(
+        f.fail("researchClaimCreate", create.clone()).code,
+        Code::NotTrusted
+    );
+    let root = f.run("researchStatus", json!({ "projectId": id }))["workspace"]["root"].clone();
+    f.run(
+        "researchAllow",
+        json!({ "projectId": id, "root": root, "allow": true }),
+    );
+    let made = f.run("researchClaimCreate", create);
+    assert_eq!(made["edits"][0]["projectPath"], "main.tex", "{made}");
+    let all = f.run("researchClaims", json!({ "projectId": id }));
+    // The editor has not saved the markers yet.
+    assert_eq!(all["claims"][0]["anchor"]["status"], "unresolved", "{all}");
+    let report = f.run(
+        "researchImpact",
+        json!({ "projectId": id, "changed": ["aerodynamics-values"] }),
+    );
+    assert!(!report["artifacts"].as_array().unwrap().is_empty());
+}

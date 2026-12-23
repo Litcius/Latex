@@ -116,3 +116,6 @@ Watching starts with the first granted research operation on the project.
 One workspace object is kept per project. Unchanged manifests are not parsed again and unchanged
 files older than three seconds are not rehashed. With 1,000 artifacts a release build computes
 status in about 20 ms after the first time (Linux, local disk).
+
+Change impact and claim operations (`researchImpact`, `researchClaim*`, `researchAudit`) are in
+[impact.md](impact.md).

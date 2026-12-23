@@ -19,6 +19,8 @@ examples in `protocol/fixtures/`, and the reference implementation in
     ├── workspace.json        configuration            (schema: workspace)
     ├── dependencies.json     user-declared edges      (schema: dependencies)
     ├── settings.json         preferences              (schema: settings)
+    ├── claims/<claimId>.json  claim-to-evidence links (schema: claim)
+    ├── audit/<eventId>.json   reviews and publications (schema: audit-event)
     ├── .gitignore            excludes the entries below
     ├── lock                  workspace write lock
     ├── journal/<txid>.json   publications in flight
@@ -255,3 +257,30 @@ under Git should have a `.gitattributes` containing `* -text` (or at least mark
 data, results and manifests that way). One manifest per artifact keeps merges
 local; a manifest with merge markers is reported and its artifact is in
 conflict.
+
+## 11. Claims and the audit record
+
+A claim links manuscript text to evidence. In the text it is the span between the comment lines
+`%litcius:begin:<claimId>` and `%litcius:end:<claimId>`, each the comment of its line. Its record,
+`claims/<claimId>.json`:
+
+* `claimId` (an artifact-id form), `createdAt`, `note?`
+* `evidence`: 1 to 50 of `{artifactId, valueName?}`; `valueName` names a value of a value set
+* `anchor`: `{path, quote}`; where the text was, and the text with comments removed and white
+  space collapsed (at most 4000 characters)
+* `baseline`: a *snapshot* when the link was made: `{text?, evidence: [{artifactId, valueName?,
+  contentHash?, value?, uncertainty?, unit?}]}`; `text` is the SHA-256 of the whole collapsed text,
+  without what is only layout: the optional arguments of `figure`, `table`, `subfigure` and
+  `minipage` (and the width of the latter two) and the `width`, `height`, `totalheight`, `scale`
+  and `keepaspectratio` options of `\includegraphics`
+
+An audit event, `audit/<eventId>.json`, has `eventId`, `at`, `kind` (`review`, `publication`,
+`regeneration`, `claimCreated`, `claimReanchored`, `claimRemoved`; others are kept), `claimId?`,
+`reviewed?` (the snapshot the user confirmed) and `artifacts?` (`{artifactId, before?, after?}`).
+The review state of a claim is computed from the latest `review` event by `at`, else the baseline.
+
+**Merging.** These files are meant to be committed. Each claim and each event is its own file and
+events are never rewritten, so work from two branches merges by taking both sets of files; two
+reviews of one claim both remain and the later counts. Two edits of the same claim record conflict
+like any file, and a file with conflict markers is reported and not read. The record is
+append-oriented, not tamper-proof.

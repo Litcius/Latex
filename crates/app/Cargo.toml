@@ -12,6 +12,7 @@ test-endpoints = ["litcius-github/test-endpoints"]
 litcius-core = { path = "../core" }
 litcius-github = { path = "../github" }
 litcius-shell = { path = "../shell" }
+litcius-impact = { path = "../impact" }
 litcius-workspace = { path = "../workspace" }
 serde_json.workspace = true
 url = "2"

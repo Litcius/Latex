@@ -165,3 +165,6 @@ An imported dataset version and its metadata are published together through the 
 (`Publication::as_sources`): both appear or neither does, no generation is recorded and an existing
 raw file is never changed. `analysisMetadata` returns the metadata file's `hash`;
 `analysisSetMetadata` with that `baseHash` refuses to overwrite a later change.
+
+Change impact and claim operations (`analysisImpact`, `analysisClaim*`, `analysisAudit`) are in
+[impact.md](impact.md).

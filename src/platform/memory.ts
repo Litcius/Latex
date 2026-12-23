@@ -3,11 +3,11 @@ import { basename, dirname, isWithin, joinPath, remapPath } from '../lib/paths';
 import { type Backend, BackendError } from './backend';
 import { type GithubHandlers, MemoryGithub } from './memoryGithub';
 import type { Platform } from './platform';
+import { memoryImpact } from './memoryImpact';
 import { memoryResearch, type MemoryResearch } from './memoryResearch';
 import type {
   BuildConfig, BuildResult, EventName, Events, FileNode, OpArgs, OpName, OpResult,
-  ProjectInfo, RecoveryEntry, Snapshot, Toolchain,
-} from './types';
+  ProjectInfo, RecoveryEntry, Snapshot, Toolchain, LayoutMap } from './types';
 
 export function memoryRev(text: string): string {
   let h = 2166136261;
@@ -36,6 +36,7 @@ export class MemoryBackend implements Backend {
   buildResult: Partial<BuildResult> = {};
   github = new MemoryGithub();
   dois = new Map<string, string>();
+  layout: LayoutMap = { reason: 'noBuild', pdfRev: null, files: {}, floats: [] };
   private listeners = new Map<EventName, Set<(p: never) => void>>();
 
   constructor(files: Record<string, string> = { 'main.tex': '' }) {
@@ -199,7 +200,8 @@ export class MemoryBackend implements Backend {
     buildStandalone: () => ({ base64: btoa('%PDF-1.4'), log: '' }),
     synctexForward: () => [],
     synctexInverse: () => null,
-    ...memoryResearch(() => this.research),
+    layoutMap: () => this.layout,
+    ...memoryResearch(() => this.research), ...memoryImpact(),
   };
 }
 

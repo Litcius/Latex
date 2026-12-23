@@ -2,6 +2,7 @@
 //! (`WORKSPACE_PROTOCOL.md`, `ARTIFACT_SPECIFICATION.md`).
 //!
 //! The file system is the source of truth. [`Workspace::open`] never writes.
+mod claims;
 mod error;
 mod fsio;
 mod graph;
@@ -14,6 +15,7 @@ mod validate;
 mod values;
 mod workspace;
 
+pub use claims::{Anchor, AuditEvent, Change, Claim, Evidence, Seen, Snapshot};
 pub use error::{Code, Error, Result};
 pub use fsio::hash_bytes;
 pub use graph::{Cycle, Graph};

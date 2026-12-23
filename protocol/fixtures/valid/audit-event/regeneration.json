@@ -1,0 +1,12 @@
+{
+  "artifacts": [
+    {
+      "after": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "artifactId": "a"
+    }
+  ],
+  "at": "2026-01-02T03:04:05Z",
+  "eventId": "e-1",
+  "kind": "regeneration",
+  "schemaVersion": "1.0"
+}

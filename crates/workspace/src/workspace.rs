@@ -243,7 +243,11 @@ impl Workspace {
         fsio::lock(&self.internal("lock")?, PATIENCE)
     }
 
-    fn read_document<T: Document>(&self, path: &Path, max: u64) -> Result<Option<Versioned<T>>> {
+    pub(crate) fn read_document<T: Document>(
+        &self,
+        path: &Path,
+        max: u64,
+    ) -> Result<Option<Versioned<T>>> {
         let bytes = match fsio::read_limited(path, max) {
             Ok(b) => b,
             Err(e) if e.code == Code::NotFound => return Ok(None),
@@ -257,7 +261,7 @@ impl Workspace {
 
     /// Compare-and-swap under the lock: `expected` is the revision read earlier,
     /// or `None` if the file must not exist yet.
-    fn write_document<T: Document>(
+    pub(crate) fn write_document<T: Document>(
         &self,
         path: &Path,
         value: &T,

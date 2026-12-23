@@ -787,6 +787,7 @@ impl Analysis {
             publication.set_configuration(id, configuration.clone())?;
         }
         let generation = publication.commit()?;
+        record_publication(workspace, &catalog, &outputs)?;
         Ok(json!({
             "generationId": generation,
             "artifacts": outputs.iter().zip(&paths)
@@ -1133,6 +1134,34 @@ impl Analysis {
         }
         Ok(json!({ "regenerated": done, "failed": failed, "skipped": skipped }))
     }
+}
+
+/// Adds what a publication replaced to the audit record.
+fn record_publication(
+    workspace: &ws::Workspace,
+    before: &ws::Catalog,
+    outputs: &[String],
+) -> Result<()> {
+    let regenerated = outputs.iter().any(|id| before.artifacts.contains_key(id));
+    let mut event = ws::AuditEvent::new(match regenerated {
+        true => "regeneration",
+        false => "publication",
+    });
+    let after = workspace.load()?;
+    let hash =
+        |catalog: &ws::Catalog, id: &String| catalog.artifacts.get(id)?.value.content_hash.clone();
+    event.artifacts = Some(
+        outputs
+            .iter()
+            .map(|id| ws::Change {
+                artifact_id: id.clone(),
+                before: hash(before, id),
+                after: hash(&after, id),
+                extra: Default::default(),
+            })
+            .collect(),
+    );
+    Ok(workspace.append_event(&event)?)
 }
 
 /// The recorded job of an artifact, if it may run now.

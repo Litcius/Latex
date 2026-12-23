@@ -36,6 +36,15 @@ export interface RecentProject { root: string; name: string; openedAt: string }
 export interface SyncRect { page: number; x: number; y: number; width: number; height: number }
 export interface SourceLocation { path: string; line: number; column: number }
 
+/** Where the figures of the last build are; `reason` says why that is unknown. */
+export type LayoutReason = 'noBuild' | 'stale' | 'engine' | 'notTrusted' | 'toolMissing' | 'failed' | 'differs' | 'cancelled';
+export interface LayoutGraphic { file: string; line: number; name: string; rect: SyncRect }
+export interface LayoutFloat {
+  id: number; env: 'figure' | 'figure*'; file: string; beginLine: number; endLine: number;
+  boxes: SyncRect[]; graphics: LayoutGraphic[]; captions: SyncRect[]; rotated: boolean;
+}
+export interface LayoutMap { reason: LayoutReason | null; pdfRev: Rev | null; files: Record<string, Rev>; floats: LayoutFloat[] }
+
 export interface GithubAccount { login: string; avatarUrl: string | null; persistent: boolean }
 export interface GithubAuth { account: GithubAccount | null; deviceFlowAvailable: boolean }
 export interface DeviceCode { userCode: string; verificationUri: string; expiresInSecs: number; intervalSecs: number }
@@ -54,7 +63,7 @@ export interface Resolution { path: string; choice: 'ours' | 'theirs' | 'merged'
 type P = { projectId: string };
 type PP = P & { path: string };
 
-export interface Operations extends ResearchOperations, ResearchRecoveryOperations {
+export interface Operations extends ResearchOperations, ResearchRecoveryOperations, ImpactOperations {
   projectOpen: [{ root: string }, ProjectInfo];
   projectCreate: [{ parent: string; name: string; template: string }, ProjectInfo];
   projectImportZip: [{ zipPath: string; parent: string; name: string }, ProjectInfo];
@@ -93,6 +102,7 @@ export interface Operations extends ResearchOperations, ResearchRecoveryOperatio
   buildStandalone: [P & { source: string; name: string }, { base64: string; log: string }];
   synctexForward: [PP & { line: number; column: number }, SyncRect[]];
   synctexInverse: [P & { page: number; x: number; y: number }, SourceLocation | null];
+  layoutMap: [P, LayoutMap];
   referenceLookupDoi: [{ doi: string }, { bibtex: string }];
   githubAuthStatus: [Record<string, never>, GithubAuth];
   githubDeviceStart: [Record<string, never>, DeviceCode];
@@ -199,4 +209,71 @@ export interface ResearchRecovery {
 }
 export interface ResearchRecoveryOperations {
   researchRecover: [P & { force?: boolean }, ResearchRecovery];
+}
+
+// Change impact and claims: docs/architecture/impact.md.
+export type ClaimState =
+  | 'unchanged' | 'automaticallyUpdated' | 'reviewRequired' | 'evidenceMissing' | 'evidenceConflict'
+  | 'reviewed';
+export interface ClaimEvidence { artifactId: string; valueName?: string | null }
+export interface SeenEvidence extends ClaimEvidence {
+  contentHash?: string; value?: string; uncertainty?: string; unit?: string;
+}
+export interface FilePlace { file: string; line: number; projectFile?: string | null }
+export interface ClaimAnchor {
+  status: 'resolved' | 'unresolved';
+  path: string; projectPath?: string | null; quote: string;
+  /** resolved */
+  line?: number; endLine?: number; section?: string | null;
+  /** unresolved */
+  reason?: 'missing' | 'duplicated' | 'incomplete';
+  markers?: FilePlace[]; candidates?: FilePlace[];
+}
+export interface ClaimInfo {
+  claimId: string; note: string | null; createdAt: string; state: ClaimState; reasons: string[];
+  evidence: (ClaimEvidence & { previous: SeenEvidence | null; current: SeenEvidence | null })[];
+  anchor: ClaimAnchor; reviewedAt: string | null;
+  /** pass to the review operation; null if it cannot be reviewed */
+  stateHash: string | null;
+}
+export interface TextEdit { path: string; projectPath?: string | null; from: number; to: number; text: string }
+export interface ImpactValue {
+  name: string; kind: 'value' | 'coefficient' | 'statistic'; unit?: string;
+  previous?: string; current?: string; previousUncertainty?: string; currentUncertainty?: string;
+  changed?: boolean; difference?: number; relativeDifference?: number;
+}
+export interface ImpactReport {
+  sources: string[];
+  artifacts: {
+    artifactId: string; type: string; name: string | null; path: string; projectPath?: string | null;
+    state: ArtifactState; reasons: string[]; source: boolean;
+    previous: { available: true; contentHash: string } | { available: false; reason: 'notKept' | 'unreadable' };
+    contentHash: string | null; contentChanged: boolean | null; values: ImpactValue[];
+  }[];
+  occurrences: (FilePlace & {
+    artifactId: string; kind: 'input' | 'figure' | 'macro' | 'caption' | 'reference';
+    text: string; section?: string;
+  })[];
+  sections: string[];
+  claims: ClaimInfo[];
+}
+export interface AuditEvent {
+  eventId: string; at: string; kind: string; claimId?: string;
+  reviewed?: { text?: string; evidence: SeenEvidence[] };
+  artifacts?: { artifactId: string; before?: string; after?: string }[];
+}
+interface ImpactArgs { changed?: string[]; buffers?: Record<string, string> }
+interface Buffers { buffers?: Record<string, string> }
+interface Selection extends Buffers { path: string; from: number; to: number }
+export interface ImpactOperations {
+  researchImpact: [P & ImpactArgs, ImpactReport];
+  researchClaims: [P & Buffers, { claims: ClaimInfo[]; problems: { path: string; message: string }[] }];
+  researchClaimCreate: [
+    P & Selection & { evidence: ClaimEvidence[]; note?: string },
+    { claimId: string; edits: TextEdit[] },
+  ];
+  researchClaimReanchor: [P & Selection & { claimId: string }, { claimId: string; edits: TextEdit[] }];
+  researchClaimRemove: [P & Buffers & { claimId: string }, { claimId: string; edits: TextEdit[] }];
+  researchClaimReview: [P & Buffers & { claimId: string; stateHash: string }, ClaimInfo];
+  researchAudit: [P, { events: AuditEvent[] }];
 }

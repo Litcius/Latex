@@ -1,0 +1,11 @@
+{
+  "at": "2026-01-02T03:04:05.5Z",
+  "claimId": "claim-0123456789ab",
+  "eventId": "00000000018a0000000000ff-1-0",
+  "kind": "review",
+  "reviewed": {
+    "evidence": [],
+    "text": "abc"
+  },
+  "schemaVersion": "1.0"
+}

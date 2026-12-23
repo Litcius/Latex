@@ -1,0 +1,23 @@
+{
+  "anchor": {
+    "path": "manuscript/main.tex",
+    "quote": "The lift-curve slope agrees with thin-airfoil theory."
+  },
+  "baseline": {
+    "evidence": [
+      {
+        "artifactId": "aerodynamics-values",
+        "contentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "uncertainty": "0.0011",
+        "unit": "deg^-1",
+        "value": "0.1040",
+        "valueName": "LiftCurveSlope"
+      }
+    ],
+    "text": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "claimId": "claim-0123456789ab",
+  "createdAt": "2026-01-02T03:04:05Z",
+  "evidence": [],
+  "schemaVersion": "1.0"
+}

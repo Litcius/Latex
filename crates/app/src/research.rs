@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use litcius_core::watch::{self, WatchHandle};
 use litcius_core::{config, fsops, paths, rootdoc, Code, Core, CoreError, CoreEvent};
+use litcius_impact::latex::{commands, uncommented, Command};
 use litcius_workspace as ws;
 use serde_json::{json, Value};
 
 use crate::Events;
 
-pub const OPERATIONS: [&str; 9] = [
+pub const OPERATIONS: [&str; 16] = [
     "researchStatus",
     "researchAllow",
     "researchArtifact",
@@ -23,6 +24,13 @@ pub const OPERATIONS: [&str; 9] = [
     "researchInit",
     "researchRegister",
     "researchRecover",
+    "researchImpact",
+    "researchClaims",
+    "researchClaimCreate",
+    "researchClaimReanchor",
+    "researchClaimRemove",
+    "researchClaimReview",
+    "researchAudit",
 ];
 
 /// How far above a project its workspace may be.
@@ -145,6 +153,25 @@ fn read_small(path: &Path, max: u64) -> Result<Vec<u8>> {
         return Err(invalid(format!("{path:?} is not a file or is too large")));
     }
     Ok(litcius_core::retry::read(path)?)
+}
+
+/// Gives every `file` and `path` of a result its path in the project, or null.
+fn add_project_paths(value: &mut Value, found: &Found) {
+    match value {
+        Value::Array(list) => list.iter_mut().for_each(|v| add_project_paths(v, found)),
+        Value::Object(object) => {
+            object
+                .values_mut()
+                .for_each(|v| add_project_paths(v, found));
+            for (key, added) in [("file", "projectFile"), ("path", "projectPath")] {
+                if let Some(path) = object.get(key).and_then(Value::as_str) {
+                    let inside = json!(found.inside(path));
+                    object.insert(added.into(), inside);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// A project file, resolved without leaving the project.
@@ -270,88 +297,6 @@ fn put_copy(
     });
     list.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(write)
-}
-
-/// The text with comments blanked, byte for byte.
-fn uncommented(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let (mut escaped, mut comment) = (false, false);
-    for c in text.chars() {
-        if c == '\n' || c == '\r' {
-            comment = false;
-        } else if c == '%' && !escaped {
-            comment = true;
-        }
-        escaped = c == '\\' && !escaped;
-        if comment {
-            out.extend(std::iter::repeat_n(' ', c.len_utf8()));
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// One `\name[..]{argument}` in uncommented text.
-struct Command<'a> {
-    from: usize,
-    to: usize,
-    name: &'a str,
-    argument: Option<&'a str>,
-}
-
-/// Every command, with its first braced argument if one follows directly.
-fn commands(text: &str) -> Vec<Command<'_>> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'\\' {
-            i += 1;
-            continue;
-        }
-        let start = i + 1;
-        let mut end = start;
-        while bytes.get(end).is_some_and(u8::is_ascii_alphabetic) {
-            end += 1;
-        }
-        if end == start {
-            i = start + 1;
-            continue;
-        }
-        let mut at = end;
-        let skip = |mut at: usize| {
-            while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
-                at += 1;
-            }
-            at
-        };
-        if bytes.get(skip(at)) == Some(&b'*') {
-            at = skip(at) + 1;
-        }
-        if bytes.get(skip(at)) == Some(&b'[') {
-            if let Some(close) = text[skip(at)..].find(']') {
-                at = skip(at) + close + 1;
-            }
-        }
-        let mut argument = None;
-        let mut to = end;
-        if bytes.get(skip(at)) == Some(&b'{') {
-            let open = skip(at);
-            if let Some(close) = text[open..].find('}') {
-                argument = Some(&text[open + 1..open + close]);
-                to = open + close + 1;
-            }
-        }
-        out.push(Command {
-            from: i,
-            to,
-            name: &text[start..end],
-            argument,
-        });
-        i = end;
-    }
-    out
 }
 
 fn normal(path: &str) -> &str {
@@ -582,6 +527,13 @@ impl Research {
             "researchInit" => self.init(project, args["name"].as_str()),
             "researchRegister" => self.register(project, &args),
             "researchRecover" => self.recover(project, args["force"].as_bool() == Some(true)),
+            "researchImpact" => self.impact(project, "impact", args.clone()),
+            "researchClaims" => self.impact(project, "claims", args.clone()),
+            "researchClaimCreate" => self.impact(project, "claimCreate", args.clone()),
+            "researchClaimReanchor" => self.impact(project, "claimReanchor", args.clone()),
+            "researchClaimRemove" => self.impact(project, "claimRemove", args.clone()),
+            "researchClaimReview" => self.impact(project, "claimReview", args.clone()),
+            "researchAudit" => self.impact(project, "audit", args.clone()),
             _ => Err(CoreError::not_found(format!("unknown operation {name:?}"))),
         }
     }
@@ -707,6 +659,32 @@ impl Research {
             }
         });
         stop
+    }
+
+    /// Change impact and claims (docs/architecture/impact.md), with the
+    /// editor's project paths translated to and from workspace paths.
+    fn impact(&self, id: &str, operation: &str, mut args: Value) -> Result<Value> {
+        let bound = self.bind(id)?;
+        let found = &bound.found;
+        let outward = |path: &str| match found.prefix.as_str() {
+            "" => path.to_string(),
+            prefix => format!("{prefix}/{path}"),
+        };
+        if let Some(path) = args["path"].as_str() {
+            paths::check_relative(path)?;
+            args["path"] = outward(path).into();
+        }
+        if let Some(buffers) = args["buffers"].as_object() {
+            args["buffers"] = buffers
+                .iter()
+                .map(|(path, text)| (outward(path), text.clone()))
+                .collect::<serde_json::Map<_, _>>()
+                .into();
+        }
+        let mut result =
+            litcius_impact::run(&bound.workspace, operation, &args).map_err(convert)?;
+        add_project_paths(&mut result, found);
+        Ok(result)
     }
 
     fn recover(&self, id: &str, force: bool) -> Result<Value> {
