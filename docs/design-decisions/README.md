@@ -18,7 +18,7 @@
 | 14 | GitHub stays the only sync provider; Google Drive and OneDrive are deferred, although the master specification lists them | Owner decision |
 | 15 | The dependency graph is derived from per-artifact manifest files | No central file that two applications must rewrite; plain files stay authoritative |
 | 16 | Artifact state such as stale is computed from content hashes, not stored | Stored state goes out of date when files change outside Litcius. Running or failed jobs and frozen membership are not derivable from hashes and need their own records |
-| 17 | Python worker: a separate process, line-delimited JSON over stdio, no network; numerics through NumPy, SciPy and statsmodels | Crashes and cancellation stay outside the app; established numerics. This alone is not a sandbox |
+| 17 | Python worker: a separate process, line-delimited JSON over stdio, no network; numerics through NumPy and SciPy (statsmodels only in tests) | Crashes and cancellation stay outside the app; established numerics. This alone is not a sandbox |
 | 18 | Python is [bundled](python-runtime.md) with Data Analysis only; the two apps have separate installers (owner, 2026-12-22) | Works offline without setup; TeX stays small; one numerics version for reproducibility |
 | 19 | `Litcius/Litcius` (paper search; Electron, Next.js, Express) is not reused now | No overlap; a possible source for Litcius Reference |
 

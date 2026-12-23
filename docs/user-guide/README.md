@@ -16,9 +16,9 @@ For measurement data, figures and numbers computed from it, see the
    - Windows: TeX Live or MiKTeX. latexmk also needs Perl, for example Strawberry Perl.
    - macOS: MacTeX, or `brew install --cask mactex-no-gui`.
    - Linux: `sudo apt install texlive-full latexmk`, or your distribution's TeX Live.
-2. **Litcius TeX.** There is no published release yet. Use an unsigned installer from
-   the project's *Installers* workflow, or build from source with `npm ci` and
-   `npx tauri build`.
+2. **Litcius TeX.** Use an unsigned installer from the project's *Releases* page.
+   If a release there has no files attached yet, use a file the organiser gave you,
+   or [build from source](../../README.md#build-from-source).
 3. If TeX is missing, the start screen says so. After installing it choose
    **Check again**; a restart is needed only if it was installed in an unusual folder.
    **Check TeX installation** shows what was found.

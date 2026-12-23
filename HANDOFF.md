@@ -7,87 +7,52 @@ Working branch: `claude/practical-pascal-n6iok5`. The user writes in Korean.
 1. Read [ROADMAP.md](ROADMAP.md), then [the gap analysis](docs/specification/gap-analysis.md).
    The [master specification](docs/specification/master-specification.md) is authoritative; never edit it.
 2. `git status` and `git log`. Keep uncommitted work; do not assume it is finished.
-3. Run the checks below before building on uncommitted changes.
+3. Checks: [docs/development](docs/development/README.md). The owner asked for light testing:
+   check what you change.
 
 ## How work is organized
 
-The coordinator owns architecture, contracts, docs, review and commits. All coding
-is delegated to subagents with exclusive directory ownership. The coordinator
-reruns every suite before committing.
+The coordinator owns architecture, contracts, docs, review and commits. Coding is delegated to
+subagents with exclusive directory ownership.
 
-## State (2026-12-22, last commit `07a557b`)
+## State (2026-12-23, HEAD `13357e0`)
 
-- Litcius TeX is implemented and tested on Linux: offline IDE, visual editing, builders,
-  bibliography and symbol tools, plots, diagrams, checks, GitHub sync against a mock.
-- All 14 earlier scenarios in [docs/testing/acceptance.md](docs/testing/acceptance.md) have a
-  passing automated test. 43 end-to-end tests passed at `07a557b`.
-- Unsigned Windows, macOS and Linux installers were built from `83e829e`.
-- The research ecosystem (specification sections 6, 11-28) is not implemented.
-- CI run 50991784340 (`07a557b`) is the first to compile LaTeX on Windows. Front end, end-to-end,
-  desktop, macOS and Ubuntu Rust passed; `windows-tex` **failed**; `rust (windows-latest)` was still
-  running when this was written. Check with
-  `gh api repos/Litcius/Latex/actions/runs/50991784340/jobs` (REST only; `gh run` and `gh pr` do not
-  work). Logs: `gh api repos/Litcius/Latex/actions/jobs/157423825741/logs`.
+- Both applications are implemented; M0-M7 in the roadmap, figure layout editing L0-L2, and the
+  Supporting Information backend (M8, no screen).
+- Prerelease `v0.1.0-beta.1` at `72f4419` exists without installers attached. Installers run
+  `51216037862` (attempt 2, `72f4419`) succeeded for both applications on three systems; the
+  Release workflow is meant to attach its files (run `51219372377` was queued).
+- CI moved to the organization's Linux runner, in a container
+  ([runners](docs/development/runners.md)). **It has not run there yet**: the runner had not
+  picked up a job when this was written. Windows and macOS jobs run only when started by hand.
+- Linux has one runner (`server-b`); it has no passwordless sudo and may serve other things, so
+  nothing is installed on it. The owner said `server-a` is gone for now.
 
-## Windows failures (fix first)
+## Last known CI results (GitHub-hosted)
 
-`crates/core/tests/tex.rs` passes on Windows (14 tests). Two tests in `crates/core/tests/unicode.rs` fail:
+- `6ee06bb`: `windows-tex`, `desktop`, `e2e`, `frontend` passed; the Rust jobs failed on a lint
+  in `crates/core/tests/layout.rs`, fixed in `5d21a23`.
+- `72f4419`: Linux and macOS Rust, `frontend`, `e2e` passed. `desktop` failed (test harness, fixed
+  since). `windows-tex` failed `a_source_changed_during_the_pass_is_stale`, a timing fault of the test,
+  fixed in `a6b0ce2` but not run on Windows since. Windows Rust was cancelled.
 
-1. **Security.** `a_standalone_document_compiles_alone_and_cannot_read_outside`: an untrusted build
-   succeeded where it had to fail, and the PDF contains the text of a file outside its folder.
-   By the test's inputs this is the `\input` of an absolute `C:/...` path, so `openin_any=p` does not
-   hold there with TeX Live. Check whether normal untrusted project builds are affected too (likely,
-   not verified). SECURITY.md currently claims TeX Live enforces the limit.
-2. `a_project_with_hangul_and_spaces_compiles_and_syncs_positions`: the build does not succeed;
-   latexmk's code page switching shows in the log. Cause not established.
+## Next
 
-## In progress (uncommitted when written)
+1. First CI run on the new runner; the container setup is untried.
+2. Attach the beta installers.
+3. The Windows layout test above.
+4. M8 screen, then M9.
 
-- Changes across `src/`, `packages/`, `e2e/`, `crates/`, `src-tauri/`: among them a Korean UI
-  (`src/i18n/`), accessibility tests (`e2e/a11y.spec.ts`), word count in a worker, drawing export,
-  project trust and single-run request handling, a rule that MiKTeX compiles only trusted or locally
-  created projects (with test), updates to SECURITY.md and the IPC contract, a user guide.
-- M0/M3 protocol: `crates/workspace`, `protocol/`, `WORKSPACE_PROTOCOL.md`, `ARTIFACT_SPECIFICATION.md`.
+## Untested
 
-## Next actionable step
-
-Fix the two Windows failures, verify and commit the in-progress work (all checks below), then finish
-the Workspace Protocol and start the M3 acceptance criteria in the roadmap with synthetic fixtures.
-
-## Later
-
-- Git repository import; other items in the gap analysis ranking.
-- User guide (being written in `docs/user-guide/`), development guide (`docs/development/` is empty),
-  README.md and CHANGELOG.md. PROVENANCE.md and REPRODUCIBILITY.md come with M6 and M9.
-- The owner tests the Windows installer with a real GitHub account.
-
-## Checks
-
-`npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm run e2e`,
-`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-`LITCIUS_REQUIRE_TEX=1 cargo test --workspace`. Desktop: `npm run e2e:desktop` (see the CI job).
-
-Ubuntu 24.04 needs the packages in `TAURI_DEPS` and `TEX_DEPS` from
-`.github/workflows/ci.yml`. This cloud environment blocks GitHub sign-in endpoints.
+Real GitHub sign-in and sync, the keyring on Windows and macOS, macOS installers (never opened by
+a person), journal classes with layout editing, everything after `72f4419` on Windows and macOS.
 
 ## Decisions to respect
 
-See [docs/design-decisions](docs/design-decisions/README.md). In short: one repository until the
-owner creates the others; the protocol depends on no Litcius crate; GitHub is the only sync
-provider; the dependency graph comes from manifests and staleness from hashes; the Python worker is
-a separate offline process over stdio.
+See [docs/design-decisions](docs/design-decisions/README.md): one repository until the owner creates
+the others; the protocol depends on no Litcius crate; GitHub is the only sync provider; the
+dependency graph comes from manifests and staleness from hashes; the Python worker is a separate
+offline process over stdio; AI features are left out for now.
 
-`Litcius/Litcius` is a paper search platform (Electron, Next.js, Express). It does not overlap with
-this work; it may later be a source for Litcius Reference.
-
-## Known issues
-
-- Nothing GitHub-related has been tried against real GitHub.
-- Windows: file containment of untrusted builds fails, and a Korean-path build fails (above).
-- Visual mode is sluggish on large documents.
-- `npm audit` reports DOMPurify through `monaco-editor`, which vendors its own copy.
-  Watch for a Monaco release that updates it.
-- TypeScript stays at 6.0 until typescript-eslint supports 7.
-- Stale documents to fix: ARCHITECTURE.md omits `crates/app` and `crates/github`;
-  SECURITY.md says OS sandboxing is on the roadmap, but no milestone contains it, and its claim that
-  TeX Live enforces `openin_any` is not true on Windows.
+`Litcius/Litcius` is a paper search platform. It does not overlap with this work.

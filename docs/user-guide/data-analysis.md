@@ -9,9 +9,10 @@ The interface is in English or Korean.
 
 ## Install
 
-There is no published release yet. Use the Data Analysis installer from the
-project's *Installers* workflow. It brings its own Python and libraries; you do
-not install Python for it.
+Use the Data Analysis installer from the project's *Releases* page. If a release
+there has no files attached yet, use a file the organiser gave you, or
+[build from source](../../README.md#build-from-source). On Linux it is a `.deb` or an `.AppImage`.
+It brings its own Python and libraries; you do not install Python for it.
 
 The installers are **unsigned**, so your system warns you:
 

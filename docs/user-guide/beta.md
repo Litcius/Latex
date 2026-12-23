@@ -50,7 +50,7 @@ for projects whose authors you know.
 
 ## Report a problem
 
-Choose **Report a problem** on the start screen or in the command palette
+In builds newer than `v0.1.0-beta.1`, choose **Report a problem** on the start screen or in the command palette
 (Ctrl+Shift+P). Say what you did, what you expected and what happened. The report
 holds versions, the last error and TeX's messages. **Nothing is sent**: read it,
 remove what you do not want to share (file names can remain), then **Copy** or

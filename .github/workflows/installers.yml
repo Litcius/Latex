@@ -68,8 +68,7 @@ jobs:
           # Beside the repository, where tauri.runtime.conf.json expects it.
           python packaging/python/build.py --out ../litcius-runtime --cache /cache/python-runtime
           npm ci
-          # No AppImage: linuxdeploy fails on the bundled Python.
-          (cd apps/data-analysis/src-tauri && npx tauri build --config tauri.runtime.conf.json --bundles deb)
+          (cd apps/data-analysis/src-tauri && npx tauri build --config tauri.runtime.conf.json --bundles deb,appimage)
           sudo apt-get update
           sudo apt-get install -y ./target/release/bundle/deb/*.deb
           test "$(dpkg-query -W -f='${Package}' litcius-data-analysis)" = litcius-data-analysis
@@ -84,7 +83,9 @@ jobs:
           kill "$app"
           SMOKE
           xvfb-run -a bash -e smoke.sh litcius-data-analysis
-          cp target/release/bundle/deb/*.deb /out/
+          chmod +x target/release/bundle/appimage/*.AppImage
+          xvfb-run -a bash -e smoke.sh target/release/bundle/appimage/*.AppImage
+          cp target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage /out/
           JOB
       - uses: actions/upload-artifact@v4
         with:

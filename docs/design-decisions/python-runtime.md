@@ -3,9 +3,19 @@
 Data Analysis needs CPython and the packages in `worker/requirements.txt`, offline, on Windows,
 macOS and Linux. Status: **decided**: the runtime is bundled with Litcius Data Analysis, not with
 Litcius TeX. The sizes and comparison below were made before the decision, with pandas and
-statsmodels included.
+statsmodels included. The application does not ship those two (`worker/requirements.txt`).
 
-## Sizes
+## Built runtime
+
+The runtime `packaging/python/build.py` produces, from its reports (2026-12-23):
+
+| System | Unpacked | `tar.gz` | `tar.xz` |
+| --- | --- | --- | --- |
+| Windows x64 | 244 MB | 87 MB | 54 MB |
+| macOS arm64 | 198 MB | 68 MB | 45 MB |
+| Linux x64 | 323 MB | 106 MB | 72 MB |
+
+## Sizes before the decision
 
 Checked on 2026-12-22.
 
@@ -15,8 +25,7 @@ Checked on 2026-12-22.
 | Wheels, Windows x64: NumPy 2.5.5, SciPy 1.18.1, pandas 3.1.2, statsmodels 0.15.0 | 13 + 37 + 11 + 11 = 71 MB | PyPI metadata |
 | The same installed on Linux x64, without pip, tests and caches | about 200 MB; 39 MB as `tar.xz`, 61 MB as `tar.gz` | Installed and measured here |
 
-So bundling adds roughly 60-100 MB to an installer and 300 MB or less on disk. The installed size of
-the runtime itself and the size of a real installer on each system are **not verified**.
+These led to the estimate of 60-100 MB more per installer.
 
 ## Options
 
@@ -50,8 +59,9 @@ signature to load `.pyd` files, but unsigned installers trigger warnings.
 
 Bundle python-build-standalone with packages pinned by hash, installed at build time, only in the
 Data Analysis installer. `packaging/python/build.py` builds it and `.github/workflows/python-runtime.yml`
-(run by hand) builds it on all three systems. **Neither has been run yet**, so nothing below about
-the built runtime is verified.
+(run by hand) builds it on all three systems. It has run successfully on all three (run 51210550422),
+and the installers of run 51216037862 passed their `--check-runtime` smoke test on Windows and Linux.
+**Not verified:** macOS signing (below), and the bundled runtime on macOS.
 
 The host must start it as `python -I -B -m litcius_worker`, and set `MPLCONFIGDIR` to a writable
 folder if a plotting library needs one.
@@ -61,8 +71,7 @@ folder if a plotting library needs one.
 Every Mach-O file must be signed with the hardened runtime and a timestamp: all extension modules
 (`*.so`), all libraries (`*.dylib`, including those under `scipy/.dylibs` and `numpy/.dylibs` if the
 wheels have them), then the interpreter in `bin/`, then the application. The build writes the exact
-list, in signing order, to `macos-sign.txt` by reading file headers. No list exists until it has run
-on macOS.
+list, in signing order, to `macos-sign.txt` by reading file headers. Nothing has been signed yet.
 
 ### Replacing the LGPL library
 

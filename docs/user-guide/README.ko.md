@@ -16,9 +16,9 @@
    - Windows: TeX Live 또는 MiKTeX. latexmk에는 Perl(예: Strawberry Perl)도 필요합니다.
    - macOS: MacTeX 또는 `brew install --cask mactex-no-gui`.
    - Linux: `sudo apt install texlive-full latexmk` 또는 배포판의 TeX Live.
-2. **Litcius TeX.** 아직 공개 릴리스는 없습니다. 프로젝트의 *Installers* 워크플로가
-   만든 서명되지 않은 설치 파일을 쓰거나, `npm ci`와 `npx tauri build`로 직접
-   빌드하세요.
+2. **Litcius TeX.** 프로젝트의 *Releases* 페이지에 있는 서명되지 않은 설치 파일을
+   쓰세요. 릴리스에 파일이 아직 없으면 안내자에게 받은 파일을 쓰거나
+   [직접 빌드](../../README.md#build-from-source)하세요.
 3. TeX가 없으면 시작 화면이 알려 줍니다. 설치한 뒤 **다시 확인**을 누르세요. 특이한
    폴더에 설치한 경우에만 다시 시작하면 됩니다. **TeX 설치 확인**에서 찾은 도구를 볼 수
    있습니다.

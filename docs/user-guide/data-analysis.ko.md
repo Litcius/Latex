@@ -8,9 +8,10 @@ Litcius Data Analysis는 Litcius TeX와 별개인 두 번째 프로그램입니�
 
 ## 설치
 
-아직 공개 릴리스는 없습니다. 프로젝트의 *Installers* 워크플로가 만든 Data Analysis
-설치 파일을 쓰세요. Python과 라이브러리가 함께 들어 있어 Python을 따로 설치하지
-않습니다.
+프로젝트의 *Releases* 페이지에 있는 Data Analysis 설치 파일을 쓰세요. 릴리스에 파일이
+아직 없으면 안내자에게 받은 파일을 쓰거나 [직접 빌드](../../README.md#build-from-source)
+하세요. Linux용은 `.deb`와 `.AppImage`가 있습니다. Python과 라이브러리가 함께 들어 있어 Python을 따로
+설치하지 않습니다.
 
 설치 파일은 **서명되어 있지 않아** 시스템이 경고합니다.
 
