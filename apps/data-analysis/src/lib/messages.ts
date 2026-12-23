@@ -4,9 +4,9 @@
  * into the text, from that text. An unknown code, another wording of a code or a missing value
  * gives the original English.
  */
-import { language } from '../../../../src/i18n';
+import { language, tMessage } from '../../../../src/i18n';
 import { t } from '../i18n';
-import { errorMessage, toBackendError } from '../platform/backend';
+import { toBackendError } from '../platform/backend';
 import type { TableLimitDetail } from '../platform/types';
 import { TEXT_KO } from './texts.ko';
 
@@ -156,7 +156,9 @@ export const largeText = (table: LargeTable): string => [
 export function explain(e: unknown): string {
   const error = toBackendError(e);
   const d = error.detail as { reason?: string; workerCode?: string; reasonCode?: string; lines?: number[]; issues?: { lines?: number[] }[]; rows?: { line?: number }[] } | undefined;
-  let text = d?.workerCode ? say(d.workerCode, error.message, d) : errorMessage(error);
+  // the host's own sentences are in Litcius TeX's table
+  let text = d?.workerCode ? say(d.workerCode, error.message, d) : tMessage(error.message);
+  if (!d?.workerCode && typeof error.detail === 'string' && error.detail) text = `${text} (${error.detail})`;
   if (d?.reason === 'workerCrashed') text = t('The calculation program stopped unexpectedly, possibly because the computer ran out of memory. Nothing was published; it starts again with the next request.');
   // why a fit did not converge has its own code
   if (d?.reasonCode && language() === 'ko') text = t('The fit did not converge, so there is no result: {reason}', { reason: coded(d.reasonCode, error.message) });

@@ -115,7 +115,7 @@ export function ConflictDialog() {
       <div className="conflict-files" role="group" aria-label={t('Files in conflict')}>
         {paths.map((p) => (
           <button key={p} type="button" className="chip" aria-pressed={p === current} onClick={() => setPath(p)}>
-            {p}{picked[p]?.choice ? ' (decided)' : ''}
+            {picked[p]?.choice ? t('{path} (decided)', { path: p }) : p}
           </button>
         ))}
       </div>

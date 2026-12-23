@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
+import { tMessage } from '../../../../src/i18n';
 import { Button, IconButton } from '../../../../src/ui/controls';
 import { Dialog } from '../../../../src/ui/Dialog';
 import { t } from '../i18n';
@@ -46,7 +47,7 @@ function Overview({ onImport }: { onImport: () => void }) {
           <p><Button tone="primary" icon="upload" disabled={status.readOnly} onClick={onImport}>{t('Import data')}</Button></p>
         </>
       ) : <p className="hint">{t('Select a dataset, pipeline or result on the left.')}</p>}
-      {status.problems.map((p) => <Notice key={p.path + p.message} tone="warning">{p.path}: {p.message}</Notice>)}
+      {status.problems.map((p) => <Notice key={p.path + p.message} tone="warning">{p.path}: {tMessage(p.message)}</Notice>)}
     </div>
   );
 }

@@ -44,7 +44,7 @@ export function Convergence({ value }: { value: Record<string, unknown> }) {
         [t('Starting values'), `${listed}${value.startingValuesSource ? ` (${coded(value.startingValuesSourceCode, String(value.startingValuesSource))})` : ''}`],
       ]}
       />
-      {typeof value.message === 'string' && <p className="hint">{coded(value.messageCode, value.message)}</p>}
+      {typeof value.message === 'string' && <p className="hint">{coded(value.messageCode, value.message).replaceAll('`', '')}</p>}
     </section>
   );
 }

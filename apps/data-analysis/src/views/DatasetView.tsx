@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, TabList } from '../../../../src/ui/controls';
+import { tMessage } from '../../../../src/i18n';
 import { t } from '../i18n';
 import type { Artifact } from '../model';
 import { regenerate, useApp } from '../state/app';
@@ -23,7 +24,7 @@ export function ArtifactHead({ artifact, children }: { artifact: Artifact; child
       </div>
       {artifact.reasons.length > 0 && (
         <Notice tone={artifact.state === 'current' ? 'info' : artifact.state === 'stale' ? 'warning' : 'error'}>
-          {artifact.reasons.map((r) => <p key={r}>{r}</p>)}
+          {artifact.reasons.map((r) => <p key={r}>{tMessage(r)}</p>)}
           {artifact.state === 'failed' && <p>{t('The files of the last successful run are kept.')}</p>}
         </Notice>
       )}

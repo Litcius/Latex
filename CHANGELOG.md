@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The sync conflict dialog showed an untranslated "(decided)".
+- Clearing a legend entry in the plot builder left an empty legend box. A series
+  without an entry now stays out of the legend, and the others keep their own.
+- Data Analysis in Korean: readiness findings, the reasons under a result that is
+  not current, snapshot problems and several error messages were shown in English.
+- Data Analysis: the fit's convergence message showed backticks.
+- Data Analysis: in the figure designer, narrow windows cut off choices and the
+  last column of the point counts.
+
 ## 0.2.0-beta.1
 
 Second prerelease, for private testing. The new features were tested on Linux only.

@@ -117,13 +117,20 @@
 .designer-form, .designer-preview { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .designer-form > *, .designer-preview > * { flex: none; }
 .designer .options { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.designer .field-row > * { min-width: 0; flex: 1 1 110px; }
+/* Fields wrap rather than shrink below what their longest choice needs. */
+.designer .field-row { flex-wrap: wrap; }
+.designer .field-row > * { min-width: 0; flex: 1 1 96px; }
+.designer .field-row > .field:has(select) { min-width: min-content; }
+.designer .field-row input:not([type='checkbox']) { width: 100%; }
 .designer .field-row > button { flex: none; align-self: flex-end; }
 /* The figure is published on white, so it is shown on white in both themes. */
 .paper { background: #fff; border: 1px solid var(--border); border-radius: 5px; padding: 8px; overflow: auto; }
 .paper img { display: block; margin: 0 auto; height: auto; }
 .paper.outdated img { opacity: 0.45; }
 .counts { max-height: none; }
+.counts .table { width: 100%; }
+.counts th { white-space: normal; vertical-align: bottom; overflow-wrap: normal; word-break: keep-all; }
+.counts th, .counts td { padding-left: 4px; padding-right: 4px; }
 td.left-out { font-weight: 700; background: var(--selected); }
 
 /* Impact report */

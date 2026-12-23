@@ -2,6 +2,7 @@ export const github = {
   'Link': '링크',
   'Code': '코드',
   'Open the page below in your browser and enter this code.': '브라우저에서 아래 페이지를 열고 이 코드를 입력하세요.',
+  '{path} (decided)': '{path} (결정함)',
   'Sign-in code': '로그인 코드',
   'Copy code': '코드 복사',
   'Open GitHub': 'GitHub 열기',

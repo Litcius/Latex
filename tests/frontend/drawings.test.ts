@@ -29,6 +29,16 @@ describe('plots', () => {
     expect(generate(config, table, null).code).toContain('  2,4,0.2');
     expect(histogram([1, 2, 2, 3], 2)).toEqual({ edges: [1, 2, 3], counts: [1, 3] });
   });
+  it('gives each legend entry to its own series when some have none', () => {
+    const series = [{ ...newSeries('speed', 0), label: '' }, newSeries('err', 1)];
+    const line: PlotConfig = { ...config, series };
+    const { code } = generate(line, table, 'data/run.csv');
+    expect(code.match(/forget plot/g)).toHaveLength(1);
+    expect(code.match(/\\addlegendentry\{[^}]*\}/g)).toEqual(['\\addlegendentry{err}']);
+    expect(recognize(code)).toEqual({ config: line, edited: false });
+    // bars are then placed by hand, or the forgotten one would sit under its neighbour
+    expect(generate({ ...line, type: 'bar' }, table, null).code.match(/bar shift=-?[\d.]+pt/g)).toHaveLength(2);
+  });
   it('names what is wrong', () => {
     expect(plotProblem({ ...config, series: [newSeries('nope', 0)] }, table)).toMatch(/not numeric/);
     expect(plotProblem({ ...config, title: 'a}b' }, table)).toMatch(/unmatched/);

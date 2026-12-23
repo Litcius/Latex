@@ -12,6 +12,7 @@ import { inspect } from '../../state/research';
 import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
+import { issueSentence, stateReasons } from './issueText';
 import './publication.css';
 
 type Issue = ReadinessReport['issues'][number];
@@ -36,13 +37,8 @@ const NOT_CHECKED: Record<string, MessageKey> = {
 };
 
 function words(issue: Issue): string {
-  const state = STATES[issue.code];
-  if (state && issue.artifactId) {
-    const reasons = issue.message.slice(issue.artifactId.length + 2).split('; ').filter(Boolean).map((r) => tMessage(r));
-    return `${t(state)}: ${issue.artifactId}. ${reasons.join('; ')}`;
-  }
-  if (issue.code === 'claim' && issue.claimId) return t('A linked claim needs a look.');
-  return tMessage(issue.message);
+  const reasons = stateReasons(issue);
+  return reasons === null ? issueSentence(issue) : `${t(STATES[issue.code]!)}: ${issue.artifactId}. ${reasons}`;
 }
 
 /** Where an issue can be looked at, if anywhere. */

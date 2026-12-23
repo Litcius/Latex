@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { Button } from '../../../../src/ui/controls';
-import { language } from '../../../../src/i18n';
+import { issueSentence, stateReasons } from '../../../../src/features/publication/issueText';
+import { language, tMessage } from '../../../../src/i18n';
 import { msg, t, type MessageKey } from '../i18n';
 import { explain } from '../lib/messages';
 import type { ReadinessReport, ReproducibilityReport } from '../platform/types';
@@ -45,6 +46,13 @@ const ISSUES: Record<string, MessageKey> = {
   supplementGap: msg('The Supporting Information has a gap'),
   noSupplement: msg('There is no Supporting Information'),
   snapshot: msg('A snapshot does not verify'),
+};
+/** What checking a snapshot's files finds wrong with one. */
+const PROBLEMS: Record<string, MessageKey> = {
+  notListed: msg('not in the list of checksums'),
+  missing: msg('the file is missing'),
+  changed: msg('the content changed'),
+  added: msg('added afterwards'),
 };
 const NOT_CHECKED: Record<string, MessageKey> = {
   compilation: msg('compiling the manuscript'),
@@ -130,7 +138,7 @@ function Readiness({ onSnapshot }: { onSnapshot: () => void }) {
                 {i.claimId && <> — <span className="mono">{i.claimId}</span> <span className="hint">{t('(review it in Litcius TeX)')}</span></>}
                 {i.code === 'snapshot' && <> — <button type="button" className="link" onClick={onSnapshot}>{t('Go to the snapshots')}</button></>}
                 {/* the host's own sentence, which names what it saw */}
-                <div className="hint" lang="en">{i.message}</div>
+                <div className="hint">{stateReasons(i) ?? issueSentence(i)}</div>
               </li>
             ))}
           </ul>
@@ -160,7 +168,7 @@ function Report({ report }: { report: ReproducibilityReport }) {
       {!report.integrity.intact && (
         <>
           <p>{t('The snapshot does not match its record, so nothing was run.')}</p>
-          <ul>{report.integrity.problems.map((p) => <li key={p.path + p.problem}><span className="mono">{p.path}</span> <span lang="en">{p.problem}</span></li>)}</ul>
+          <ul>{report.integrity.problems.map((p) => <li key={p.path + p.problem}><span className="mono">{p.path}</span> <span>{PROBLEMS[p.problem] ? t(PROBLEMS[p.problem]!) : p.problem}</span></li>)}</ul>
         </>
       )}
       {!!report.missing?.length && <p>{t('Data not in the snapshot and not found unchanged in the workspace: {files}', { files: report.missing.join(', ') })}</p>}
@@ -229,7 +237,7 @@ function Reproduce() {
       <h3 id="reproduce-title" tabIndex={-1}>{t('Reproducibility check')}</h3>
       <p className="hint">{t('Runs the recorded analyses of a snapshot again, in a temporary folder, and compares the outputs. Your results are not touched.')}</p>
       {snapshots && !snapshots.length && <p>{t('There is no snapshot yet. Make one in Litcius TeX with the command “Publication snapshots…”.')}</p>}
-      {snapshots?.filter((s) => s.problem).map((s) => <Notice key={s.name} tone="warning">{s.name}: <span lang="en">{s.problem}</span></Notice>)}
+      {snapshots?.filter((s) => s.problem).map((s) => <Notice key={s.name} tone="warning">{s.name}: {tMessage(s.problem!)}</Notice>)}
       {usable.length > 0 && (
         <>
           <div className="field-row">

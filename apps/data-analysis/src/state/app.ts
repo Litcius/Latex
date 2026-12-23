@@ -1,6 +1,7 @@
 /** The open workspace, running operations and the log. */
 import type { RecordedJob } from '../platform/types';
 import { create } from 'zustand';
+import { tMessage } from '../../../../src/i18n';
 import { confirmAction, useUi } from '../../../../src/state/ui';
 import { t } from '../i18n';
 import type { RecentWorkspace, RuntimeInfo, StepReport, Status } from '../model';
@@ -261,7 +262,7 @@ export async function regenerate(artifactId?: string): Promise<void> {
       result = { ...next, regenerated: [...new Set([...result.regenerated, ...next.regenerated])] };
     }
     for (const f of result.failed) log(t('{label} failed: {error}', { label: f.artifactId, error: explain(f.error) }), 'error');
-    for (const s of result.skipped) log(t('{name} was skipped: {reason}', { name: s.artifactId, reason: s.reason }));
+    for (const s of result.skipped) log(t('{name} was skipped: {reason}', { name: s.artifactId, reason: tMessage(s.reason) }));
     useApp.setState({ regenerated: result });
     await refresh();
     await showImpact(result.regenerated, true);
@@ -275,7 +276,7 @@ export async function regenerate(artifactId?: string): Promise<void> {
 export async function recover(): Promise<void> {
   try {
     const result = await call('analysisRecover', {});
-    for (const r of result.recovered) log(`${r.id}: ${r.outcome}${r.message ? ` (${r.message})` : ''}`, r.outcome === 'blocked' ? 'error' : 'info');
+    for (const r of result.recovered) log(`${r.id}: ${r.outcome}${r.message ? ` (${tMessage(r.message)})` : ''}`, r.outcome === 'blocked' ? 'error' : 'info');
     useApp.setState((s) => ({ status: result.status, revision: s.revision + 1 }));
   } catch (e) {
     report(t('Recover'), e);

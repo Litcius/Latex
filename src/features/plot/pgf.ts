@@ -68,11 +68,13 @@ function seriesOptions(config: PlotConfig, s: Series): string {
   ].join(', ');
 }
 
-function series(config: PlotConfig, table: Table, s: Series, path: string | null): string[] {
+function series(config: PlotConfig, table: Table, index: number, path: string | null): string[] {
+  const s = config.series[index]!;
+  const options = [seriesOptions(config, s), ...legendOptions(config, table, index)].join(', ');
   if (config.type === 'histogram') {
     const { edges, counts } = histogram(numbers(table, s.column), config.bins);
     const points = edges.map((e, i) => `(${num(e)},${counts[Math.min(i, counts.length - 1)]})`);
-    return [`\\addplot[${seriesOptions(config, s)}] coordinates {`, `  ${points.join(' ')}`, '} \\closedcycle;'];
+    return [`\\addplot[${options}] coordinates {`, `  ${points.join(' ')}`, '} \\closedcycle;'];
   }
   const keys = [
     `col sep=${SEPARATORS[table.delimiter]}`, ...(table.header ? [] : ['header=false']),
@@ -80,16 +82,31 @@ function series(config: PlotConfig, table: Table, s: Series, path: string | null
     columnKey(table, 'y', s.column), ...(s.error ? [columnKey(table, 'y error', s.error)] : []),
   ];
   const errors = s.error ? ', error bars/.cd, y dir=both, y explicit' : '';
-  const head = `\\addplot[${seriesOptions(config, s)}${errors}] table[${keys.join(', ')}]`;
+  const head = `\\addplot[${options}${errors}] table[${keys.join(', ')}]`;
   if (path !== null) return [`${head} {${path}};`];
   const names = categorical(config, table);
   const used = [...new Set([...(names ? [] : [config.x]), s.column, ...(s.error ? [s.error] : [])])];
   const inline = ['col sep=comma', names ? 'x expr=\\coordindex' : 'x index=0',
     `y index=${used.indexOf(s.column)}`, ...(s.error ? [`y error index=${used.indexOf(s.error)}`] : []), 'header=false'];
   return [
-    `\\addplot[${seriesOptions(config, s)}${errors}] table[${inline.join(', ')}] {`,
+    `\\addplot[${options}${errors}] table[${inline.join(', ')}] {`,
     ...table.rows.map((r) => `  ${used.map((c) => r[table.columns.indexOf(c)]?.trim() || 'nan').join(',')}`),
     '};',
+  ];
+}
+
+const barWidthPt = (config: PlotConfig, table: Table): number =>
+  Math.max(1.5, Math.min(12, (config.width * 20) / (table.rows.length * config.series.length + 1)));
+
+/** A series with no legend entry gets none; the next entry must still find its own plot. */
+const unnamed = (s: Series): boolean => s.label.trim() === '';
+
+function legendOptions(config: PlotConfig, table: Table, index: number): string[] {
+  // `forget plot` also leaves a plot out of the automatic bar offsets, so every bar is then placed by hand (2pt apart, as pgfplots does)
+  const placed = config.type === 'bar' && config.series.some(unnamed);
+  return [
+    ...(unnamed(config.series[index]!) ? ['forget plot'] : []),
+    ...(placed ? [`bar shift=${num((index - (config.series.length - 1) / 2) * (barWidthPt(config, table) + 2))}pt`] : []),
   ];
 }
 
@@ -106,7 +123,7 @@ function axisOptions(config: PlotConfig, table: Table, path: string | null): str
   if (config.legend !== 'none') out.push(`legend pos=${config.legend}`);
   const positive = () => config.series.every((s) => numbers(table, s.column).every((v) => !(v < 0)));
   if (config.type === 'bar') {
-    out.push('ybar', `bar width=${num(Math.max(1.5, Math.min(12, (config.width * 20) / (table.rows.length * config.series.length + 1))))}pt`);
+    out.push('ybar', `bar width=${num(barWidthPt(config, table))}pt`);
     if (!config.ylog && positive()) out.push('ymin=0');
     out.push('enlarge x limits=0.15', 'area legend');
   }
@@ -134,9 +151,9 @@ export function generate(config: PlotConfig, table: Table, path: string | null):
     '  \\begin{axis}[',
     ...axisOptions(config, table, path).map((o) => `    ${o},`),
     '  ]',
-    ...config.series.flatMap((s) => [
-      ...series(config, table, s, path),
-      ...(config.legend === 'none' ? [] : [`\\addlegendentry{${s.label}}`]),
+    ...config.series.flatMap((s, i) => [
+      ...series(config, table, i, path),
+      ...(config.legend === 'none' || unnamed(s) ? [] : [`\\addlegendentry{${s.label}}`]),
     ]).map((l) => `    ${l}`),
     ...config.annotations.map((a) => `    \\node[anchor=south west, font=\\small] at (axis cs:${num(a.x)},${num(a.y)}) {${a.text}};`),
     '  \\end{axis}',

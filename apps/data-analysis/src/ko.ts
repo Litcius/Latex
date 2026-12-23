@@ -1,4 +1,8 @@
 export const ko = {
+  'not in the list of checksums': '체크섬 목록에 없음',
+  'the file is missing': '파일이 없음',
+  'the content changed': '내용이 바뀜',
+  'added afterwards': '나중에 추가됨',
   'Data Analysis': '데이터 분석',
   'Column': '열',
   'Columns': '열',

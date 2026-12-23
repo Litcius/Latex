@@ -1,4 +1,5 @@
 import { academic } from './ko/academic';
+import { analysisBackend } from './ko/analysis';
 import { app } from './ko/app';
 import { builders } from './ko/builders';
 import { claims, claimsBackend } from './ko/claims';
@@ -14,4 +15,4 @@ import { zotero, zoteroBackend } from './ko/zotero';
 import { si, siBackend } from './ko/si';
 import { visual } from './ko/visual';
 
-export const ko = { ...app, ...project, ...builders, ...academic, ...github, ...visual, ...research, ...researchBackend, ...claims, ...claimsBackend, ...model, ...commandDocs, ...layout, ...si, ...siBackend, ...publication, ...publicationBackend, ...readiness, ...readinessBackend, ...zotero, ...zoteroBackend };
+export const ko = { ...app, ...project, ...builders, ...academic, ...github, ...visual, ...research, ...researchBackend, ...claims, ...claimsBackend, ...model, ...commandDocs, ...layout, ...si, ...siBackend, ...publication, ...publicationBackend, ...readiness, ...readinessBackend, ...zotero, ...zoteroBackend, ...analysisBackend };

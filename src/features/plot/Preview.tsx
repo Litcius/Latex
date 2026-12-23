@@ -46,8 +46,9 @@ export const PlotPreview = forwardRef<SVGSVGElement, { config: PlotConfig; table
   const xTicks = names ? names.map((_, i) => i) : x.ticks;
   const skip = Math.ceil(xTicks.length / 12);
   const barWidth = Math.max(2, Math.min(16, (config.width * 20) / (table.rows.length * config.series.length + 1)) * 1.4);
-  const legendWidth = 34 + Math.max(0, ...config.series.map((s) => s.label.length)) * 7;
-  const legendHeight = config.series.length * 17 + 8;
+  const entries = config.series.filter((s) => s.label.trim() !== '');
+  const legendWidth = 34 + Math.max(0, ...entries.map((s) => s.label.length)) * 7;
+  const legendHeight = entries.length * 17 + 8;
   const corner = {
     'north west': [box.left + 8, box.top + 8], 'north east': [box.left + w - legendWidth - 8, box.top + 8],
     'south west': [box.left + 8, box.top + h - legendHeight - 8],
@@ -59,7 +60,7 @@ export const PlotPreview = forwardRef<SVGSVGElement, { config: PlotConfig; table
   return (
     <svg
       ref={ref} className="plot-preview" viewBox={`0 0 ${total} ${height}`} width={total} height={height}
-      xmlns="http://www.w3.org/2000/svg" role="img" aria-label={t('Preview: {type} plot of {series}', { type: tMessage(config.type), series: config.series.map((s) => s.label).join(', ') })}
+      xmlns="http://www.w3.org/2000/svg" role="img" aria-label={t('Preview: {type} plot of {series}', { type: tMessage(config.type), series: config.series.map((s) => s.label.trim() || s.column).join(', ') })}
       fontFamily="'Latin Modern Roman', 'Computer Modern', Georgia, serif" fontSize="12" fill={INK}
     >
       <rect width={total} height={height} fill="#ffffff" />
@@ -110,10 +111,10 @@ export const PlotPreview = forwardRef<SVGSVGElement, { config: PlotConfig; table
       {config.annotations.map((a, i) => <TexText key={i} value={a.text} x={px(a.x) + 3} y={py(a.y) - 4} />)}
       <TexText value={axisLabel(config.xlabel, config.xunit)} x={box.left + w / 2} y={height - 8} textAnchor="middle" />
       <TexText value={axisLabel(config.ylabel, config.yunit)} transform={`translate(14 ${box.top + h / 2}) rotate(-90)`} textAnchor="middle" />
-      {config.legend !== 'none' && config.series.length > 0 && (
+      {config.legend !== 'none' && entries.length > 0 && (
         <g transform={`translate(${corner![0]} ${corner![1]})`}>
           <rect width={legendWidth} height={legendHeight} fill="#ffffff" stroke={INK} />
-          {config.series.map((s, i) => {
+          {entries.map((s, i) => {
             const color = PALETTE[s.color % PALETTE.length]!.hex;
             const at = 13 + i * 17;
             return (
