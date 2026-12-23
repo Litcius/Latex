@@ -1,5 +1,5 @@
-# Unsigned installers, kept as workflow artifacts. Run by hand; release.yml puts
-# those of a finished run in a draft prerelease.
+# Unsigned installers, kept as workflow artifacts. Run by hand; release.yml adds
+# those of a finished run to the release a person publishes for the same commit.
 # Two separate applications, two separate installers: Litcius TeX, which has no
 # Python, and Litcius Data Analysis, which ships its own.
 #

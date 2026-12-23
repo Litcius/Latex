@@ -1,13 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.1
 
-After `v0.1.0-beta.1`. Not tested on Windows or macOS.
+Second prerelease, for private testing. The new features were tested on Linux only.
 
 ### Added
 
 - Move figures within a file by dragging in the PDF.
-- Supporting Information generator (backend only; no screen yet).
+- Supporting Information written from recorded facts, with what is missing listed.
+- Publication snapshots, comparing them, and a check before submitting.
+- Data Analysis: re-run a snapshot's analyses and compare the results.
 - Data Analysis: tables over 2,000,000 cells after asking (up to 10,000,000);
   scatter plots can be drawn as density.
 - Start screen says when TeX is missing; problem report you send yourself.
@@ -16,7 +18,7 @@ After `v0.1.0-beta.1`. Not tested on Windows or macOS.
 ### Changed
 
 - License: GPL-3.0; templates MIT.
-- CI runs on the organization's own Linux runner (not yet run there).
+- CI runs on the organization's own Linux runner.
 
 ### Fixed
 

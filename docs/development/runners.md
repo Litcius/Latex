@@ -11,7 +11,8 @@ GitHub-hosted ones, **only when started by hand**, because they are billed.
 | Python runtime | never                    | choose `linux`, `windows`, `macos` or `all` |
 
 A push or pull request that changes only Markdown, `docs/` or `LICENSE` does not
-start CI. "Release" makes a draft from a finished Installers run.
+start CI. Publishing a release starts "Release", which
+adds the files of the finished Installers run (all systems) for the same commit.
 
 ## Variables
 

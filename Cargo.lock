@@ -2441,7 +2441,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "litcius-analysis"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "litcius-impact",
@@ -2455,7 +2455,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-app"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "litcius-app",
  "litcius-core",
@@ -2473,7 +2473,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-core"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
@@ -2494,7 +2494,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-data-analysis"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "litcius-analysis",
  "litcius-shell",
@@ -2507,7 +2507,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-devserver"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "axum",
  "dunce",
@@ -2525,7 +2525,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-github"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "fastrand",
  "git2",
@@ -2540,7 +2540,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-impact"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "litcius-workspace",
  "serde",
@@ -2550,7 +2550,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-publish"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "litcius-impact",
  "litcius-si",
@@ -2562,7 +2562,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-shell"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "serde_json",
  "tauri",
@@ -2572,7 +2572,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-si"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "litcius-impact",
  "litcius-workspace",
@@ -2583,7 +2583,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-tex"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "litcius-app",
  "litcius-core",
@@ -2598,7 +2598,7 @@ dependencies = [
 
 [[package]]
 name = "litcius-workspace"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "jsonschema",
  "libc",

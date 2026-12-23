@@ -1,41 +1,55 @@
-# Adds the installers of a finished Installers run to a release that a person has
-# created for the same commit. Nothing is built again. Started by hand.
+# When a person publishes a release, adds the installers that the Installers
+# workflow has already built for its commit. Nothing is built again. It can also
+# be started by hand for a release whose files are missing.
 name: Release
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
-      run:
-        description: ID of the Installers run
-        required: true
       tag:
-        description: Tag of the release, for example v0.1.0-beta.1
+        description: Tag of the release, for example v0.2.0-beta.1
         required: true
 permissions:
   contents: write
   actions: read
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
 jobs:
   attach:
     runs-on: [self-hosted, Linux]
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - id: find
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = process.env.TAG;
+            const { data: commit } = await github.rest.repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: 'installers.yml', head_sha: commit.sha, status: 'success',
+            });
+            // a run for one system only is not a release
+            for (const run of data.workflow_runs) {
+              const { data: found } = await github.rest.actions.listWorkflowRunArtifacts({ ...context.repo, run_id: run.id });
+              const count = found.artifacts.filter((a) => a.name.startsWith('litcius-') && !a.expired).length;
+              if (count >= 6) return core.setOutput('run', run.id);
+            }
+            throw new Error(`no finished Installers run for all systems at ${commit.sha}`);
       - uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/installers
           pattern: litcius-*
           merge-multiple: true
-          run-id: ${{ inputs.run }}
+          run-id: ${{ steps.find.outputs.run }}
           github-token: ${{ github.token }}
       - uses: actions/github-script@v7
         env:
-          RUN: ${{ inputs.run }}
-          TAG: ${{ inputs.tag }}
           FOLDER: ${{ runner.temp }}/installers
         with:
           script: |
             const fs = require('fs'), path = require('path'), crypto = require('crypto');
-            const { RUN, TAG, FOLDER } = process.env;
-            if (!/^v[0-9A-Za-z.-]+$/.test(TAG)) throw new Error('not a version tag');
+            const { TAG, FOLDER } = process.env;
             const files = fs.readdirSync(FOLDER, { recursive: true, withFileTypes: true })
               .filter((f) => f.isFile()).map((f) => path.join(f.parentPath ?? f.path, f.name));
             // GitHub turns spaces into dots; do the same so that the sums match
@@ -43,11 +57,11 @@ jobs:
             if (!assets.length || new Set(assets.map((a) => a.name)).size !== assets.length) throw new Error('missing or clashing files');
             const sum = (d) => crypto.createHash('sha256').update(d).digest('hex');
             assets.push({ name: 'SHA256SUMS', data: Buffer.from(assets.map((a) => `${sum(a.data)}  ${a.name}\n`).join('')) });
-            const release = (await github.rest.repos.listReleases({ ...context.repo, per_page: 50 })).data
-              .find((r) => r.tag_name === TAG);
-            if (!release) throw new Error(`create the release ${TAG} first`);
-            const { data: run } = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: Number(RUN) });
-            if (run.head_sha !== release.target_commitish) throw new Error('the release is for another commit than the run');
+            const { data: release } = await github.rest.repos.getReleaseByTag({ ...context.repo, tag: TAG });
+            const present = new Set(release.assets.map((a) => a.name));
+            for (const a of assets) {
+              if (present.has(a.name)) throw new Error(`${a.name} is already there; nothing is replaced`);
+            }
             for (const a of assets) {
               await github.rest.repos.uploadReleaseAsset({ ...context.repo, release_id: release.id, name: a.name, data: a.data });
               core.info(`${a.name} ${a.data.length}`);
