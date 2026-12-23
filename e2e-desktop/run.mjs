@@ -90,6 +90,9 @@ const startedAt = Date.now();
 let current = 'start';
 // Set while a page is being torn down, by a reload or by closing.
 let leaving = false;
+// A reply to the previous page can still arrive shortly after a reload, on a slow machine.
+const LATE = 10_000;
+let reloadedAt = -Infinity;
 const journal = [];
 const env = {
   ...base, LITCIUS_TEST_GITHUB_API: githubApi, LITCIUS_TEST_GITHUB_GIT: githubGit, LITCIUS_DATA_DIR: data, LITCIUS_NO_OS_TRASH: '1',
@@ -107,7 +110,7 @@ for (const stream of [driver.stdout, driver.stderr]) {
         if (rest.trim()) journal.push(`${label} ${rest}`);
         rest = '';
       }
-      if (part && !rest) label = `[${((Date.now() - startedAt) / 1000).toFixed(2)}s, ${current}${leaving ? ', leaving' : ''}]`;
+      if (part && !rest) label = `[${((Date.now() - startedAt) / 1000).toFixed(2)}s, ${current}${leaving ? ', leaving' : Date.now() - reloadedAt < LATE ? ', reloaded' : ''}]`;
       rest += part;
     }
   });
@@ -152,7 +155,7 @@ async function keys(...sequence) {
 }
 
 /** Records CSP violations, errors and worker activity from here on. */
-const observe = () => js(`
+const observe = (late = 0) => js(`
   window.__seen = { problems: [], workers: [], replies: 0 };
   // Says which command a failed IPC request carried.
   const fetching = window.fetch;
@@ -160,7 +163,9 @@ const observe = () => js(`
     if (String(url).startsWith('ipc:')) console.log('litcius-ipc-failed ' + url + ' ' + e);
     throw e;
   });
-  const note = (kind, what) => window.__seen.problems.push(kind + ': ' + what);
+  const since = Date.now();
+  const late = (what) => arguments[0] && Date.now() - since < arguments[0] && what.startsWith("[TAURI] Couldn't find callback id");
+  const note = (kind, what) => { if (!late(what)) window.__seen.problems.push(kind + ': ' + what); };
   addEventListener('securitypolicyviolation', (e) => note('csp', e.violatedDirective + ' ' + e.blockedURI));
   addEventListener('error', (e) => note('error', e.message));
   addEventListener('unhandledrejection', (e) => note('rejection', String(e.reason) + ' @ ' + String(e.reason?.stack).slice(0, 600)));
@@ -176,7 +181,7 @@ const observe = () => js(`
       this.addEventListener('message', () => window.__seen.replies++);
       this.addEventListener('error', (e) => note('worker', e.message));
     }
-  };`);
+  };`, late);
 const problems = () => js('return window.__seen.problems');
 
 async function launch() {
@@ -211,7 +216,8 @@ const reload = async () => {
   await js('window.__stale = true; location.reload()');
   await until('the reload', () => js('return !window.__stale && !!document.querySelector("#recent")').catch(() => false));
   leaving = false;
-  await observe();
+  reloadedAt = Date.now();
+  await observe(LATE);
 };
 const onDisk = (text) => readFileSync(source, 'utf8').includes(text);
 /** Whether any file under the data directory holds `text`. */
@@ -484,11 +490,11 @@ try {
 
   // Notices about a request cut off by a page going away: that it failed (from
   // `observe`), that Tauri resends it, and that the reply reached the next page.
-  // Only these, only then.
-  const expected = (l) => l.includes(', leaving]') && (
+  // Only these, only then; the last one also just after a reload.
+  const expected = (l) => (l.includes(', leaving]') && (
     l.endsWith('CONSOLE LOG litcius-ipc-failed ipc://localhost/rpc TypeError: Load failed') ||
-    l.endsWith('CONSOLE WARN IPC custom protocol failed, Tauri will now use the postMessage interface instead TypeError: Load failed')
-    || /CONSOLE WARN \[TAURI\] Couldn't find callback id \d+\. This might happen when the app is reloaded while Rust is running an asynchronous operation\.$/.test(l));
+    l.endsWith('CONSOLE WARN IPC custom protocol failed, Tauri will now use the postMessage interface instead TypeError: Load failed')))
+    || (/, (leaving|reloaded)\]/.test(l) && /CONSOLE WARN \[TAURI\] Couldn't find callback id \d+\. This might happen when the app is reloaded while Rust is running an asynchronous operation\.$/.test(l));
   const logged = journal.filter((l) => !expected(l)).filter((l) => /Content Security Policy|Refused to|Uncaught|CONSOLE.*(ERROR|WARN)|Could not create web worker/i.test(l));
   assert.deepEqual(logged, [], 'webview console');
   console.log(`all passed; screenshots in ${shots}`);
