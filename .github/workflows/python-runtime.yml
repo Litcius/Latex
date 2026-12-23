@@ -3,15 +3,37 @@
 name: Python runtime
 on:
   workflow_dispatch:
+    inputs:
+      systems:
+        description: Windows and macOS use billed GitHub-hosted minutes
+        type: choice
+        options: [linux, windows, macos, all]
+        default: linux
 permissions:
   contents: read
 jobs:
+  linux:
+    if: inputs.systems == 'linux' || inputs.systems == 'all'
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash .github/scripts/in-docker.sh "$RUNNER_TEMP/out" <<'JOB'
+          python packaging/python/build.py --out ../litcius-runtime --cache /cache/python-runtime
+          cp -r ../litcius-runtime/report.json ../litcius-runtime/licences /out/
+          JOB
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-runtime-report-Linux
+          path: ${{ runner.temp }}/out/
   build:
+    if: inputs.systems != 'linux'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        os: ${{ fromJSON(inputs.systems == 'windows' && '["windows-latest"]' || inputs.systems == 'macos' && '["macos-latest"]' || '["windows-latest","macos-latest"]') }}
+    runs-on: ${{ fromJSON(vars[matrix.os == 'windows-latest' && 'RUNNER_WINDOWS' || 'RUNNER_MACOS'] || format('"{0}"', matrix.os)) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +44,6 @@ jobs:
         run: |
           if ! command -v zstd; then
             case "$RUNNER_OS" in
-              Linux) sudo apt-get update && sudo apt-get install -y zstd ;;
               macOS) brew install zstd ;;
               Windows) choco install zstandard -y ;;
             esac

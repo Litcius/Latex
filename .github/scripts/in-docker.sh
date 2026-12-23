@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Runs the script on stdin in a fresh container holding a copy of HEAD, on a
+# machine that also does other work: nothing of the host is mounted, no Docker
+# socket, not privileged, limited. What the script puts in /out is copied to the
+# folder given as the first argument.
+set -euo pipefail
+out=${1:-}
+ci=$(cd "$(dirname "$0")/../ci" && pwd)
+image="litcius-ci:$(sha256sum "$ci/Dockerfile" | cut -c1-12)-$(date +%Y%m)"
+
+# One heavy job on the machine at a time, also with several runners.
+exec 9>>/tmp/litcius-ci.lock
+flock 9
+# Left behind by a job that was killed.
+docker ps -aq --filter label=litcius-ci | xargs -r docker rm -f
+
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  docker images litcius-ci --format '{{.Repository}}:{{.Tag}}' | xargs -r docker rmi -f
+  free=$(df --output=avail -BG "$(docker info -f '{{.DockerRootDir}}')" | tail -1 | tr -dc 0-9)
+  if [ "$free" -lt 25 ]; then echo "only ${free} GB free for Docker"; exit 1; fi
+  docker build --pull --no-cache -t "$image" "$ci"
+fi
+
+name="litcius-ci-$$"
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+trap 'exit 130' INT TERM
+docker run -d --name "$name" --label litcius-ci --init \
+  --cpus 3 --memory 10g --memory-swap 10g --pids-limit 4096 --shm-size 1g \
+  --mount type=volume,source=litcius-ci-cache,target=/cache \
+  "$image" sleep 6h >/dev/null
+git archive HEAD | docker exec -i "$name" tar -x
+# A file, so that no command of the job can read the rest of it from stdin.
+{
+  cat <<'PRELUDE'
+set -euo pipefail
+# The caches are kept below 20 GB.
+if [ "$(du -sm /cache | cut -f1)" -gt 20000 ]; then rm -rf /cache/*; fi
+mkdir -p /cache/target && ln -s /cache/target target
+rm -rf target/release/bundle
+PRELUDE
+  cat
+} | docker exec -i "$name" sh -c 'cat > /tmp/job.sh'
+status=0
+docker exec "$name" bash /tmp/job.sh || status=$?
+if [ -n "$out" ]; then
+  mkdir -p "$out"
+  docker cp "$name:/out/." "$out"
+fi
+exit "$status"

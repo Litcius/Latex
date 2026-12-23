@@ -1,59 +1,119 @@
+# Linux runs on the organization's runner, inside a container; see
+# docs/development/runners.md. Windows and macOS run only when asked for.
 name: CI
 on:
+  # Not for changes to documentation alone.
   push:
+    paths-ignore: &docs ['**.md', 'docs/**', 'LICENSE']
   pull_request:
+    paths-ignore: *docs
+  workflow_dispatch:
+    inputs:
+      hosted:
+        description: Also test on GitHub-hosted machines (billed minutes)
+        type: choice
+        options: [none, windows, macos, both]
+        default: none
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-env:
-  TAURI_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
-  TEX_DEPS: latexmk biber lmodern texlive-latex-extra texlive-science texlive-pictures texlive-xetex texlive-luatex texlive-fonts-recommended texlive-bibtex-extra
 jobs:
   frontend:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # never a fork's code on our machine
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
-      - name: Data Analysis type check, unit tests and build
-        run: |
+      - run: |
+          bash .github/scripts/in-docker.sh <<'JOB'
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
           npx tsc --noEmit -p apps/data-analysis/tsconfig.json
           npx vitest run --config apps/data-analysis/vitest.config.ts
           npm run build:analysis
+          JOB
   rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # never a fork's code on our machine
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    timeout-minutes: 90
     steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash .github/scripts/in-docker.sh <<'JOB'
+          pip install --require-hashes -r worker/requirements.txt
+          export LITCIUS_PYTHON=/opt/venv/bin/python LITCIUS_REQUIRE_PYTHON=1
+          export LITCIUS_REQUIRE_TEX=1
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace --no-fail-fast
+          JOB
+  e2e:
+    # never a fork's code on our machine
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash .github/scripts/in-docker.sh <<'JOB'
+          pip install --require-hashes -r worker/requirements.txt
+          export LITCIUS_PYTHON=/opt/venv/bin/python LITCIUS_REQUIRE_PYTHON=1
+          npm ci
+          npx playwright install chromium
+          cargo build -p litcius-devserver
+          failed=0
+          npm run e2e || failed=1
+          npx playwright test -c apps/data-analysis/playwright.config.ts || failed=1
+          exit $failed
+          JOB
+  desktop:
+    # never a fork's code on our machine
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash .github/scripts/in-docker.sh "$RUNNER_TEMP/out" <<'JOB'
+          pip install --require-hashes -r worker/requirements.txt
+          export LITCIUS_PYTHON=/opt/venv/bin/python LITCIUS_REQUIRE_PYTHON=1
+          export SHOTS=/out/shots
+          npm ci
+          npm run build
+          cargo build -p litcius-devserver
+          cargo build --release -p litcius-tex --features webview-console,mock-github,tauri/custom-protocol
+          xvfb-run -a -s '-screen 0 1440x900x24' npm run e2e:desktop
+          # A debug build, which may use the interpreter in LITCIUS_PYTHON.
+          (cd apps/data-analysis/src-tauri && npx tauri build --debug --no-bundle)
+          xvfb-run -a -s '-screen 0 1440x900x24' node e2e-desktop/analysis.mjs
+          JOB
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-screenshots
+          path: ${{ runner.temp }}/out/shots
+  rust-windows:
+    if: (vars.RUNNER_WINDOWS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) || inputs.hosted == 'windows' || inputs.hosted == 'both'
+    runs-on: ${{ fromJSON(vars.RUNNER_WINDOWS || '"windows-latest"') }}
+    timeout-minutes: 60
+    steps: &rust
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.13' }
       - uses: Swatinem/rust-cache@v2
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $TAURI_DEPS $TEX_DEPS
-          echo LITCIUS_REQUIRE_TEX=1 >> "$GITHUB_ENV"
-      - &worker
-        name: Install the worker's requirements
+      - name: Install the worker's requirements
         shell: bash
         run: |
           python -m pip install --require-hashes -r worker/requirements.txt
           echo "LITCIUS_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
           echo LITCIUS_REQUIRE_PYTHON=1 >> "$GITHUB_ENV"
-      - if: runner.os == 'Linux'
-        run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
       - name: Repeat the sync tests to catch intermittent failures
@@ -66,70 +126,17 @@ jobs:
             cargo test -q -p litcius-devserver --test github
             echo "::endgroup::"
           done
-  e2e:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.13' }
-      - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $TEX_DEPS
-      - *worker
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: cargo build -p litcius-devserver
-      - run: npm run e2e
-      - run: npx playwright test -c apps/data-analysis/playwright.config.ts
-        # Also when the first suite failed, to see both.
-        if: ${{ !cancelled() }}
-  desktop:
-    runs-on: ubuntu-24.04
+  rust-macos:
+    if: (vars.RUNNER_MACOS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) || inputs.hosted == 'macos' || inputs.hosted == 'both'
+    runs-on: ${{ fromJSON(vars.RUNNER_MACOS || '"macos-latest"') }}
     timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.13' }
-      - uses: Swatinem/rust-cache@v2
-      - *worker
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $TAURI_DEPS $TEX_DEPS webkit2gtk-driver xvfb xauth xdotool dbus gnome-keyring libsecret-tools
-      - id: driver
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/tauri-driver
-          key: tauri-driver-${{ runner.os }}-2.2.0
-      - if: steps.driver.outputs.cache-hit != 'true'
-        run: cargo install tauri-driver --version 2.2.0 --locked
-      - run: npm ci
-      - run: npm run build
-      - run: cargo build -p litcius-devserver
-      - run: cargo build --release -p litcius-tex --features webview-console,mock-github,tauri/custom-protocol
-      - run: xvfb-run -a -s '-screen 0 1440x900x24' npm run e2e:desktop
-        env:
-          SHOTS: ${{ runner.temp }}/shots
-      # A debug build, which may use the interpreter in LITCIUS_PYTHON.
-      - run: npx tauri build --debug --no-bundle
-        working-directory: apps/data-analysis/src-tauri
-      - run: xvfb-run -a -s '-screen 0 1440x900x24' node e2e-desktop/analysis.mjs
-        env:
-          SHOTS: ${{ runner.temp }}/shots
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-screenshots
-          path: ${{ runner.temp }}/shots
+    steps: *rust
   windows-tex:
-    runs-on: windows-latest
+    if: (vars.RUNNER_WINDOWS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) || inputs.hosted == 'windows' || inputs.hosted == 'both'
+    runs-on: ${{ fromJSON(vars.RUNNER_WINDOWS || '"windows-latest"') }}
     timeout-minutes: 60
     env:
       TEXLIVE_YEAR: '2026'
-      TEXDIR: C:/texlive-ci
       TEX_PACKAGES: >-
         latexmk biber synctex makeindex collection-latexrecommended
         collection-latexextra collection-fontsrecommended collection-mathscience
@@ -137,16 +144,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+      # In the runner's tool folder, where a self-hosted machine keeps it.
       - id: key
         shell: bash
-        run: echo "key=texlive-windows-v2-$TEXLIVE_YEAR-$(echo "$TEX_PACKAGES" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: |
+          key="texlive-windows-v3-$TEXLIVE_YEAR-$(echo "$TEX_PACKAGES" | sha256sum | cut -c1-16)"
+          dir="$(cygpath -m "$RUNNER_TOOL_CACHE")/texlive-ci"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "TEXDIR=$dir" >> "$GITHUB_ENV"
+          if [ -f "$dir/litcius-$key" ]; then
+            echo present=true >> "$GITHUB_OUTPUT"
+          else
+            rm -rf "$dir"
+          fi
       - id: texlive
+        if: steps.key.outputs.present != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.TEXDIR }}
           key: ${{ steps.key.outputs.key }}
       - name: Install TeX Live
-        if: steps.texlive.outputs.cache-hit != 'true'
+        if: steps.key.outputs.present != 'true' && steps.texlive.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -191,7 +209,9 @@ jobs:
             *) echo "TEXMFSYSVAR is $sysvar, outside $TEXDIR"; exit 1 ;;
           esac
       # Only an installation that passed is kept.
-      - if: steps.texlive.outputs.cache-hit != 'true'
+      - shell: bash
+        run: touch "$TEXDIR/litcius-${{ steps.key.outputs.key }}"
+      - if: steps.key.outputs.present != 'true' && steps.texlive.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.TEXDIR }}

@@ -1,0 +1,74 @@
+# CI runners
+
+Linux jobs run on the organization's self-hosted runner, inside a container.
+There is no self-hosted Windows or macOS machine yet, so those jobs run on
+GitHub-hosted ones, **only when started by hand**, because they are billed.
+
+| Workflow       | On push and pull request | By hand                                   |
+| -------------- | ------------------------ | ----------------------------------------- |
+| CI, Worker     | Linux                    | "Run workflow", choose `windows`, `macos` or `both` |
+| Installers     | never                    | choose `linux`, `windows`, `macos` or `all` |
+| Python runtime | never                    | choose `linux`, `windows`, `macos` or `all` |
+
+A push or pull request that changes only Markdown, `docs/` or `LICENSE` does not
+start CI. "Release" makes a draft from a finished Installers run.
+
+## Variables
+
+Set under Settings, Secrets and variables, Actions, Variables. The value is
+**JSON**: a label with its quotes, or a list of labels that must all match.
+
+| Variable         | Unset                                             |
+| ---------------- | ------------------------------------------------- |
+| `RUNNER_LINUX`   | `["self-hosted","Linux"]`                         |
+| `RUNNER_WINDOWS` | hosted `windows-latest`, and only by hand         |
+| `RUNNER_MACOS`   | hosted `macos-latest`, and only by hand           |
+
+When the organization adds a Windows or macOS runner, set its variable, for
+example `["self-hosted","Windows"]`. CI and Worker then run that system on every
+push.
+
+## The Linux machine
+
+It may also serve other things, so jobs install nothing on it. It needs only the
+Actions runner, Git, and Docker usable by the runner's account.
+`.github/scripts/in-docker.sh` then:
+
+- builds `.github/ci/Dockerfile` once and keeps it in the local Docker cache (it
+  is built again when the file changes and once a month; it needs 25 GB free);
+- runs the job on a copy of the checked-out commit in a new container with 3 CPUs
+  and 10 GB of memory, not privileged, with no host folder and no Docker socket,
+  and as a user other than root;
+- keeps downloads and build output in the volume `litcius-ci-cache`, which is
+  emptied when it passes 20 GB;
+- lets one job run at a time and removes the container afterwards, so nothing
+  root-owned is left in the runner's workspace.
+
+Docker's build cache grows with each rebuild. The script does not prune it,
+since other things on the machine may use it.
+
+The first run builds the image and takes much longer than later ones.
+
+## Windows and macOS runners, when added
+
+Stable Rust through rustup with `clippy`, Git, and on Windows Visual Studio Build
+Tools (C++), the WebView2 runtime, PowerShell 7 and `zstd` (or administrator
+rights for `choco`). Node and Python are fetched by the setup actions. Use an
+account of its own without the Litcius applications: installer jobs install and
+uninstall them. TeX Live is kept in the runner's tool cache, whose path must not
+contain spaces. Checkout cleans the workspace for each job.
+
+## Security rule
+
+**Code from a fork must never run on a self-hosted machine.** Access to Docker is
+as good as root on the host, and the container is a fence, not a guarantee.
+
+The workflows skip fork pull requests. That alone is not enough: a pull request
+runs its own copy of the workflow files and can remove the condition. Set all of
+these in the organization:
+
+1. Keep the runner group limited to this repository (and, if the repository ever
+   becomes public, to selected workflows of `main` and tags).
+2. Under Actions, General, require approval for workflows from all outside
+   collaborators, and read `.github/` in a pull request before approving.
+3. Keep no credentials or signing keys readable by the runner's account.

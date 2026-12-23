@@ -97,12 +97,21 @@ const env = {
 };
 const PORT = 4500 + (process.pid % 1000) * 2;
 const driver = spawn(driverBin, ['--port', String(PORT), '--native-port', String(PORT + 1)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-for (const stream of [driver.stdout, driver.stderr]) stream.on('data', (chunk) => {
-  output += chunk;
-  for (const line of String(chunk).split('\n')) {
-    if (line.trim()) journal.push(`[${((Date.now() - startedAt) / 1000).toFixed(2)}s, ${current}${leaving ? ', leaving' : ''}] ${line}`);
-  }
-});
+for (const stream of [driver.stdout, driver.stderr]) {
+  // A chunk may end in the middle of a line, which is labelled where it began.
+  let rest = '', label = '';
+  stream.on('data', (chunk) => {
+    output += chunk;
+    for (const [i, part] of String(chunk).split('\n').entries()) {
+      if (i > 0) {
+        if (rest.trim()) journal.push(`${label} ${rest}`);
+        rest = '';
+      }
+      if (part && !rest) label = `[${((Date.now() - startedAt) / 1000).toFixed(2)}s, ${current}${leaving ? ', leaving' : ''}]`;
+      rest += part;
+    }
+  });
+}
 
 async function wire(method, path, body) {
   const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
@@ -473,9 +482,11 @@ try {
     await endSession();
   });
 
-  // Tauri's own notices about a request cut off by a page going away: that it
-  // resends it, and that the reply reached the next page. Only these, only then.
+  // Notices about a request cut off by a page going away: that it failed (from
+  // `observe`), that Tauri resends it, and that the reply reached the next page.
+  // Only these, only then.
   const expected = (l) => l.includes(', leaving]') && (
+    l.endsWith('CONSOLE LOG litcius-ipc-failed ipc://localhost/rpc TypeError: Load failed') ||
     l.endsWith('CONSOLE WARN IPC custom protocol failed, Tauri will now use the postMessage interface instead TypeError: Load failed')
     || /CONSOLE WARN \[TAURI\] Couldn't find callback id \d+\. This might happen when the app is reloaded while Rust is running an asynchronous operation\.$/.test(l));
   const logged = journal.filter((l) => !expected(l)).filter((l) => /Content Security Policy|Refused to|Uncaught|CONSOLE.*(ERROR|WARN)|Could not create web worker/i.test(l));

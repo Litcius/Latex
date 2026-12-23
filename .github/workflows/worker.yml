@@ -1,9 +1,17 @@
+# Linux on the organization's runner; Windows and macOS only when asked for.
 name: Worker
 on:
   push:
     paths: ['worker/**', 'protocol/**', '.github/workflows/worker.yml']
   pull_request:
     paths: ['worker/**', 'protocol/**', '.github/workflows/worker.yml']
+  workflow_dispatch:
+    inputs:
+      hosted:
+        description: Also test on GitHub-hosted machines (billed minutes)
+        type: choice
+        options: [none, windows, macos, both]
+        default: none
 permissions:
   contents: read
 concurrency:
@@ -11,27 +19,41 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # never a fork's code on our machine
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash .github/scripts/in-docker.sh <<'JOB'
+          export LITCIUS_REQUIRE_HANGUL=1 LITCIUS_REQUIRE_TEX=1 PYTHONDONTWRITEBYTECODE=1
+          pip install --require-hashes -r worker/requirements-dev.txt
+          # Includes the golden output hashes, which must be the same on all three systems.
+          python -m pytest -v worker/tests
+          JOB
+  windows:
+    if: (vars.RUNNER_WINDOWS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) || inputs.hosted == 'windows' || inputs.hosted == 'both'
+    runs-on: ${{ fromJSON(vars.RUNNER_WINDOWS || '"windows-latest"') }}
     timeout-minutes: 20
     env:
       LITCIUS_REQUIRE_HANGUL: '1'
       PYTHONDONTWRITEBYTECODE: '1'
-    steps:
+    steps: &steps
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: worker/requirements-dev.txt
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-nanum texlive-latex-recommended texlive-pictures
-          echo LITCIUS_REQUIRE_TEX=1 >> "$GITHUB_ENV"
       - run: python -m pip install --require-hashes -r worker/requirements-dev.txt
       # Includes the golden output hashes, which must be the same on all three systems.
       - run: python -m pytest -v worker/tests
+  macos:
+    if: (vars.RUNNER_MACOS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) || inputs.hosted == 'macos' || inputs.hosted == 'both'
+    runs-on: ${{ fromJSON(vars.RUNNER_MACOS || '"macos-latest"') }}
+    timeout-minutes: 20
+    env:
+      LITCIUS_REQUIRE_HANGUL: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps: *steps

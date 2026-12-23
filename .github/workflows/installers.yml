@@ -1,5 +1,5 @@
-# Unsigned installers, kept as workflow artifacts. A tag v* also puts them in a
-# draft prerelease with the notes of docs/releases/<tag>.md; a person publishes it.
+# Unsigned installers, kept as workflow artifacts. Run by hand; release.yml puts
+# those of a finished run in a draft prerelease.
 # Two separate applications, two separate installers: Litcius TeX, which has no
 # Python, and Litcius Data Analysis, which ships its own.
 #
@@ -10,42 +10,103 @@
 # file of the Python runtime (build.py lists them, inside out, in
 # macos-sign.txt) must first be signed with the same identity and the hardened
 # runtime, before `tauri build`.
+# Self-hosted runners; see docs/development/runners.md.
 name: Installers
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
+    inputs:
+      systems:
+        description: Windows and macOS use billed GitHub-hosted minutes
+        type: choice
+        options: [linux, windows, macos, all]
+        default: linux
 permissions:
   contents: read
-env:
-  # linuxdeploy's strip cannot read current system libraries.
-  NO_STRIP: 'true'
 jobs:
+  tex-linux:
+    if: inputs.systems == 'linux' || inputs.systems == 'all'
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash .github/scripts/in-docker.sh "$RUNNER_TEMP/out" <<'JOB'
+          npm ci
+          # Never add test features here (mock-github, webview-console).
+          (cd src-tauri && npx tauri build --bundles deb,appimage)
+          if dpkg-deb -c target/release/bundle/deb/*.deb | grep -i python; then
+            echo 'Litcius TeX must not contain Python'; exit 1
+          fi
+          sudo apt-get update
+          sudo apt-get install -y ./target/release/bundle/deb/*.deb
+          test "$(dpkg-query -W -f='${Package}' litcius-tex)" = litcius-tex
+          cat > smoke.sh <<'SMOKE'
+          "$1" > smoke.log 2>&1 &
+          app=$!
+          sleep 10
+          kill -0 "$app" || { cat smoke.log; exit 1; }
+          kill "$app"
+          SMOKE
+          xvfb-run -a bash smoke.sh litcius-tex
+          chmod +x target/release/bundle/appimage/*.AppImage
+          xvfb-run -a bash smoke.sh target/release/bundle/appimage/*.AppImage
+          cp target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage /out/
+          JOB
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litcius-tex-Linux
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/
+  data-analysis-linux:
+    if: inputs.systems == 'linux' || inputs.systems == 'all'
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash .github/scripts/in-docker.sh "$RUNNER_TEMP/out" <<'JOB'
+          # Beside the repository, where tauri.runtime.conf.json expects it.
+          python packaging/python/build.py --out ../litcius-runtime --cache /cache/python-runtime
+          npm ci
+          # No AppImage: linuxdeploy fails on the bundled Python.
+          (cd apps/data-analysis/src-tauri && npx tauri build --config tauri.runtime.conf.json --bundles deb)
+          sudo apt-get update
+          sudo apt-get install -y ./target/release/bundle/deb/*.deb
+          test "$(dpkg-query -W -f='${Package}' litcius-data-analysis)" = litcius-data-analysis
+          cat > smoke.sh <<'SMOKE'
+          timeout 180 "$1" --check-runtime | tee check.json
+          test "${PIPESTATUS[0]}" = 0
+          grep -q '"source":"bundled"' check.json
+          "$1" > smoke.log 2>&1 &
+          app=$!
+          sleep 10
+          kill -0 "$app" || { cat smoke.log; exit 1; }
+          kill "$app"
+          SMOKE
+          xvfb-run -a bash -e smoke.sh litcius-data-analysis
+          cp target/release/bundle/deb/*.deb /out/
+          JOB
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litcius-data-analysis-Linux
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/
   tex:
+    if: inputs.systems != 'linux'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            bundles: nsis
-          - os: macos-latest
-            bundles: dmg
-          - os: ubuntu-24.04
-            bundles: deb,appimage
-    runs-on: ${{ matrix.os }}
+        os: ${{ fromJSON(inputs.systems == 'windows' && '["windows-latest"]' || inputs.systems == 'macos' && '["macos-latest"]' || '["windows-latest","macos-latest"]') }}
+    runs-on: ${{ fromJSON(vars[matrix.os == 'windows-latest' && 'RUNNER_WINDOWS' || 'RUNNER_MACOS'] || format('"{0}"', matrix.os)) }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - uses: Swatinem/rust-cache@v2
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev xvfb xauth patchelf xdg-utils file
       - run: npm ci
       # Never add test features here (mock-github, webview-console).
-      - run: npx tauri build --bundles ${{ matrix.bundles }}
+      - run: npx tauri build --bundles ${{ matrix.os == 'windows-latest' && 'nsis' || 'dmg' }}
         working-directory: src-tauri
       - name: Smoke test the NSIS installer
         if: runner.os == 'Windows'
@@ -61,24 +122,16 @@ jobs:
           Start-Sleep -Seconds 10
           if ($app.HasExited) { throw "the application exited with $($app.ExitCode)" }
           Stop-Process -Id $app.Id -Force
-      - name: Smoke test the Debian package and the AppImage
-        if: runner.os == 'Linux'
+      - name: Uninstall the NSIS installation
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
         run: |
-          if dpkg-deb -c target/release/bundle/deb/*.deb | grep -i python; then
-            echo 'Litcius TeX must not contain Python'; exit 1
-          fi
-          sudo apt-get install -y ./target/release/bundle/deb/*.deb
-          test "$(dpkg-query -W -f='${Package}' litcius-tex)" = litcius-tex
-          cat > smoke.sh <<'SMOKE'
-          "$1" > smoke.log 2>&1 &
-          app=$!
-          sleep 10
-          kill -0 "$app" || { cat smoke.log; exit 1; }
-          kill "$app"
-          SMOKE
-          xvfb-run -a bash smoke.sh litcius-tex
-          chmod +x target/release/bundle/appimage/*.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a bash smoke.sh target/release/bundle/appimage/*.AppImage
+          $folder = "$env:LOCALAPPDATA\Litcius TeX"
+          if (-not (Test-Path "$folder\uninstall.exe")) { exit 0 }
+          Get-Process | Where-Object { $_.Path -like "$folder\*" } | Stop-Process -Force
+          # With _? the uninstaller finishes before it returns, and stays behind.
+          Start-Process "$folder\uninstall.exe" -ArgumentList '/S', "_?=$folder" -Wait
+          Remove-Item $folder -Recurse -Force
       - uses: actions/upload-artifact@v4
         with:
           name: litcius-tex-${{ runner.os }}
@@ -86,22 +139,14 @@ jobs:
           path: |
             target/release/bundle/nsis/*-setup.exe
             target/release/bundle/dmg/*.dmg
-            target/release/bundle/deb/*.deb
-            target/release/bundle/appimage/*.AppImage
 
   data-analysis:
+    if: inputs.systems != 'linux'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            bundles: nsis
-          - os: macos-latest
-            bundles: dmg
-          - os: ubuntu-24.04
-            # linuxdeploy fails on the bundled Python, so no AppImage
-            bundles: deb
-    runs-on: ${{ matrix.os }}
+        os: ${{ fromJSON(inputs.systems == 'windows' && '["windows-latest"]' || inputs.systems == 'macos' && '["macos-latest"]' || '["windows-latest","macos-latest"]') }}
+    runs-on: ${{ fromJSON(vars[matrix.os == 'windows-latest' && 'RUNNER_WINDOWS' || 'RUNNER_MACOS'] || format('"{0}"', matrix.os)) }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -110,10 +155,6 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.13' }
       - uses: Swatinem/rust-cache@v2
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev xvfb xauth patchelf xdg-utils file zstd
       # build.py needs zstd; install it if an image ever stops shipping it.
       - shell: bash
         run: |
@@ -129,7 +170,7 @@ jobs:
         shell: bash
         run: python packaging/python/build.py --out ../litcius-runtime
       - run: npm ci
-      - run: npx tauri build --config tauri.runtime.conf.json --bundles ${{ matrix.bundles }}
+      - run: npx tauri build --config tauri.runtime.conf.json --bundles ${{ matrix.os == 'windows-latest' && 'nsis' || 'dmg' }}
         working-directory: apps/data-analysis/src-tauri
       # `--check-runtime` starts the bundled worker as the application does and
       # succeeds only if it answers its handshake.
@@ -153,22 +194,16 @@ jobs:
           Start-Sleep -Seconds 10
           if ($app.HasExited) { throw "the application exited with $($app.ExitCode)" }
           Stop-Process -Id $app.Id -Force
-      - name: Smoke test the Debian package
-        if: runner.os == 'Linux'
+      - name: Uninstall the NSIS installation
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
         run: |
-          sudo apt-get install -y ./target/release/bundle/deb/*.deb
-          test "$(dpkg-query -W -f='${Package}' litcius-data-analysis)" = litcius-data-analysis
-          cat > smoke.sh <<'SMOKE'
-          timeout 180 "$1" --check-runtime | tee check.json
-          test "${PIPESTATUS[0]}" = 0
-          grep -q '"source":"bundled"' check.json
-          "$1" > smoke.log 2>&1 &
-          app=$!
-          sleep 10
-          kill -0 "$app" || { cat smoke.log; exit 1; }
-          kill "$app"
-          SMOKE
-          xvfb-run -a bash -e smoke.sh litcius-data-analysis
+          $folder = "$env:LOCALAPPDATA\Litcius Data Analysis"
+          if (-not (Test-Path "$folder\uninstall.exe")) { exit 0 }
+          Get-Process | Where-Object { $_.Path -like "$folder\*" } | Stop-Process -Force
+          # With _? the uninstaller finishes before it returns, and stays behind.
+          Start-Process "$folder\uninstall.exe" -ArgumentList '/S', "_?=$folder" -Wait
+          Remove-Item $folder -Recurse -Force
       - uses: actions/upload-artifact@v4
         with:
           name: litcius-data-analysis-${{ runner.os }}
@@ -176,26 +211,3 @@ jobs:
           path: |
             target/release/bundle/nsis/*-setup.exe
             target/release/bundle/dmg/*.dmg
-            target/release/bundle/deb/*.deb
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tex, data-analysis]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { path: artifacts, pattern: litcius-* }
-      - run: |
-          mkdir files
-          find artifacts -type f -exec mv -n -t files {} +
-          test -z "$(find artifacts -type f)"
-          # GitHub turns spaces in names into dots; do it first so the sums match
-          for f in files/*\ *; do [ -e "$f" ] && mv -n "$f" "${f// /.}"; done
-          (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
-          gh release create "$TAG" --verify-tag --draft --prerelease --title "Litcius ${TAG#v}" --notes-file "docs/releases/$TAG.md" files/*
