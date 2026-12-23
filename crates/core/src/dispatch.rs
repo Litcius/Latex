@@ -71,6 +71,10 @@ args!(SnapFile {
     id: String,
     path: String
 });
+args!(Report {
+    dest: String,
+    text: String
+});
 args!(Snap {
     project_id: String,
     id: String
@@ -218,6 +222,10 @@ impl Core {
                 out(self.recovery_discard(&a.project_id, &a.path)?)
             }
             "toolchainDetect" => out(toolchain::detect()),
+            "reportSave" => {
+                let a: Report = parse(args)?;
+                out(self.report_save(&a.dest, &a.text)?)
+            }
             "buildRun" => {
                 let a: Id = parse(args)?;
                 out(self.build_run(&a.project_id)?)

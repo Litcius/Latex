@@ -98,6 +98,7 @@ export interface Operations extends ResearchOperations, ResearchRecoveryOperatio
   recoveryList: [P, RecoveryEntry[]];
   recoveryDiscard: [PP, null];
   toolchainDetect: [Record<string, never>, Toolchain];
+  reportSave: [{ dest: string; text: string }, null];
   buildRun: [P, BuildResult];
   buildCancel: [P, null];
   buildReadPdf: [P, { base64: string; rev: Rev }];

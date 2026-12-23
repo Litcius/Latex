@@ -197,6 +197,7 @@ export class MemoryBackend implements Backend {
       throw new BackendError('notFound', 'No PDF yet');
     },
     buildExportPdf: () => null,
+    reportSave: () => null,
     buildClean: () => null,
     buildStandalone: () => ({ base64: btoa('%PDF-1.4'), log: '' }),
     synctexForward: () => [],

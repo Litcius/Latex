@@ -780,6 +780,21 @@ impl Core {
         fsops::atomic_write(&absolute(dest)?, &self.last_pdf(id)?)
     }
 
+    /// Writes the text of a problem report to the file the user chose.
+    pub fn report_save(&self, dest: &str, text: &str) -> Result<()> {
+        let dest = absolute(dest)?;
+        if !dest
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+            || text.len() > 1_000_000
+        {
+            return Err(CoreError::invalid_input(
+                "a report is a .txt file of at most 1 MB",
+            ));
+        }
+        fsops::atomic_write(&dest, text.as_bytes())
+    }
+
     pub fn build_clean(&self, id: &str) -> Result<()> {
         let p = self.project(id)?;
         lock(&p.cancel).store(true, Ordering::SeqCst);

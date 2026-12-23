@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { chordOf, runChord } from '../commands/keybindings';
 import { BuildConfigDialog, ToolchainDialog } from '../features/build';
+import { ReportDialog } from '../features/report/ReportDialog';
 import { CommandPalette, QuickOpen } from '../features/palette';
 import { SettingsDialog, ShortcutsDialog } from '../features/settings';
 import { ImportZipDialog, NewProjectDialog, Welcome } from '../features/welcome';
@@ -45,6 +46,7 @@ function Dialogs() {
     case 'importZip': return <ImportZipDialog />;
     case 'buildConfig': return hasProject ? <BuildConfigDialog /> : null;
     case 'toolchain': return <ToolchainDialog />;
+    case 'report': return <ReportDialog />;
     case 'settings': return <SettingsDialog />;
     case 'shortcuts': return <ShortcutsDialog />;
     case 'palette': return <CommandPalette />;

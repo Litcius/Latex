@@ -19,8 +19,9 @@ For measurement data, figures and numbers computed from it, see the
 2. **Litcius TeX.** There is no published release yet. Use an unsigned installer from
    the project's *Installers* workflow, or build from source with `npm ci` and
    `npx tauri build`.
-3. Restart the application after installing TeX. **Check TeX installation** in the
-   command palette (Ctrl+Shift+P, Cmd on macOS) shows what was found.
+3. If TeX is missing, the start screen says so. After installing it choose
+   **Check again**; a restart is needed only if it was installed in an unusual folder.
+   **Check TeX installation** shows what was found.
 
 The interface is in English or Korean. It follows the system language; change it
 in **Settings**.

@@ -11,6 +11,7 @@ import { Button } from '../../ui/controls';
 import { Icon, type IconName } from '../../ui/icons';
 import { Account } from '../github';
 import { ImportZipDialog, NewProjectDialog } from './ProjectDialogs';
+import { TexNeeded } from '../build';
 import { t } from '../../i18n';
 
 export async function openFolder(): Promise<void> {
@@ -57,6 +58,7 @@ export function Welcome() {
           <h1>Litcius <span>TeX</span></h1>
           <p className="hint">{t('LaTeX writing and typesetting on your own computer. No account or network needed.')}</p>
         </header>
+        <TexNeeded />
         <div className="welcome-columns">
           <section aria-labelledby="start">
             <h2 id="start">{t('Start')}</h2>
@@ -86,6 +88,7 @@ export function Welcome() {
         <footer className="welcome-footer">
           <Button tone="quiet" icon="gear" onClick={() => open('settings')}>{t('Settings')}</Button>
           <Button tone="quiet" icon="info" onClick={() => open('toolchain')}>{t('Check TeX installation')}</Button>
+          <Button tone="quiet" icon="warning" onClick={() => open('report')}>{t('Report a problem')}</Button>
           <span className="hint"><kbd>{labelFor(palette)}</kbd>{' '}{t('all commands')}</span>
         </footer>
       </div>

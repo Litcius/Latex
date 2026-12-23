@@ -4,7 +4,7 @@ use litcius_core::{Core, CoreOptions};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const CORE: [&str; 36] = [
+const CORE: [&str; 37] = [
     "buildStandalone",
     "projectOpen",
     "projectCreate",
@@ -33,6 +33,7 @@ const CORE: [&str; 36] = [
     "recoveryList",
     "recoveryDiscard",
     "toolchainDetect",
+    "reportSave",
     "buildRun",
     "buildCancel",
     "buildReadPdf",

@@ -40,7 +40,9 @@ export function PdfPane() {
             <>
               <span className="layout-mode" role="group" aria-label={t('PDF mode')}>
                 <Button aria-pressed={!editing} onClick={() => setLayoutMode('view')}>{t('View|mode')}</Button>
-                <Button aria-pressed={editing} onClick={() => setLayoutMode('edit')}>{t('Layout edit')}</Button>
+                <Button aria-pressed={editing} onClick={() => setLayoutMode('edit')}>
+                  {t('Layout edit')} <span className="layout-experimental">{t('Experimental')}</span>
+                </Button>
               </span>
               <IconButton icon="syncForward" label={t('Show cursor position in PDF')} onClick={() => void syncForward()} />
               <IconButton
@@ -58,7 +60,14 @@ export function PdfPane() {
           <Button tone="primary" icon="play" disabled={running} onClick={() => void compile()}>{t('Compile document')}</Button>
         </div>
       )}
-      {pdf && editing && <LayoutPanel />}
+      {pdf && editing && (
+        <>
+          <p className="banner banner-warning" role="note">
+            {t('Layout edit is experimental. Check the source and the PDF after each change.')}
+          </p>
+          <LayoutPanel />
+        </>
+      )}
     </section>
   );
 }

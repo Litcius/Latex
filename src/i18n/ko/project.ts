@@ -37,8 +37,6 @@ export const project = {
   'No problems.': '문제가 없습니다.',
   'The build {status}. See the compiler log.': '빌드 {status}. 컴파일러 로그를 확인하세요.',
   'Windows': 'Windows',
-  'Install TeX Live (tug.org/texlive) or MiKTeX (miktex.org). latexmk also needs Perl, for example Strawberry Perl. Then restart Litcius TeX.': 'TeX Live(tug.org/texlive) 또는 MiKTeX(miktex.org)를 설치하세요. latexmk에는 Strawberry Perl 같은 Perl도 필요합니다. 설치 후 Litcius TeX를 다시 시작하세요.',
-  'Install MacTeX (tug.org/mactex), or run “brew install --cask mactex-no-gui”. Then restart Litcius TeX.': 'MacTeX(tug.org/mactex)를 설치하거나 “brew install --cask mactex-no-gui”를 실행하세요. 설치 후 Litcius TeX를 다시 시작하세요.',
   'Linux': 'Linux',
   'Install TeX Live from your distribution, for example “sudo apt install texlive-full latexmk” or “sudo dnf install texlive-scheme-full latexmk”.': '배포판의 TeX Live를 설치하세요. 예: “sudo apt install texlive-full latexmk” 또는 “sudo dnf install texlive-scheme-full latexmk”.',
   'TeX installation': 'TeX 설치',

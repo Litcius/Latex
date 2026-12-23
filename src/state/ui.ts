@@ -12,7 +12,7 @@ export interface Question {
 }
 export type DialogId =
   | 'newProject' | 'importZip' | 'buildConfig' | 'toolchain' | 'settings' | 'shortcuts' | 'palette' | 'quickOpen'
-  | 'githubConnect' | 'syncConflicts' | 'stats';
+  | 'githubConnect' | 'syncConflicts' | 'stats' | 'report';
 export type SidebarView = 'files' | 'outline' | 'search' | 'check' | 'snapshots' | 'history' | 'references' | 'symbols' | 'research' | 'claims';
 export type BottomView = 'problems' | 'log';
 export type ViewMode = 'source' | 'visual' | 'split';
@@ -40,6 +40,8 @@ interface UiState extends Layout {
   dialog: DialogId | null;
   questions: Question[];
   toasts: Toast[];
+  /** the latest error shown, for a problem report */
+  lastError: string | null;
   openDialog: (d: DialogId | null) => void;
   setLayout: (patch: Partial<Layout>) => void;
   toggleFocusMode: () => void;
@@ -55,6 +57,7 @@ export const useUi = create<UiState>()((set, get) => ({
   dialog: null,
   questions: [],
   toasts: [],
+  lastError: null,
   openDialog: (dialog) => set({ dialog }),
   setLayout: (patch) => {
     set(patch.mode && patch.mode !== 'split' ? { ...patch, editor: patch.mode } : patch);
@@ -64,6 +67,7 @@ export const useUi = create<UiState>()((set, get) => ({
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
   notify: (text, tone = 'info') => {
     const id = ++toastId;
+    if (tone === 'error') set({ lastError: text });
     set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, tone }] }));
     setTimeout(() => get().dismiss(id), tone === 'error' ? 9000 : 4000);
   },
