@@ -192,7 +192,7 @@ fn coloured(ppm: &[u8], rgb: [u8; 3]) -> Option<([f64; 4], f64)> {
     let width: usize = size.split(' ').next().unwrap().parse().unwrap();
     parts.next();
     let (mut b, mut count) = ([usize::MAX, usize::MAX, 0, 0], 0);
-    for (i, pixel) in parts.next().unwrap().chunks_exact(3).enumerate() {
+    for (i, pixel) in parts.next().unwrap().as_chunks::<3>().0.iter().enumerate() {
         if pixel.iter().zip(rgb).all(|(a, e)| a.abs_diff(e) < 40) {
             let (x, y) = (i % width, i / width);
             b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
