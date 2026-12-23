@@ -9,7 +9,8 @@ import { model } from './ko/model';
 import { project } from './ko/project';
 import { research, researchBackend } from './ko/research';
 import { publication, publicationBackend } from './ko/publication';
+import { readiness, readinessBackend } from './ko/readiness';
 import { si, siBackend } from './ko/si';
 import { visual } from './ko/visual';
 
-export const ko = { ...app, ...project, ...builders, ...academic, ...github, ...visual, ...research, ...researchBackend, ...claims, ...claimsBackend, ...model, ...commandDocs, ...layout, ...si, ...siBackend, ...publication, ...publicationBackend };
+export const ko = { ...app, ...project, ...builders, ...academic, ...github, ...visual, ...research, ...researchBackend, ...claims, ...claimsBackend, ...model, ...commandDocs, ...layout, ...si, ...siBackend, ...publication, ...publicationBackend, ...readiness, ...readinessBackend };

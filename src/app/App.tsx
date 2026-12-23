@@ -54,6 +54,7 @@ function Dialogs() {
     case 'stats': return hasProject ? <Suspense fallback={null}><StatsDialog /></Suspense> : null;
     case 'si':
     case 'publication':
+    case 'readiness':
     case 'githubConnect':
     case 'syncConflicts':
       return hasProject ? <Suspense fallback={null}><ProjectDialogs dialog={dialog} /></Suspense> : null;

@@ -128,6 +128,50 @@ block. If a marker is deleted, the claim asks you to restore it; nothing is move
 by itself. Undoing a new link removes the markers but not the record, which the
 list then shows with **Remove the leftover record**.
 
+## Preparing a publication
+
+These need a research workspace and are buttons in the **Research artifacts**
+panel (also in the command palette).
+
+### Supporting Information
+
+**Supporting Information…** writes `supplementary/si.tex` from what the workspace
+records. Choose the sections, their order and their results, look with
+**Preview**, then **Generate**. What is not recorded is listed for you and never
+filled in. Write your own text after a section; it is kept. A section you edited
+stays as it is unless you choose to replace it. **Compile it** shows the PDF of
+this document without changing your main document. A project opened in a
+subfolder of the workspace cannot compile it.
+
+Limits: data listings, spectra, simulation results and scripts are not covered,
+and it is not updated by itself when data change.
+
+### Publication snapshots
+
+**Publication snapshots…** records the manuscript, data and results under a name,
+for example at submission. **Verify** compares the files with the record,
+**Restore** writes a copy into a new folder, and your workspace is not changed.
+
+Limits: unsaved text is not included. Data kept by hash only, and very large
+files, are not in the snapshot, so reproducing needs the originals. Verification
+finds accidental changes and most edits; it is not proof against tampering.
+
+### Comparing
+
+Open a snapshot and choose **Show differences**, against the workspace now or
+another snapshot. It lists changed data, processing, values, files, claims and
+software, with the recorded cause where there is one. It says what changed, not
+whether a result is right. Figures are not compared by sight, and table rows are
+compared by position.
+
+### Check before submitting
+
+**Check before submitting…** lists errors, warnings and information, such as
+out-of-date results, broken references, unresolved citations and claims to
+review, and takes you to the place. It compiles nothing, checks units only for
+being present and cannot judge the science. No error does not mean the work is
+right.
+
 ## GitHub sync and conflicts
 
 Optional. Sign in under **Settings** with the code shown, or with a personal access

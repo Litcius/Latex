@@ -582,7 +582,9 @@ impl Core {
             paths::check_relative(doc)?;
             let is_tex = doc.to_ascii_lowercase().ends_with(".tex");
             if !is_tex || !paths::resolve(&p.root, doc)?.is_file() {
-                return Err(CoreError::not_found(format!("there is no document {doc:?}")));
+                return Err(CoreError::not_found(format!(
+                    "there is no document {doc:?}"
+                )));
             }
         }
         let token = Arc::new(AtomicBool::new(false));

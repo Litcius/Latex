@@ -375,7 +375,10 @@ fn lualatex_and_hostile_names_are_refused() {
     let e = env();
     let p = e.project("p", &[("main.tex", &doc("x"))]);
     configure(&e, &p, |c| c.engine = Engine::Lualatex);
-    assert_eq!(e.core.build_run(&p.id, None).unwrap_err().code, Code::NotTrusted);
+    assert_eq!(
+        e.core.build_run(&p.id, None).unwrap_err().code,
+        Code::NotTrusted
+    );
     let p = e.project("q", &[("a$(touch pwned).tex", &doc("x"))]);
     assert_eq!(
         e.core.build_run(&p.id, None).unwrap_err().code,
@@ -638,7 +641,10 @@ fn build_directories_with_user_files_are_refused() {
     std::fs::create_dir_all(Path::new(&p.root).join(".litcius")).unwrap();
     let project_json = Path::new(&p.root).join(".litcius/project.json");
     std::fs::write(project_json, r#"{"buildDir":"out"}"#).unwrap();
-    assert_eq!(e.core.build_run(&p.id, None).unwrap_err().code, Code::InvalidPath);
+    assert_eq!(
+        e.core.build_run(&p.id, None).unwrap_err().code,
+        Code::InvalidPath
+    );
     e.core.build_clean(&p.id).unwrap();
     assert!(Path::new(&p.root).join("out/notes.log").exists());
     let tree = e.call("fsTree", args(&p.id)).unwrap().to_string();
@@ -866,8 +872,14 @@ fn one_build_of_another_document_leaves_the_settings_alone() {
     assert_eq!(built.status, BuildStatus::Success, "{}", built.log);
     assert_eq!(built.document.as_deref(), Some("other.tex"));
     assert_eq!(settings(), before);
-    assert_eq!(e.core.build_read_pdf(&p.id).unwrap().document.as_deref(), Some("other.tex"));
-    assert_eq!(e.core.layout_map(&p.id).unwrap().reason.as_deref(), Some("noBuild"));
+    assert_eq!(
+        e.core.build_read_pdf(&p.id).unwrap().document.as_deref(),
+        Some("other.tex")
+    );
+    assert_eq!(
+        e.core.layout_map(&p.id).unwrap().reason.as_deref(),
+        Some("noBuild")
+    );
     assert_eq!(
         e.core.build_run(&p.id, Some("../x.tex")).unwrap_err().code,
         Code::InvalidPath
