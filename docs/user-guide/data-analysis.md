@@ -125,6 +125,33 @@ again; the application changes numbers in the files it publishes, never your tex
 **Impact** in the toolbar opens this view at any time. **Open in its form**, on a
 published result, brings back the settings it was made with.
 
+## Before submitting
+
+**Before submitting** in the toolbar has two checks.
+
+**Check readiness** lists what can be seen in the files and records: missing or
+out-of-date results, broken references and citations, missing units and more,
+errors first. Choose an artifact's name to open it; a place in the manuscript is
+opened in Litcius TeX. Finding no error does not mean the work is ready or right.
+
+**Run the check** runs the recorded analyses of a snapshot again, in a temporary
+folder, and compares each output. Make the snapshot first, in Litcius TeX, with
+the command **Publication snapshots…**. You may keep the tolerance or change it.
+Progress and **Cancel** are in the bar at the bottom.
+
+| Result | What it says |
+| --- | --- |
+| Every output came out the same, byte for byte | Everything was run again and each file is identical. |
+| Every output agreed within the tolerance | Everything was run again; some files differ only in numbers, within the tolerance. |
+| Everything ran; only part could be compared | Some files, such as images that differ, are not compared and are not verified. |
+| Only partly checked | Something did not run or data was missing. |
+| The check failed | An output differs, an analysis stopped, or the snapshot does not verify. |
+| Nothing was run | Nothing is known about the outputs. |
+
+Each output has its own line with the reason and any libraries that differ from
+the recorded ones. No result covers compiling the manuscript, recreating the old
+software versions, your own scripts, or whether the science is right.
+
 ## Limits
 
 - **Not a sandbox.** Expressions in filters, derived columns and fits are read by

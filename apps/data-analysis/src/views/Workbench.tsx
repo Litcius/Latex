@@ -4,7 +4,7 @@ import { Button, IconButton } from '../../../../src/ui/controls';
 import { Dialog } from '../../../../src/ui/Dialog';
 import { t } from '../i18n';
 import { explain } from '../lib/messages';
-import { cancel, closeWorkspace, IMPACT, recover, refresh, regenerate, select, useApp } from '../state/app';
+import { cancel, closeWorkspace, IMPACT, PUBLICATION, recover, refresh, regenerate, select, useApp } from '../state/app';
 import { DatasetView } from './DatasetView';
 import { Explorer, isDataset, isFigure, isPipeline, NEW_FIGURE, NEW_PIPELINE } from './Explorer';
 import { FigureDesigner } from './FigureDesigner';
@@ -13,6 +13,7 @@ import { ImportWizard } from './ImportWizard';
 import { LogPanel } from './LogPanel';
 import { PipelineEditor } from './PipelineEditor';
 import { Preferences } from './Preferences';
+import { Publication } from './Publication';
 import { ResultView } from './ResultView';
 import { Notice } from './shared';
 import { RuntimeNotice } from './Welcome';
@@ -25,6 +26,7 @@ function Main({ onImport }: { onImport: (update?: string) => void }) {
   const artifact = useApp((s) => s.status!.artifacts.find((a) => a.artifactId === s.selected));
   if (selected === NEW_PIPELINE) return <PipelineEditor key={selected} artifactId={selected} />;
   if (selected === IMPACT) return <Impact />;
+  if (selected === PUBLICATION) return <Publication />;
   if (selected === NEW_FIGURE) return <FigureDesigner key={selected} />;
   if (!artifact) return <Overview onImport={() => onImport()} />;
   if (isDataset(artifact)) return <DatasetView key={artifact.artifactId} artifact={artifact} onNewVersion={() => onImport(artifact.artifactId)} />;
@@ -102,6 +104,7 @@ export function Workbench() {
         <span className="toolbar-spacer" />
         <Button icon="history" disabled={busy || status.readOnly || !stale} onClick={() => void regenerate()}>{t('Regenerate all')}</Button>
         <Button icon="outline" onClick={() => { useApp.setState({ impactOf: null }); void select(IMPACT); }}>{t('Impact')}</Button>
+        <Button icon="check" onClick={() => void select(PUBLICATION)}>{t('Before submitting')}</Button>
         <Button icon="search" onClick={() => void refresh()}>{t('Check for changes')}</Button>
         <IconButton icon="panelBottom" label={t('Toggle log panel')} pressed={showLog} onClick={() => setShowLog((v) => !v)} />
         <Preferences />

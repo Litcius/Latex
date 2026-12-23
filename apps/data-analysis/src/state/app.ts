@@ -13,6 +13,7 @@ export interface Operation { requestId: string; label: string; progress?: Progre
 export interface Run { pipelineId: string; datasetId: string; steps: StepReport[]; rows: number }
 
 export const IMPACT = ':impact';
+export const PUBLICATION = ':publication';
 export interface Reopen { seq: number; job: RecordedJob; stem?: string }
 
 interface State {
