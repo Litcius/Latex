@@ -154,6 +154,16 @@ fn fits_tests_tables_and_figures() {
         assert!(std::env::var("LITCIUS_REQUIRE_TEX").as_deref() != Ok("1"));
     }
 
+    // Forms can be filled again from any output of a job.
+    let job =
+        |id: &str| host.run("analysisRecorded", at(json!({ "artifactId": id })))["job"].clone();
+    assert_eq!(job("lifetime-macros"), job("lifetime-model"));
+    assert_eq!(job("lifetime-model")["kind"], "fit");
+    assert_eq!(job("lifetime-model")["parameters"]["model"], "exponential");
+    assert_eq!(job("summary-table")["layout"]["label"], "tab:summary");
+    assert_eq!(job("decay-figure-data")["datasets"][0]["artifact"], "decay");
+    assert_eq!(job("decay"), Value::Null);
+
     // A new version of the data: every result is made again from its record.
     std::fs::write(&source, rows.replace("5.0", "5.5")).unwrap();
     host.run(

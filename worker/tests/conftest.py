@@ -15,6 +15,7 @@ sys.path.insert(0, str(WORKER))
 from litcius_worker.context import Context  # noqa: E402
 from litcius_worker.errors import WorkerError  # noqa: E402
 from litcius_worker.methods import METHODS, Session  # noqa: E402
+from textcheck import check_texts  # noqa: E402
 
 
 class Direct:
@@ -26,7 +27,9 @@ class Direct:
         self.count = 0
 
     def __call__(self, name, /, **params):
-        return METHODS[name](self.session, params, Context())
+        result = METHODS[name](self.session, params, Context())
+        check_texts(result)
+        return result
 
     def file(self, content, suffix=".csv"):
         self.count += 1

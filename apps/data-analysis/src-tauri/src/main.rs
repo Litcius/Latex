@@ -45,6 +45,20 @@ fn worker_dir(resources: Option<&PathBuf>) -> PathBuf {
     }
 }
 
+/// `--check-runtime`, for testing an installed application: starts the worker
+/// the way the application does and prints what answered. Succeeds only if it
+/// was the bundled one.
+fn check_runtime(analysis: &Analysis) -> ! {
+    let found = analysis.dispatch("analysisRuntime", serde_json::json!({}));
+    analysis.shutdown();
+    let ok = matches!(&found, Ok(v) if v["available"] == true && v["source"] == "bundled");
+    match found {
+        Ok(v) => println!("{v}"),
+        Err(e) => println!("{}", serde_json::to_string(&e).unwrap_or_default()),
+    }
+    std::process::exit(i32::from(!ok));
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -61,6 +75,9 @@ fn main() {
             }
             let analysis =
                 Analysis::new(runtime, Arc::new(events)).with_data_dir(app.path().app_data_dir()?);
+            if std::env::args_os().any(|a| a == "--check-runtime") {
+                check_runtime(&analysis);
+            }
             app.manage(Arc::new(Backend {
                 analysis,
                 once: Once::new(&READ_ONLY, || {

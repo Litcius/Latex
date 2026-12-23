@@ -805,12 +805,30 @@ impl GithubSync {
             .ok_or_else(|| SyncError::auth_required("Sign in to GitHub first"))?;
         // First, or what a merge left in the files would be committed as ours.
         self.recover(project, repository)?;
-        let committed = repo::commit_worktree(
-            repository,
-            &project.root,
-            (&account.login, &account.noreply()),
-            self.0.timing.max_file,
-        )?;
+        let commit = || {
+            repo::commit_worktree(
+                repository,
+                &project.root,
+                (&account.login, &account.noreply()),
+                self.0.timing.max_file,
+            )
+        };
+        // Saves wait, so that none is half done while the files are read.
+        let mut committed = None;
+        let guarded = self
+            .0
+            .guard
+            .guard_merge(&project.id(), &project.root, &mut |_| {
+                committed = Some(commit());
+            });
+        let committed = match committed {
+            Some(committed) => committed,
+            // No longer open here, so nothing of ours is writing to it.
+            None => {
+                guarded.ok();
+                commit()
+            }
+        }?;
         self.update(project, |s| s.skipped = committed.skipped)?;
         Ok(committed.head)
     }

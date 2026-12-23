@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useSettings } from '../../../src/state/settings';
 import { droppedBy, fromConfig, newFigure, newSeries, toConfig, withLayout } from '../src/lib/figure';
-import { say } from '../src/lib/messages';
+import { say, warningText } from '../src/lib/messages';
+import { TEXT_KO } from '../src/lib/texts.ko';
 import { parseParameters, testSpec } from '../src/views/Inference';
 
 const columns = { all: ['t', 'y', 'name'], numeric: ['t', 'y'] };
@@ -49,7 +52,26 @@ describe('worker messages', () => {
     expect(say('new.code', 'Something new.')).toBe('Something new.');
     expect(say('data.unknown_column', 'Reworded.')).toBe('Reworded.');
     expect(say('constructor', 'x')).toBe('x');
+    expect(warningText({ code: 'analysis.ill_conditioned', messageCode: 'fit.ill_conditioned', message: 'x' })).toContain('매개변수');
+    expect(warningText({ code: 'expression.row_error', message: 'x', count: 2, error: 'division by zero', errorCode: 'expression_error.division_by_zero' })).toContain('0으로 나눔');
+    expect(warningText({ code: 'analysis.rows_excluded', message: 'No count here.' })).toBe('No count here.');
+    expect(warningText('Plain.', 'unknown.code')).toBe('Plain.');
     useSettings.setState({ language: 'en' });
     expect(say('plot.no_data', 'There is nothing to count.')).toBe('There is nothing to count.');
+  });
+});
+
+describe('worker text codes', () => {
+  it('has Korean, with the same placeholders, for every code of the worker', () => {
+    const source = readFileSync(join(import.meta.dirname, '../../../worker/litcius_worker/texts.py'), 'utf8');
+    const block = source.slice(source.indexOf('TEXTS = {'), source.indexOf('\n}\n'));
+    const texts = [...block.matchAll(/^ {4}"([\w.]+)": ((?:\s*"(?:[^"\\]|\\.)*")+)/gm)]
+      .map((m) => [m[1]!, [...m[2]!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((p) => p[1]).join('')] as const);
+    expect(texts.length).toBeGreaterThan(100);
+    const parameters = (s: string) => [...new Set([...s.matchAll(/\{\w+\}/g)].map((m) => m[0]))].sort();
+    for (const [code, english] of texts) {
+      expect(TEXT_KO[code], code).toBeTruthy();
+      expect(parameters(TEXT_KO[code]!), code).toEqual(parameters(english));
+    }
   });
 });

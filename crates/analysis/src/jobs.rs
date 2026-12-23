@@ -1064,6 +1064,12 @@ impl Analysis {
         Ok(report)
     }
 
+    /// The job that published an artifact, to fill a form with again.
+    pub(crate) fn recorded(&self, workspace: &ws::Workspace, a: Read) -> Result<Value> {
+        let job = recorded(&manifest(&workspace.load()?, &a.artifact_id)?);
+        Ok(json!({ "job": job }))
+    }
+
     /// The text of a result file.
     pub(crate) fn read(&self, workspace: &ws::Workspace, a: Read) -> Result<Value> {
         let m = manifest(&workspace.load()?, &a.artifact_id)?;

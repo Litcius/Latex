@@ -1,13 +1,13 @@
 /** Description, correlation and regression. Nothing is written until the user publishes. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, TabList } from '../../../../src/ui/controls';
 import { t } from '../i18n';
 import type { Column, Correlation, Describe, Regression, RegressionSpec } from '../model';
 import type { FitSpec, TableContent, TestResult, TestSpec } from '../platform/types';
 import { toBackendError } from '../platform/backend';
-import { explain, warningText } from '../lib/messages';
-import { report, tracked, useApp } from '../state/app';
-import { Assumptions, Convergence, Facts, FitFields, num, parseParameters, TestFields, TestOutcome, testSpec, type FitForm, type TestForm } from './Inference';
+import { coded, explain, warningText } from '../lib/messages';
+import { report, tracked, useApp, type Reopen } from '../state/app';
+import { Assumptions, Convergence, Facts, FitFields, formatParameters, num, parseParameters, TestFields, TestOutcome, testSpec, type FitForm, type TestForm } from './Inference';
 import { PublishDialog, type Model } from './PublishDialog';
 import { TableDialog } from './TableDialog';
 import { ResidualPlot } from './ResidualPlot';
@@ -41,8 +41,8 @@ function DescribeResult({ value }: { value: Describe }) {
           </tbody>
         </table>
       </div>
-      {value.columns.flatMap((c) => c.warnings.map((w) => <Notice key={c.column + warningText(w)} tone="warning">{c.column}: {warningText(w)}</Notice>))}
-      <Assumptions list={value.assumptions} />
+      {value.columns.flatMap((c) => c.warnings.map((w, i) => <Notice key={c.column + warningText(w)} tone="warning">{c.column}: {warningText(w, (c as { warningCodes?: string[] }).warningCodes?.[i])}</Notice>))}
+      <Assumptions list={value.assumptions} codes={(value as { assumptionCodes?: string[] }).assumptionCodes} />
     </>
   );
 }
@@ -57,7 +57,7 @@ function CorrelationResult({ value }: { value: Correlation }) {
           <tbody>{value.columns.map((c, i) => <tr key={c}><th scope="row" className="mono">{c}</th>{value.matrix[i]!.map((v, j) => <td key={j}>{num(v)}</td>)}</tr>)}</tbody>
         </table>
       </div>
-      <Assumptions list={value.assumptions} />
+      <Assumptions list={value.assumptions} codes={(value as { assumptionCodes?: string[] }).assumptionCodes} />
     </>
   );
 }
@@ -73,14 +73,14 @@ function RegressionResult({ value }: { value: Regression }) {
     [t('Residual sum of squares'), num(value.residualSumOfSquares)],
     ...(value.reducedChiSquared === undefined ? [] : [[t('Reduced chi-squared'), num(value.reducedChiSquared)] as [string, React.ReactNode]]),
     [t('Condition number'), num(value.conditionNumber)],
-    [t('Weights'), String(value.weights.meaning ?? value.weights.kind)],
+    [t('Weights'), coded(value.weights.meaningCode, String(value.weights.meaning ?? value.weights.kind))],
   ];
   return (
     <>
       <Facts facts={facts} />
       {excluded && <p className="hint">{t('Rows left out: {rows}', { rows: excluded })}</p>}
       {value.warnings.map((w) => <Notice key={w.code + w.message} tone="warning">{warningText(w)}</Notice>)}
-      <Assumptions list={value.assumptions} />
+      <Assumptions list={value.assumptions} codes={(value as { assumptionCodes?: string[] }).assumptionCodes} />
       <div className="table-scroll" tabIndex={0} role="group" aria-label={t('Coefficients')}>
         <table className="table">
           <thead><tr><th>{t('Term')}</th><th>{t('Estimate')}</th><th>{t('Std. error')}</th><th>{t('{level}% interval', { level: value.confidence.level * 100 })}</th><th>{t('Statistic')}</th><th>p</th><th>{t('Unit')}</th></tr></thead>
@@ -94,7 +94,7 @@ function RegressionResult({ value }: { value: Regression }) {
           </tbody>
         </table>
       </div>
-      <p className="hint">{value.confidence.method}</p>
+      <p className="hint">{coded((value.confidence as { methodCode?: string }).methodCode, value.confidence.method, value.confidence)}</p>
       {value.residuals && <ResidualPlot residuals={value.residuals} response={value.y} />}
     </>
   );
@@ -106,31 +106,50 @@ function tableOf(outcome: Outcome): TableContent {
   return { kind: outcome.kind, ...outcome.spec } as TableContent;
 }
 
-export function AnalysisPanel({ datasetId, columns }: { datasetId: string; columns: Column[] }) {
+/** The form as it was when a published result was made. */
+function formOf(reopen: Reopen | null | undefined) {
+  const job = reopen?.job;
+  if (!job || job.kind === 'pipeline' || job.kind === 'figure') return null;
+  const content = job.kind === 'table' ? job.content : ({ kind: job.kind, ...job.parameters } as TableContent);
+  return content.kind === 'rows' ? null : content;
+}
+
+export function AnalysisPanel({ datasetId, columns, reopen }: { datasetId: string; columns: Column[]; reopen?: Reopen | null }) {
   const readOnly = useApp((s) => s.status!.readOnly);
   const numeric = columns.filter((c) => c.type === 'number' || c.type === 'integer').map((c) => c.name);
-  const [method, setMethod] = useState<Method>('describe');
-  const [chosen, setChosen] = useState<string[]>(numeric.slice(0, 2));
-  const [correlation, setCorrelation] = useState<'pearson' | 'spearman'>('pearson');
-  const [model, setModel] = useState<RegressionSpec['model']>('linear');
-  const [x, setX] = useState<string[]>(numeric.slice(0, 1));
-  const [y, setY] = useState(numeric[1] ?? numeric[0] ?? '');
-  const [degree, setDegree] = useState('2');
-  const [intercept, setIntercept] = useState(true);
-  const [weighting, setWeighting] = useState('none');
-  const [weightColumn, setWeightColumn] = useState('');
-  const [constant, setConstant] = useState('');
-  const [sigma, setSigma] = useState<'absolute' | 'relative'>('absolute');
-  const [missing, setMissing] = useState<'error' | 'exclude'>('error');
-  const [confidence, setConfidence] = useState('0.95');
+  // A reopened result fills the settings it was recorded with; the rest stays at the defaults.
+  const [was] = useState(() => formOf(reopen));
+  const model0 = was?.kind === 'regression' ? was : null;
+  const fit0 = was?.kind === 'fit' ? was : null;
+  const test0 = was?.kind === 'test' ? was : null;
+  const weights0 = (model0 ?? fit0)?.weights;
+  const [method, setMethod] = useState<Method>(was?.kind ?? 'describe');
+  const [chosen, setChosen] = useState<string[]>((was?.kind === 'describe' || was?.kind === 'correlation' ? was.columns : undefined) ?? numeric.slice(0, 2));
+  const [correlation, setCorrelation] = useState<'pearson' | 'spearman'>((was?.kind === 'correlation' && was.method) || 'pearson');
+  const [model, setModel] = useState<RegressionSpec['model']>(model0?.model ?? 'linear');
+  const [x, setX] = useState<string[]>(model0 ? [model0.x].flat() : numeric.slice(0, 1));
+  const [y, setY] = useState(model0?.y ?? numeric[1] ?? numeric[0] ?? '');
+  const [degree, setDegree] = useState(String(model0?.degree ?? 2));
+  const [intercept, setIntercept] = useState(model0?.intercept ?? true);
+  const [weighting, setWeighting] = useState(!weights0 ? 'none' : weights0.kind === 'weight' ? 'weight' : weights0.fromUncertainty ? 'uncertainty' : weights0.constant !== undefined ? 'constant' : 'column');
+  const [weightColumn, setWeightColumn] = useState(weights0?.column ?? '');
+  const [constant, setConstant] = useState(String(weights0?.constant ?? ''));
+  const [sigma, setSigma] = useState<'absolute' | 'relative'>((weights0 && 'sigma' in weights0 && weights0.sigma) || 'absolute');
+  const [missing, setMissing] = useState<'error' | 'exclude'>((model0 ?? fit0)?.missing ?? 'error');
+  const [confidence, setConfidence] = useState(String((was && 'confidence' in was && was.confidence) || 0.95));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [publishing, setPublishing] = useState<'values' | 'table' | null>(null);
-  const [fitForm, setFitForm] = useState<FitForm>({ model: 'exponential', x: numeric.slice(0, 1), y: numeric[1] ?? numeric[0] ?? '', expression: '', parameters: '' });
-  const [testForm, setTestForm] = useState<TestForm>({
-    test: 't_one_sample', column: numeric[0] ?? '', columns: [], group: '', layout: 'group', mu: '0', alternative: 'two-sided', equalVariances: false, method: 'shapiro', expected: '',
-  });
+  const [fitForm, setFitForm] = useState<FitForm>(() => ({
+    model: fit0?.model ?? 'exponential', x: fit0 ? [fit0.x].flat() : numeric.slice(0, 1), y: fit0?.y ?? numeric[1] ?? numeric[0] ?? '',
+    expression: fit0?.expression ?? '', parameters: formatParameters(fit0?.parameters),
+  }));
+  const [testForm, setTestForm] = useState<TestForm>(() => ({
+    test: test0?.test ?? 't_one_sample', column: test0?.column ?? numeric[0] ?? '', columns: test0?.columns ?? [], group: test0?.group ?? '',
+    layout: test0?.columns && !test0.group ? 'columns' : 'group', mu: String(test0?.mu ?? 0), alternative: test0?.alternative ?? 'two-sided',
+    equalVariances: test0?.equalVariances ?? false, method: test0?.method ?? 'shapiro', expected: test0?.expected ?? '',
+  }));
 
   const predictors = model === 'multiple' ? x : x.slice(0, 1);
   const weights: RegressionSpec['weights'] = weighting === 'column' ? { kind: 'sigma', sigma, column: weightColumn || numeric[0] }
@@ -143,8 +162,9 @@ export function AnalysisPanel({ datasetId, columns }: { datasetId: string; colum
   };
   const fitX = fitForm.model === 'custom' ? fitForm.x.filter((n) => n !== fitForm.y) : fitForm.x.slice(0, 1);
   const fit: FitSpec = {
-    model: fitForm.model, y: fitForm.y, x: fitX, missing, confidence: Number(confidence), ...(weights && { weights }),
-    ...(fitForm.model === 'custom' && { expression: fitForm.expression, parameters: parseParameters(fitForm.parameters) }),
+    model: fitForm.model, y: fitForm.y, x: fitX, missing, confidence: Number(confidence), ...(weights && { weights }), ...(fit0?.maxEvaluations && { maxEvaluations: fit0.maxEvaluations }),
+    ...(fitForm.model === 'custom' && { expression: fitForm.expression }),
+    ...(parseParameters(fitForm.parameters).length > 0 && { parameters: parseParameters(fitForm.parameters) }),
   };
   const test = testSpec(testForm, Number(confidence));
   const ready = method === 'describe' ? chosen.length > 0 : method === 'correlation' ? chosen.length > 1
@@ -174,6 +194,16 @@ export function AnalysisPanel({ datasetId, columns }: { datasetId: string; colum
       setBusy(false);
     }
   };
+
+  // A reopened result is computed at once, so that it can be published again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, with the settings it was opened with
+  useEffect(() => { if (was) void compute(); }, []);
+
+  // What was published before is offered again, as long as the same method is shown.
+  const job = reopen?.job;
+  const published = job && (job.kind === 'regression' || job.kind === 'fit' || job.kind === 'test') && job.kind === method
+    ? { outputId: job.outputId, values: job.values, stem: reopen.stem } : undefined;
+  const publishedTable = job?.kind === 'table' && job.content.kind === method ? job : undefined;
 
   const columnOptions = numeric.map((n): [string, string] => [n, n]);
   return (
@@ -239,11 +269,11 @@ export function AnalysisPanel({ datasetId, columns }: { datasetId: string; colum
         {shown?.kind === 'test' && <TestOutcome value={shown.value} />}
         {publishing === 'values' && shown && (shown.kind === 'regression' || shown.kind === 'fit' || shown.kind === 'test') && (
           <PublishDialog
-            datasetId={datasetId} quantities={shown.value.quantities} onClose={() => setPublishing(null)}
+            datasetId={datasetId} quantities={shown.value.quantities} initial={published} onClose={() => setPublishing(null)}
             model={{ [shown.kind]: shown.spec } as unknown as Model}
           />
         )}
-        {publishing === 'table' && shown && <TableDialog datasetId={datasetId} content={tableOf(shown)} onClose={() => setPublishing(null)} />}
+        {publishing === 'table' && shown && <TableDialog datasetId={datasetId} initial={publishedTable} content={{ ...publishedTable?.content, ...tableOf(shown) } as TableContent} onClose={() => setPublishing(null)} />}
       </section>
     </div>
   );

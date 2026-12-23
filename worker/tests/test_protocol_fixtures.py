@@ -51,6 +51,8 @@ def test_semantic_invalid_passes_the_schema_but_breaks_a_rule(path):
     if path.parent.name == "values":
         names = list(macros(document))
         assert len(names) != len(set(names))
+    elif path.parent.name == "claim":
+        assert ".." in document["anchor"]["path"].split("/")
     else:
         assert any(len(part.encode()) > 255 for part in document["path"].split("/"))
 

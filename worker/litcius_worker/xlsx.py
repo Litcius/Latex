@@ -128,19 +128,18 @@ def read_xlsx(data, options, ctx):
     options.setdefault("unitsRow", False)
     options.setdefault("missingValues", DEFAULT_MISSING)
     if missing_cache:
-        issues.append(issue("import.formula_without_value",
-                            "Some formulas have no saved result and are read as missing.", "ambiguity",
+        issues.append(issue("import.formula_without_value", "ambiguity",
                             count=len(missing_cache), cells=missing_cache[:100]))
     if errors:
-        issues.append(issue("import.cell_errors", "Some cells hold spreadsheet errors.", "ambiguity",
+        issues.append(issue("import.cell_errors", "ambiguity",
                             count=len(errors), cells=errors[:100]))
     if len(sheets) > 1 and not chosen:
-        issues.append(issue("import.sheet", "The workbook has several sheets."))
+        issues.append(issue("import.sheet"))
     del rows
     names, units, body = regular_rows(iter(full), header, options, issues, ctx)
     del full
     if empty:
-        issues.append(issue("import.empty_rows", "Empty sheet rows were not imported.", count=len(empty),
+        issues.append(issue("import.empty_rows", count=len(empty),
                             rows=empty[:100]))
     names = [n if n is not None else "" for n in names]
     units = None if units is None else [u or "" for u in units]

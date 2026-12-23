@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use git2::{
     ConfigLevel, Index, IndexEntry, IndexTime, ObjectType, Oid, Repository, RepositoryInitOptions,
@@ -338,6 +339,9 @@ pub(crate) struct Committed {
     pub skipped: Vec<String>,
 }
 
+const SETTLE: Duration = Duration::from_millis(200);
+const SETTLE_TRIES: u32 = 5;
+
 /// Commits the working files as they are on disk. No empty commits.
 pub(crate) fn commit_worktree(
     repo: &Repository,
@@ -347,17 +351,34 @@ pub(crate) fn commit_worktree(
 ) -> Result<Committed> {
     let parent = head(repo);
     let old = files_at(repo, parent)?;
-    let mut scan = Scan {
-        repo,
-        old: &old,
-        max_file,
-        new: Files::new(),
-        skipped: Vec::new(),
+    let scan = || -> Result<(Files, Vec<String>)> {
+        let mut scan = Scan {
+            repo,
+            old: &old,
+            max_file,
+            new: Files::new(),
+            skipped: Vec::new(),
+        };
+        scan.dir(root, b"")?;
+        Ok((scan.new, scan.skipped))
     };
-    scan.dir(root, b"")?;
-    let Scan {
-        new, mut skipped, ..
-    } = scan;
+    let (mut new, mut skipped) = scan()?;
+    // A file can be away for a moment while it is replaced (`ReplaceFileW`,
+    // editors that move the old one aside). Recording that as a deletion would
+    // push it, and conflict with the next change from elsewhere. So a file is
+    // taken as deleted only when a second look agrees.
+    for _ in 0..SETTLE_TRIES {
+        if old.keys().all(|path| new.contains_key(path)) {
+            break;
+        }
+        std::thread::sleep(SETTLE);
+        let again = scan()?;
+        let agreed = again.0 == new;
+        (new, skipped) = again;
+        if agreed {
+            break;
+        }
+    }
     skipped.sort();
     if new == old {
         return Ok(Committed {
@@ -848,5 +869,39 @@ mod roll_back_tests {
         assert_eq!(read("b").as_deref(), Some("typed since"));
         assert_eq!(read("added"), None);
         assert_eq!(read("gone").as_deref(), Some("old"));
+    }
+}
+
+#[cfg(test)]
+mod commit_tests {
+    use super::*;
+
+    fn commit(repository: &Repository, root: &Path) -> Committed {
+        commit_worktree(repository, root, ("a", "a@example.org"), 1 << 20).unwrap()
+    }
+
+    #[test]
+    fn a_file_away_for_a_moment_is_not_committed_as_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let repository = Repository::init(root).unwrap();
+        fs::write(root.join("main.tex"), "text").unwrap();
+        let first = commit(&repository, root).head;
+
+        // As during a save that moves the old file aside before the new one.
+        fs::rename(root.join("main.tex"), dir.path().join(".git/aside")).unwrap();
+        let back = root.to_path_buf();
+        let restore = std::thread::spawn(move || {
+            std::thread::sleep(SETTLE / 4);
+            fs::rename(back.join(".git/aside"), back.join("main.tex")).unwrap();
+        });
+        assert_eq!(commit(&repository, root).head, first);
+        restore.join().unwrap();
+
+        // A real deletion is still one.
+        fs::remove_file(root.join("main.tex")).unwrap();
+        let deleted = commit(&repository, root).head;
+        assert_ne!(deleted, first);
+        assert!(files_at(&repository, deleted).unwrap().is_empty());
     }
 }

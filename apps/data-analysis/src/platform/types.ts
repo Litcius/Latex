@@ -384,6 +384,20 @@ export interface AuditEvent {
 interface ImpactArgs { changed?: string[]; buffers?: Record<string, string> }
 interface Buffers { buffers?: Record<string, string> }
 interface Selection extends Buffers { path: string; from: number; to: number }
+interface JobInput { name: string; artifact: string }
+interface ModelRecord { outputId: string; dataset: string; values: ValueRequest[] }
+
+export type RecordedJob =
+  | { kind: 'pipeline'; outputId: string; dataset: string; pipeline: string; inputs: JobInput[] }
+  | (ModelRecord & { kind: 'regression'; parameters: RegressionSpec })
+  | (ModelRecord & { kind: 'fit'; parameters: FitSpec })
+  | (ModelRecord & { kind: 'test'; parameters: TestSpec })
+  | { kind: 'table'; outputId: string; dataset: string; content: TableContent; layout: TableLayout }
+  | {
+      kind: 'figure'; outputId: string; datasets: JobInput[]; config: Record<string, unknown>;
+      formats: ('svg' | 'png' | 'pgfplots')[];
+    };
+
 export interface Operations {
   analysisRuntime: [Req, Runtime];
   analysisSetPython: [Req<{ path: string | null }>, Runtime];
@@ -471,6 +485,8 @@ export interface Operations {
       skipped: { artifactId: string; reason: string }[];
     },
   ];
+  /** The job that published an artifact; null if this application did not. */
+  analysisRecorded: [In<{ artifactId: string }>, { job: RecordedJob | null }];
   analysisImpact: [In<ImpactArgs>, ImpactReport];
   analysisClaims: [In<Buffers>, { claims: ClaimInfo[]; problems: { path: string; message: string }[] }];
   analysisClaimCreate: [

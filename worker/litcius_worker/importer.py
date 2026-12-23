@@ -7,6 +7,7 @@ import json
 import re
 from array import array
 
+from . import texts
 from .errors import WorkerError
 from .units import TABLE as UNITS
 from .table import (INFINITY_RE, INTEGER_RE, MAX_CELLS, MAX_COLUMNS, MAX_ROWS, NUMBER_RE, TYPES,
@@ -26,8 +27,8 @@ OPTION_KEYS = {"format", "encoding", "delimiter", "quote", "decimal", "header", 
                "badValues", "sheet"}
 
 
-def issue(code, message, severity="warning", **extra):
-    return {"code": code, "severity": severity, "message": message, **extra}
+def issue(code, severity="warning", message_code=None, **fields):
+    return {**texts.warning(code, message_code, **fields), "severity": severity}
 
 
 def check_options(options):
@@ -67,8 +68,8 @@ def detect_encoding(data):
     if b"\x00" in data[:4096]:
         even, odd = data[0:4096:2].count(0), data[1:4096:2].count(0)
         name = "utf-16-le" if odd > even else "utf-16-be"
-        return name, issue("import.encoding_guess", f"No byte order mark; {name} is a guess.",
-                           "ambiguity", option="encoding", candidates=["utf-16-le", "utf-16-be"])
+        return name, issue("import.encoding_guess", "ambiguity", "import.encoding_guess.no_bom", encoding=name,
+                           option="encoding", candidates=["utf-16-le", "utf-16-be"])
     try:
         data.decode("utf-8")
         return "utf-8", None
@@ -80,8 +81,8 @@ def detect_encoding(data):
         raise WorkerError("import.encoding", "The encoding was not recognised; choose it explicitly.",
                           {"candidates": ENCODINGS}) from None
     hangul = any("\uac00" <= ch <= "\ud7a3" for ch in text[:100_000])
-    return "cp949", issue("import.encoding_guess", "Not valid UTF-8; CP949 decodes the file.",
-                          "warning" if hangul else "ambiguity", option="encoding",
+    return "cp949", issue("import.encoding_guess", "warning" if hangul else "ambiguity",
+                          "import.encoding_guess.cp949", option="encoding",
                           candidates=["cp949", "cp1252", "latin-1"])
 
 
@@ -179,15 +180,13 @@ def detect_delimiter(text, options, ctx):
     good = [d for d in DELIMITERS if d in scores and scores[d][0] >= 0.9]
     if not good:
         best = max(scores, key=lambda d: scores[d])
-        return best, issue("import.delimiter_uncertain", "No delimiter splits the rows consistently.",
-                           "ambiguity" if len(scores) > 1 else "warning", option="delimiter",
-                           candidates=list(scores))
+        return best, issue("import.delimiter_uncertain", "ambiguity" if len(scores) > 1 else "warning",
+                           option="delimiter", candidates=list(scores))
     # Tab and semicolon are unlikely to occur by accident, so they win over comma and blanks.
     best = good[0]
     others = [d for d in good[1:] if d != "whitespace"]
     if others and best not in ("\t", ";"):
-        return best, issue("import.delimiter_ambiguous", "Several delimiters fit this file.",
-                           "ambiguity", option="delimiter", candidates=good)
+        return best, issue("import.delimiter_ambiguous", "ambiguity", option="delimiter", candidates=good)
     return best, None
 
 
@@ -214,12 +213,9 @@ def detect_decimal(rows, delimiter, missing):
     if not comma or delimiter == ",":
         return ".", None
     if dot:
-        return ".", issue("import.decimal_mixed", "Both decimal points and decimal commas occur.",
-                          "ambiguity", option="decimal", candidates=[".", ","])
+        return ".", issue("import.decimal_mixed", "ambiguity", option="decimal", candidates=[".", ","])
     if grouped == comma:
-        return ",", issue("import.decimal_or_thousands",
-                          "Commas may be thousands separators; they are read as decimal commas.",
-                          "ambiguity", option="decimal", candidates=[",", "."])
+        return ",", issue("import.decimal_or_thousands", "ambiguity", option="decimal", candidates=[",", "."])
     return ",", None
 
 
@@ -246,13 +242,10 @@ def detect_header(rows, decimal, missing):
     units = len(body) > 1 and all(unit_like(t) for t in body[0]) and any(
         t not in missing and column_numeric(j, 1) for j, t in enumerate(body[0]))
     if units:
-        return True, True, issue("import.units_row", "The second row looks like a row of units.",
-                                 option="unitsRow")
+        return True, True, issue("import.units_row", option="unitsRow")
     if any(column_numeric(j, 0) for j in range(len(first))):
         return True, False, None
-    return True, False, issue("import.header_uncertain",
-                              "All columns are text; the first row may or may not be a header.",
-                              "ambiguity", option="header", candidates=[True, False])
+    return True, False, issue("import.header_uncertain", "ambiguity", option="header", candidates=[True, False])
 
 
 def infer_type(tokens, decimal):
@@ -283,7 +276,7 @@ def unique_names(raw, issues):
             candidate = f"{base}_{k}"
             k += 1
         if candidate != name:
-            issues.append(issue("import.column_renamed", f"Column {j + 1} is named '{candidate}'.",
+            issues.append(issue("import.column_renamed", position=j + 1,
                                 column=candidate, original=name))
         seen.add(candidate)
         names.append(candidate)
@@ -323,12 +316,11 @@ def build_table(header, body, options, issues, ctx, unit_row=None):
         if j in forced:
             kind, note = forced[j], None
         if note == "import.leading_zero":
-            issues.append(issue(note, f"'{name}' has leading zeros and is kept as text.", column=name))
+            issues.append(issue(note, column=name))
         elif note == "import.mostly_numeric":
             bad = [lines[i] for i, t in enumerate(raw)
                    if present[i] and parse_cell(t, "number", decimal) is None]
-            issues.append(issue(note, f"'{name}' is mostly numeric; {len(bad)} values are not numbers.",
-                                "ambiguity", column=name, option="columnTypes", count=len(bad),
+            issues.append(issue(note, "ambiguity", column=name, option="columnTypes", count=len(bad),
                                 lines=bad[:MAX_ISSUE_ROWS]))
         values, texts, bad = [], [], []
         for i, token in enumerate(raw):
@@ -343,20 +335,17 @@ def build_table(header, body, options, issues, ctx, unit_row=None):
             if options.get("badValues", "error") != "missing":
                 raise WorkerError("import.bad_values", f"'{name}' has {len(bad)} values that are not {kind}.",
                                   {"column": name, "count": len(bad), "lines": bad[:MAX_ISSUE_ROWS]})
-            issues.append(issue("import.values_set_missing",
-                                f"'{name}': {len(bad)} values that are not {kind} were read as missing.",
+            issues.append(issue("import.values_set_missing", type=kind,
                                 column=name, count=len(bad), lines=bad[:MAX_ISSUE_ROWS]))
         if kind != "text":
             found = sorted({t.strip() for t in tokens} & SENTINELS)
             if found:
                 issues.append(issue("import.possible_missing_token",
-                                    f"'{name}' contains values that often mean missing.",
                                     "ambiguity", column=name, option="missingValues", tokens=found))
         else:
             found = sorted({t.strip() for t in tokens} & SENTINELS)
             if found:
                 issues.append(issue("import.possible_missing_token",
-                                    f"'{name}' contains values that often mean missing.",
                                     column=name, option="missingValues", tokens=found))
         column = Column(name, kind, values, texts)
         unit = unit_row[j].strip().strip("()[]") if unit_row is not None and j < len(unit_row) else ""
@@ -402,11 +391,9 @@ def regular_rows(records_iter, header, options, issues, ctx):
         details = {"expectedFields": width, "count": len(bad), "rows": bad[:MAX_ISSUE_ROWS]}
         if options.get("badRows", "error") != "exclude":
             raise WorkerError("import.bad_rows", f"{len(bad)} rows do not have {width} fields.", details)
-        issues.append(issue("import.rows_excluded", f"{len(bad)} rows with a wrong field count were excluded.",
-                            **details))
+        issues.append(issue("import.rows_excluded", **details))
     if blank:
-        issues.append(issue("import.blank_lines", f"{blank} blank lines contain no record.", "info",
-                            count=blank))
+        issues.append(issue("import.blank_lines", "info", count=blank))
     if names is None:
         names = [f"column{j + 1}" for j in range(width)]
     if units is not None and len(units) != width:
@@ -425,7 +412,7 @@ def read_delimited(data, given, ctx):
         count, prefix = leading_comments(text)
         if count:
             options["commentPrefix"] = prefix
-            issues.append(issue("import.comments", f"{count} leading lines start with '{prefix}'.", "info",
+            issues.append(issue("import.comments", "info", count=count, prefix=prefix,
                                 option="commentPrefix"))
     if "delimiter" not in options:
         options["delimiter"], note = detect_delimiter(text, options, ctx)
@@ -440,8 +427,7 @@ def read_delimited(data, given, ctx):
             issues.append(note)
         if options["delimiter"] == "," and options["quote"] and any(
                 re.fullmatch(r"\s*[+-]?[0-9]+,[0-9]+\s*", t) for row in sample for t in row):
-            issues.append(issue("import.quoted_comma", "Quoted values contain commas between digits.",
-                                "ambiguity", option="decimal", candidates=[".", ","]))
+            issues.append(issue("import.quoted_comma", "ambiguity", option="decimal", candidates=[".", ","]))
     header, units, note = detect_header(sample, options["decimal"], missing)
     if "header" not in options:
         options["header"] = header
@@ -453,9 +439,7 @@ def read_delimited(data, given, ctx):
             issues.append(note)
     if not options["header"] and options["delimiter"] == "," and sample and all(
             len(f) == 2 and all(t.strip().isdigit() for t in f) for f in sample):
-        issues.append(issue("import.decimal_or_delimiter",
-                            "These may be two integer columns or one column with decimal commas.",
-                            "ambiguity", option="delimiter", candidates=[",", ";"]))
+        issues.append(issue("import.decimal_or_delimiter", "ambiguity", option="delimiter", candidates=[",", ";"]))
     names, unit_row, body = regular_rows(records(text, options, ctx), options["header"], options, issues, ctx)
     del text
     table, suggested = build_table(names, body, options, issues, ctx, unit_row)

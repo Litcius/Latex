@@ -1,13 +1,17 @@
 /** The figure configuration of the worker (plot.schema.json), as far as the designer edits it. */
 export type SeriesType = 'scatter' | 'line' | 'errorbar' | 'bar' | 'histogram' | 'box' | 'heatmap' | 'contour' | 'fit' | 'residuals';
+export interface Style { color?: string; lineStyle?: string; lineWidth?: number; marker?: string; markerSize?: number; alpha?: number }
+export interface Weights { kind?: 'sigma' | 'weight'; column?: string; constant?: string; fromUncertainty?: boolean; sigma?: 'absolute' | 'relative' }
+export interface Annotation { x: number; y: number; text: string }
 export interface Series {
-  type: SeriesType; data: string; label?: string; style?: { color?: string };
+  type: SeriesType; data: string; label?: string; style?: Style;
+  colormap?: string; levelCount?: number; levels?: number[]; weights?: Weights;
   x?: string; y?: string; z?: string; xError?: string; yError?: string; column?: string; columns?: string[]; group?: string;
-  bins?: number; model?: string; degree?: number; expression?: string; parameters?: { name: string; start?: number }[];
+  bins?: number; model?: string; degree?: number; expression?: string; parameters?: { name: string; start?: number; min?: number; max?: number }[];
   band?: 'none' | 'confidence' | 'prediction'; level?: number; missing?: 'error' | 'exclude';
 }
 export interface Axis { label?: string; unit?: string; scale?: 'linear' | 'log'; min?: number; max?: number }
-export interface Panel { x?: Axis; y?: Axis; title?: string; grid?: boolean; legend?: string; row?: number; column?: number; series: Series[] }
+export interface Panel { x?: Axis; y?: Axis; title?: string; grid?: boolean; legend?: string; row?: number; column?: number; annotations?: Partial<Annotation>[]; series: Series[] }
 export interface Figure {
   schemaVersion: '1.0'; size: { width: number; height: number }; dpi: number; font: { size: number; family?: string };
   layout: { rows: number; columns: number }; nonPositiveOnLog: 'error' | 'exclude'; panels: Panel[];
@@ -41,10 +45,16 @@ export function withLayout(figure: Figure, rows: number, columns: number): Figur
   return { ...figure, layout: { rows, columns }, panels };
 }
 
+/** The panels, numbered from 1, that hold something and would not fit this layout. */
+export const lostPanels = (figure: Figure, rows: number, columns: number): number[] =>
+  figure.panels.flatMap((p, i) => (i >= rows * columns && (p.series.length || p.annotations?.length || p.title || p.x || p.y) ? [i + 1] : []));
+
 /** What is sent to the worker: empty panels and empty texts left out, each panel at its place. */
 export function toConfig(figure: Figure): Record<string, unknown> | null {
   const panels = figure.panels.flatMap((panel, i) => (panel.series.length === 0 ? [] : [{
     ...panel, row: Math.floor(i / figure.layout.columns), column: i % figure.layout.columns,
+    // an annotation is drawn once it has its place and its text
+    ...(panel.annotations && { annotations: panel.annotations.filter((a) => a.x !== undefined && a.y !== undefined && a.text) }),
   }]));
   if (!panels.length) return null;
   return JSON.parse(JSON.stringify({ ...figure, panels }, (_, v: unknown) => (v === '' ? undefined : v))) as Record<string, unknown>;

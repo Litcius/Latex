@@ -14,6 +14,7 @@ from matplotlib.backends.backend_svg import FigureCanvasSVG  # noqa: F401
 from matplotlib.figure import Figure
 from matplotlib.ft2font import FT2Font
 
+from .texts import warning as text_warning
 from .errors import WorkerError
 from .text import for_matplotlib, for_tex
 
@@ -310,8 +311,7 @@ def pgfplots(scene, ctx):
     content = "\n".join(out) + "\n"
     notes = []
     if any(ord(c) > 0x24F for c in content):
-        notes.append({"code": "plot.pgfplots_unicode",
-                      "message": "The labels need XeLaTeX or LuaLaTeX with a suitable font (for Hangul, kotex)."})
+        notes.append(text_warning("plot.pgfplots_unicode"))
     return content.encode(), notes
 
 

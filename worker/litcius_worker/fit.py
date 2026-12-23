@@ -7,7 +7,7 @@ import numpy
 from scipy import stats
 from scipy.optimize import least_squares
 
-from . import analysis, symbolic, units
+from . import analysis, symbolic, texts, units
 from .errors import WorkerError
 from .expr import CONSTANTS, FUNCTIONS, PLATFORM, Expression
 from .table import Column, Table, ranges
@@ -51,6 +51,11 @@ class Model:
         return numpy.array(columns, dtype=float).T
 
 
+# SciPy's termination status, 0 to 4.
+CONVERGENCE = ("convergence.max_evaluations", "convergence.gtol", "convergence.ftol", "convergence.xtol",
+               "convergence.ftol_xtol")
+
+
 def _setup(params):
     kind = params.get("model")
     x_names = params.get("x")
@@ -91,7 +96,7 @@ def _setup(params):
 def _starts(kind, specs, x, y):
     """Named models may derive missing starting values from a straight-line fit on logarithms."""
     if all("start" in s for s in specs):
-        return [float(s["start"]) for s in specs], "given"
+        return [float(s["start"]) for s in specs], "starting.given"
     guess = None
     if kind == "logarithmic":
         guess = numpy.polyfit(numpy.log(x), y, 1)[::-1]
@@ -102,7 +107,7 @@ def _starts(kind, specs, x, y):
     if guess is None or not numpy.all(numpy.isfinite(guess)):
         raise WorkerError("fit.no_start", "No starting values can be derived from these data; give 'start'.")
     values = [float(s.get("start", g)) for s, g in zip(specs, guess, strict=True)]
-    return values, "derived from a linear fit on transformed values"
+    return values, "starting.log_linear"
 
 
 def _solve(model, data, y, root_w, start, low, high, limit, ctx):
@@ -198,19 +203,25 @@ def fit(table, params, ctx):
     method, solution, r, jac = _solve(model, data, y, root_w, numpy.array(start), low, high, limit, ctx)
     beta = solution.x
     fitted = model.values(beta, data, n)
-    state = {"solver": f"SciPy least_squares ({method}), analytic derivatives", "status": int(solution.status),
-             "message": solution.message, "functionEvaluations": int(solution.nfev),
-             "maxEvaluations": limit, "startingValues": start, "startingValuesSource": source,
+    status = int(solution.status)
+    state = {**texts.coded("solver", "solver.least_squares", {"solverMethod": method}), "solverMethod": method,
+             "status": status, "message": solution.message, "functionEvaluations": int(solution.nfev),
+             "maxEvaluations": limit, "startingValues": start,
+             **texts.coded("startingValuesSource", source),
              "lastValues": [float(v) for v in beta]}
 
+    if 0 <= status <= 4:
+        state["messageCode"] = CONVERGENCE[status]
+
     def not_converged(reason):
-        return WorkerError("fit.not_converged", f"The fit did not converge: {reason}. No result is given.",
-                           {"convergence": state})
+        return WorkerError("fit.not_converged",
+                           f"The fit did not converge: {texts.render(reason)}. No result is given.",
+                           {"convergence": state, "reasonCode": reason})
 
     if not numpy.all(numpy.isfinite(fitted)) or not numpy.all(numpy.isfinite(jac)):
-        raise not_converged("the model is not finite at the last values")
+        raise not_converged("not_converged.not_finite")
     if solution.status <= 0:
-        raise not_converged("the evaluation limit was reached")
+        raise not_converged("not_converged.evaluation_limit")
     active = [bool(math.isclose(b, lo, rel_tol=1e-10, abs_tol=1e-12) or math.isclose(b, hi, rel_tol=1e-10,
                                                                                      abs_tol=1e-12))
               for b, lo, hi in zip(beta, low, high, strict=True)]
@@ -222,7 +233,7 @@ def fit(table, params, ctx):
     state["relativeOffset"] = offset
     state["optimality"] = float(solution.optimality)
     if offset > 1e-3:
-        raise not_converged("the solver stopped away from a minimum")
+        raise not_converged("not_converged.not_minimum")
 
     scale = numpy.linalg.norm(jac, axis=0)
     if numpy.any(scale == 0):
@@ -243,20 +254,16 @@ def fit(table, params, ctx):
     errors = numpy.sqrt(numpy.diag(covariance))
 
     warnings = []
-
-    def warn(code, message):
-        warnings.append({"code": code, "message": message})
-
     if any(active):
-        names = ", ".join(n for n, a in zip(model.parameters, active, strict=True) if a)
-        warn("fit.at_bound", f"{names} ended on a bound; the covariance and intervals are not valid for it.")
+        warnings.append(texts.warning(
+            "fit.at_bound", parameters=[n for n, a in zip(model.parameters, active, strict=True) if a]))
     condition = float(singular.max() / singular.min())
     if condition > 1e8:
-        warn("analysis.ill_conditioned", "Parameters are strongly correlated; their values are poorly determined.")
+        warnings.append(texts.warning("analysis.ill_conditioned", "fit.ill_conditioned"))
     if excluded:
-        warn("analysis.rows_excluded", f"{len(excluded)} rows with missing or non-finite values were excluded.")
+        warnings.append(texts.warning("analysis.rows_excluded", count=len(excluded)))
     if dof < 3:
-        warn("analysis.few_degrees_of_freedom", f"Only {dof} residual degrees of freedom.")
+        warnings.append(texts.warning("analysis.few_degrees_of_freedom", degreesOfFreedom=dof))
 
     coefficients = []
     for k, name in enumerate(model.parameters):
@@ -270,27 +277,24 @@ def fit(table, params, ctx):
     with numpy.errstate(all="ignore"):
         correlation = covariance / numpy.outer(errors, errors) if numpy.all(errors > 0) else None
     total = float(numpy.sum(w * (y - numpy.average(y, weights=w)) ** 2))
+    assumptions, assumption_codes = texts.listed(
+        "assume.fit_form_exact_x", "assume.fit_errors_weights", "assume.fit_linear_intervals",
+        "assume.fit_local_minimum")
     result = {
         "model": kind, "expression": model.expression, "y": y_name, "x": x_names, "n": n, "parameters": p,
         "degreesOfFreedom": dof, "excludedRows": ranges(excluded), "weights": weighting,
         "coefficients": coefficients, "covariance": covariance.tolist(),
-        "confidence": {"level": level, "method": ("normal quantile (known sigma)" if absolute else
-                                                  f"Student t with {dof} degrees of freedom")
-                       + "; linear approximation at the solution"},
+        "confidence": analysis._confidence(level, absolute, dof, "_linearised"),
         "residualSumOfSquares": rss, "residualStandardDeviation": math.sqrt(residual_variance),
         "conditionNumber": condition, "convergence": {**state, "converged": True},
-        "assumptions": ["The model form is adequate and predictors are known exactly.",
-                        "Errors are independent with zero mean and follow the stated weights.",
-                        "Intervals use a linear approximation and can be poor for strongly nonlinear models.",
-                        "Only a local minimum is found; other starting values may give another one."],
+        "assumptions": assumptions, "assumptionCodes": assumption_codes,
         "warnings": warnings,
     }
     if correlation is not None:
         result["correlation"] = correlation.tolist()
     if total > 0:
         result["rSquared"] = 1 - rss / total
-        result["rSquaredDefinition"] = ("1 - RSS/TSS about the (weighted) mean; descriptive only for a nonlinear "
-                                        "model")
+        result.update(texts.coded("rSquaredDefinition", "r_squared.nonlinear"))
     if weighting["kind"] == "sigma":
         result["chiSquared"], result["reducedChiSquared"] = rss, residual_variance
 

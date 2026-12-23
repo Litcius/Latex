@@ -80,10 +80,11 @@ fn what_tex_reads_and_writes_outside_its_folder() {
         ));
     }
 
-    // `\csstring\\` is a backslash that TeX does not take for a command.
+    // `\b` is a backslash that TeX does not take for a command (`\csstring`
+    // is not in every pdfTeX).
     let mut source = String::from(
-        "\\documentclass{article}\n\\begin{document}\n\\edef\\b{\\csstring\\\\}\n\
-         \\newread\\r\n",
+        "\\documentclass{article}\n\\begin{document}\n\
+         \\makeatletter\\edef\\b{\\@backslashchar}\\makeatother\n\\newread\\r\n",
     );
     for (n, form) in forms.iter().enumerate() {
         let name = form.replace('\\', "\\b ");

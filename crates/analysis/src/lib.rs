@@ -25,7 +25,7 @@ pub use worker::Runtime;
 
 use error::{invalid, not_found};
 
-pub const OPERATIONS: [&str; 40] = [
+pub const OPERATIONS: [&str; 41] = [
     "analysisRuntime",
     "analysisSetPython",
     "analysisRecent",
@@ -58,6 +58,7 @@ pub const OPERATIONS: [&str; 40] = [
     "analysisFigurePreview",
     "analysisPublishFigure",
     "analysisRead",
+    "analysisRecorded",
     "analysisRegenerate",
     "analysisImpact",
     "analysisClaims",
@@ -70,7 +71,7 @@ pub const OPERATIONS: [&str; 40] = [
 
 /// Operations that change nothing, for transports that keep replies to run a
 /// repeated delivery only once.
-pub const READ_ONLY: [&str; 18] = [
+pub const READ_ONLY: [&str; 19] = [
     "analysisStatus",
     "analysisRecent",
     "analysisPage",
@@ -89,6 +90,7 @@ pub const READ_ONLY: [&str; 18] = [
     "analysisImpact",
     "analysisClaims",
     "analysisAudit",
+    "analysisRecorded",
 ];
 
 /// Receives `analysisProgress`.
@@ -257,6 +259,7 @@ impl Analysis {
                     "analysisFigurePreview" => self.preview_figure(&ws, args(value)?, run),
                     "analysisPublishFigure" => self.publish_figure(&ws, args(value)?, run),
                     "analysisRead" => self.read(&ws, args(value)?),
+                    "analysisRecorded" => self.recorded(&ws, args(value)?),
                     "analysisImpact" => Self::impact(&ws, "impact", &value),
                     "analysisClaims" => Self::impact(&ws, "claims", &value),
                     "analysisClaimCreate" => Self::impact(&ws, "claimCreate", &value),

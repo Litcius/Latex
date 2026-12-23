@@ -11,7 +11,7 @@ from decimal import Decimal
 import numpy
 from scipy import stats
 
-from . import units
+from . import texts, units
 from .errors import WorkerError
 from .pipeline import mean, quantile, variance
 from .table import DEC, Column, Table, ranges
@@ -65,7 +65,7 @@ def describe(table, params, ctx):
         present = sorted(v for v in values if v is not None)
         n = len(present)
         entry = {"column": name, "n": n, "missing": missing, "nonFiniteExcluded": infinite, "ddof": ddof,
-                 "warnings": []}
+                 "warnings": [], "warningCodes": []}
         if column.unit is not None:
             entry["unit"] = column.unit
         if n:
@@ -75,7 +75,7 @@ def describe(table, params, ctx):
                          quantiles=[{"probability": q, "value": _f(quantile(present, str(q)))}
                                     for q in probabilities])
         else:
-            entry["warnings"].append("No finite values.")
+            _note(entry, "describe.no_finite_values")
         if n > ddof:
             entry["variance"] = _f(variance(present, ddof))
             entry["std"] = _f(DEC.sqrt(variance(present, ddof)))
@@ -85,13 +85,18 @@ def describe(table, params, ctx):
             half = stats.t.ppf(0.5 + level / 2, n - 1) * float(sem)
             entry["meanConfidenceInterval"] = {
                 "level": level, "lower": float(center) - half, "upper": float(center) + half,
-                "method": "Student t, n-1 degrees of freedom, from the sample standard deviation (ddof 1)"}
+                **texts.coded("method", "interval.student_t_sample")}
         else:
-            entry["warnings"].append("At least two values are needed for spread and intervals.")
+            _note(entry, "describe.too_few_values")
         out.append(entry)
-    return {"columns": out, "quantileMethod": "linear interpolation of order statistics (type 7)",
-            "assumptions": ["The confidence interval assumes independent observations and an approximately "
-                            "normal sampling distribution of the mean."]}
+    assumptions, codes = texts.listed("assume.mean_interval")
+    return {"columns": out, **texts.coded("quantileMethod", "quantile.type7"),
+            "assumptions": assumptions, "assumptionCodes": codes}
+
+
+def _note(entry, code):
+    entry["warnings"].append(texts.render(code))
+    entry["warningCodes"].append(code)
 
 
 def correlation(table, params, ctx):
@@ -128,10 +133,10 @@ def correlation(table, params, ctx):
         ctx.progress("correlate", i, len(centered))
         matrix.append([_f(DEC.divide(dot(a, b), DEC.multiply(norms[i], norms[j])))
                        for j, b in enumerate(centered)])
+    assumptions, codes = texts.listed("assume.correlation_kinds", "assume.correlation_not_causation")
     return {"method": method, "columns": names, "matrix": matrix, "n": len(keep),
             "excludedRows": ranges(excluded), "missingHandling": "listwise",
-            "assumptions": ["Pearson measures linear association; Spearman measures monotonic association.",
-                            "Correlation does not establish causation."]}
+            "assumptions": assumptions, "assumptionCodes": codes}
 
 
 def _cholesky(a):
@@ -223,12 +228,8 @@ def _weights(table, spec, y_column):
         description["constant"] = str(constant)
     if kind == "sigma":
         description["sigma"] = spec["sigma"]
-    description["meaning"] = {
-        "weight": "relative weights; the residual variance is estimated from the data",
-        "absolute": "weight = 1/sigma^2; sigma is the known standard deviation of each response, "
-                    "so it alone sets the parameter uncertainties",
-        "relative": "weight = 1/sigma^2; sigma is known only up to a common factor estimated from the data",
-    }[spec["sigma"] if kind == "sigma" else "weight"]
+    meaning = f"weights.sigma_{spec['sigma']}" if kind == "sigma" else "weights.relative_weight"
+    description.update(texts.coded("meaning", meaning))
     return column_name, out, description
 
 
@@ -379,16 +380,14 @@ def regression(table, params, ctx):
 
     r_squared = adjusted = None
     if tss == 0:
-        warnings.append({"code": "analysis.zero_variance_response",
-                         "message": "The response is constant; R squared is undefined."})
+        warnings.append(texts.warning("analysis.zero_variance_response"))
     else:
         ratio = DEC.divide(rss, tss)
         r_squared = _f(DEC.subtract(1, ratio))
         base = n - 1 if intercept else n
         adjusted = _f(DEC.subtract(1, DEC.divide(DEC.multiply(ratio, base), dof)))
     if rss == 0:
-        warnings.append({"code": "analysis.exact_fit",
-                         "message": "The fit is exact; estimated uncertainties are zero."})
+        warnings.append(texts.warning("analysis.exact_fit"))
 
     del weighted, series, y_all, x_all
     matrix = numpy.empty((n, p))
@@ -399,37 +398,28 @@ def regression(table, params, ctx):
     condition = float(numpy.linalg.cond(matrix / numpy.where(norms == 0, 1, norms)))
     raw_condition = float(numpy.linalg.cond(matrix))
     if not condition < 1e8:
-        warnings.append({"code": "analysis.ill_conditioned",
-                         "message": "The predictors are nearly collinear; small changes in the data can change "
-                                    "coefficients greatly."})
+        warnings.append(texts.warning("analysis.ill_conditioned"))
     if dof < 3:
-        warnings.append({"code": "analysis.few_degrees_of_freedom",
-                         "message": f"Only {dof} residual degrees of freedom."})
+        warnings.append(texts.warning("analysis.few_degrees_of_freedom", degreesOfFreedom=dof))
     if excluded:
-        warnings.append({"code": "analysis.rows_excluded",
-                         "message": f"{len(excluded)} rows with missing or non-finite values were excluded."})
+        warnings.append(texts.warning("analysis.rows_excluded", count=len(excluded)))
     if any(c.uncertainty for c in x_columns):
-        warnings.append({"code": "analysis.predictor_uncertainty_ignored",
-                         "message": "Predictor uncertainties are not used; predictors are treated as exact."})
+        warnings.append(texts.warning("analysis.predictor_uncertainty_ignored"))
     if y_column.uncertainty and weighting["kind"] == "none":
-        warnings.append({"code": "analysis.response_uncertainty_unused",
-                         "message": "The response has an uncertainty that this unweighted fit does not use."})
+        warnings.append(texts.warning("analysis.response_uncertainty_unused"))
 
     result = {
         "model": kind, "y": y_name, "x": x_names, "intercept": intercept, "n": n, "parameters": p,
         "degreesOfFreedom": dof, "excludedRows": ranges(excluded), "weights": weighting,
         "coefficients": coefficients,
         "covariance": [[_f(v) for v in row] for row in covariance],
-        "confidence": {"level": level, "method": "normal quantile (known sigma)" if absolute
-                       else f"Student t with {dof} degrees of freedom"},
+        "confidence": _confidence(level, absolute, dof),
         "residualSumOfSquares": _f(rss), "residualStandardDeviation": _f(DEC.sqrt(residual_variance)),
-        "rSquaredDefinition": ("1 - RSS/TSS about the (weighted) mean" if intercept
-                               else "uncentred: 1 - RSS/sum(w*y^2), because there is no intercept"),
+        **texts.coded("rSquaredDefinition", "r_squared.centred" if intercept else "r_squared.uncentred"),
         "conditionNumber": condition, "conditionNumberRaw": raw_condition,
-        "conditionNumberMethod": "2-norm of the weighted design matrix; 'conditionNumber' after scaling each "
-                                 "column to unit length",
-        "solver": "normal equations, Cholesky, 60-digit decimal",
-        "assumptions": _assumptions(weighting, degree if kind == "polynomial" else None),
+        **texts.coded("conditionNumberMethod", "condition.scaled_columns"),
+        **texts.coded("solver", "solver.cholesky_decimal"),
+        **_assumptions(weighting, degree if kind == "polynomial" else None),
         "warnings": warnings,
     }
     if r_squared is not None:
@@ -456,18 +446,24 @@ def regression(table, params, ctx):
     return result, Table(residual_columns, [table.row_ids[i] for i in complete])
 
 
-def _assumptions(weighting, degree):
-    out = ["The model is linear in its parameters and its form is adequate.",
-           "Errors are independent with zero mean; predictors are known exactly."]
-    if weighting["kind"] == "none":
-        out.append("All responses have the same error variance.")
+def _confidence(level, absolute, dof, suffix=""):
+    out = {"level": level}
+    if absolute:
+        out.update(texts.coded("method", "confidence.normal_known_sigma" + suffix))
     else:
-        out.append("Error variances follow the stated weights.")
-    out.append("Intervals and p-values further assume normally distributed errors.")
-    out.append("A p-value or interval says nothing about the practical or scientific importance of an effect.")
-    if degree:
-        out.append("A polynomial must not be extrapolated beyond the data.")
+        out.update(texts.coded("method", "confidence.student_t" + suffix, {"degreesOfFreedom": dof}),
+                   degreesOfFreedom=dof)
     return out
+
+
+def _assumptions(weighting, degree):
+    codes = ["assume.linear_form", "assume.errors_independent_exact_x",
+             "assume.equal_error_variance" if weighting["kind"] == "none" else "assume.error_variance_weights",
+             "assume.normal_errors", "assume.p_not_importance"]
+    if degree:
+        codes.append("assume.no_extrapolation")
+    sentences, codes = texts.listed(*codes)
+    return {"assumptions": sentences, "assumptionCodes": codes}
 
 
 def quantities(result):

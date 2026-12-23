@@ -1,4 +1,5 @@
 /** The open workspace, running operations and the log. */
+import type { RecordedJob } from '../platform/types';
 import { create } from 'zustand';
 import { confirmAction, useUi } from '../../../../src/state/ui';
 import { t } from '../i18n';
@@ -10,6 +11,9 @@ import { explain } from '../lib/messages';
 export interface LogEntry { id: number; time: number; level: 'info' | 'error'; text: string }
 export interface Operation { requestId: string; label: string; progress?: Progress; cancelling?: boolean }
 export interface Run { pipelineId: string; datasetId: string; steps: StepReport[]; rows: number }
+
+export const IMPACT = ':impact';
+export interface Reopen { seq: number; job: RecordedJob; stem?: string }
 
 interface State {
   status: Status | null;
@@ -24,12 +28,16 @@ interface State {
   recent: RecentWorkspace[];
   /** Set while a pipeline editor holds changes that are not saved. */
   unsaved: boolean;
+  /** Artifacts whose change the impact view reports; null for whatever changed. */
+  impactOf: string[] | null;
+  /** A published result whose settings are to fill a form again. */
+  reopen: Reopen | null;
   /** Grows whenever files may have changed, so that open data is read again. */
   revision: number;
 }
 
 export const useApp = create<State>()(() => ({
-  status: null, runtime: null, selected: null, operations: [], log: [], runs: {}, regenerated: null, revision: 0, recent: [], unsaved: false,
+  status: null, runtime: null, selected: null, operations: [], log: [], runs: {}, regenerated: null, revision: 0, recent: [], unsaved: false, impactOf: null, reopen: null,
 }));
 
 let entry = 0;
@@ -113,7 +121,7 @@ export async function forgetRecent(root: string): Promise<void> {
 }
 
 function opened(status: Status): void {
-  useApp.setState({ status, selected: null, runs: {}, regenerated: null, unsaved: false });
+  useApp.setState({ status, selected: null, runs: {}, regenerated: null, unsaved: false, impactOf: null, reopen: null });
   log(t('Opened {root}', { root: status.root }));
 }
 
@@ -152,7 +160,41 @@ export async function refresh(): Promise<void> {
 }
 
 export async function select(selected: string | null): Promise<void> {
-  if (selected !== useApp.getState().selected && (await mayLeave())) useApp.setState({ selected });
+  if (selected !== useApp.getState().selected && (await mayLeave())) useApp.setState({ selected, reopen: null });
+}
+
+/**
+ * Opens the impact view if the change of these artifacts reaches something: results built on them,
+ * or places in a manuscript. After a regeneration only changed files count.
+ */
+export async function showImpact(changed: string[] | null, onlyIfChanged = false): Promise<void> {
+  if (changed && !changed.length) return;
+  try {
+    const found = await call('analysisImpact', changed ? { changed } : {});
+    const reaches = found.occurrences.length > 0 || found.artifacts.some((a) => (onlyIfChanged ? a.contentChanged !== false : !a.source));
+    if (reaches && (await mayLeave())) useApp.setState({ selected: IMPACT, impactOf: changed, reopen: null });
+  } catch (e) {
+    report(t('Impact'), e);
+  }
+}
+
+/** Takes a published result back to the form that made it. */
+export async function reopenResult(artifactId: string): Promise<void> {
+  try {
+    const { job } = await call('analysisRecorded', { artifactId });
+    if (!job || job.kind === 'pipeline' || job.kind === 'figure') return;
+    const all = useApp.getState().status!.artifacts;
+    if (!all.some((a) => a.artifactId === job.dataset)) {
+      useUi.getState().notify(t('The dataset {name} this was computed from is not in the workspace any more.', { name: job.dataset }), 'error');
+      return;
+    }
+    const values = all.find((a) => a.artifactId === `${job.outputId}-values`);
+    const stem = values?.path.split('/').pop()?.replace(/\.[^.]+$/, '');
+    await select(job.dataset);
+    if (useApp.getState().selected === job.dataset) useApp.setState({ reopen: { seq: ++entry, job, ...(stem && { stem }) } });
+  } catch (e) {
+    report(t('Open in its form'), e);
+  }
 }
 
 export async function regenerate(artifactId?: string): Promise<void> {
@@ -163,6 +205,9 @@ export async function regenerate(artifactId?: string): Promise<void> {
     for (const f of result.failed) log(t('{label} failed: {error}', { label: f.artifactId, error: explain(f.error) }), 'error');
     for (const s of result.skipped) log(t('{name} was skipped: {reason}', { name: s.artifactId, reason: s.reason }));
     useApp.setState({ regenerated: result });
+    await refresh();
+    await showImpact(result.regenerated, true);
+    return;
   } catch (e) {
     report(label, e);
   }

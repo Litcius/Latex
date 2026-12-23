@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from 'react';
 import { msg, t } from '../i18n';
-import { warningText } from '../lib/messages';
+import { coded, warningText } from '../lib/messages';
 import { show } from '../lib/values';
 import type { Numeric } from '../model';
 import type { FitSpec, TestResult, TestSpec } from '../platform/types';
@@ -16,11 +16,11 @@ export const num = (v: unknown) => {
   return <span title={String(raw)}>{show(v as number)}</span>;
 };
 
-export function Assumptions({ list }: { list: string[] }) {
+export function Assumptions({ list, codes }: { list: string[]; codes?: unknown }) {
   return (
     <section aria-label={t('Assumptions')}>
       <h3>{t('Assumptions')}</h3>
-      <ul className="assumptions">{list.map((a) => <li key={a}>{a}</li>)}</ul>
+      <ul className="assumptions">{list.map((a, i) => <li key={a}>{coded((codes as string[] | undefined)?.[i], a)}</li>)}</ul>
     </section>
   );
 }
@@ -41,10 +41,10 @@ export function Convergence({ value }: { value: Record<string, unknown> }) {
         [t('Function evaluations'), num(value.functionEvaluations)],
         [t('Relative offset'), num(value.relativeOffset)],
         [t('Optimality'), num(value.optimality)],
-        [t('Starting values'), `${listed}${value.startingValuesSource ? ` (${String(value.startingValuesSource)})` : ''}`],
+        [t('Starting values'), `${listed}${value.startingValuesSource ? ` (${coded(value.startingValuesSourceCode, String(value.startingValuesSource))})` : ''}`],
       ]}
       />
-      {typeof value.message === 'string' && <p className="hint">{value.message}</p>}
+      {typeof value.message === 'string' && <p className="hint">{coded(value.messageCode, value.message)}</p>}
     </section>
   );
 }
@@ -61,6 +61,9 @@ export function parseParameters(text: string): NonNullable<FitSpec['parameters']
   }));
 }
 
+export const formatParameters = (list: FitSpec['parameters']) =>
+  (list ?? []).map((p) => `${p.name}${p.start === undefined ? '' : `=${p.start}`}${p.min === undefined && p.max === undefined ? '' : `[${p.min ?? ''};${p.max ?? ''}]`}`).join(', ');
+
 export function FitFields({ form, numeric, onChange }: { form: FitForm; numeric: string[]; onChange: (patch: Partial<FitForm>) => void }) {
   const options = numeric.map((n): [string, string] => [n, n]);
   return (
@@ -73,12 +76,8 @@ export function FitFields({ form, numeric, onChange }: { form: FitForm; numeric:
       {form.model === 'custom'
         ? <Checks label={t('Predictors (x)')} all={numeric.filter((n) => n !== form.y)} chosen={form.x.filter((n) => n !== form.y)} onChange={(x) => onChange({ x })} />
         : <Select label={t('Predictor (x)')} value={form.x[0] ?? ''} options={options} onChange={(v) => onChange({ x: [v] })} />}
-      {form.model === 'custom' && (
-        <>
-          <Text label={t('Expression in the x column')} value={form.expression} onChange={(expression) => onChange({ expression })} />
-          <Text label={t('Parameters, like a=1, b=0.5[0;2]')} value={form.parameters} onChange={(parameters) => onChange({ parameters })} />
-        </>
-      )}
+      {form.model === 'custom' && <Text label={t('Expression in the x column')} value={form.expression} onChange={(expression) => onChange({ expression })} />}
+      <Text label={t('Parameters, like a=1, b=0.5[0;2]')} value={form.parameters} onChange={(parameters) => onChange({ parameters })} />
     </>
   );
 }
@@ -157,7 +156,7 @@ export function TestOutcome({ value }: { value: TestResult }) {
         <p><strong>{counts(value.n)}</strong></p>
         {excluded && <p className="hint">{t('Rows left out: {rows}', { rows: excluded })}</p>}
       </section>
-      <Assumptions list={value.assumptions} />
+      <Assumptions list={value.assumptions} codes={value.assumptionCodes} />
       {value.warnings.map((w) => <Notice key={w.code + w.message} tone="warning">{warningText(w)}</Notice>)}
       <section aria-label={t('Effect sizes')}>
         <h3>{t('Effect sizes')}</h3>
@@ -166,14 +165,14 @@ export function TestOutcome({ value }: { value: TestResult }) {
             <thead><tr><th>{t('Measure')}</th><th>{t('Value')}</th><th>{t('Interval')}</th><th>{t('Method')}</th></tr></thead>
             <tbody>
               {value.effectSizes.map((e) => (
-                <tr key={e.name}><th scope="row">{e.name}</th><td>{num(e.value)}</td><td>{e.lower === undefined ? '—' : <>{num(e.lower)} … {num(e.upper)}</>}</td><td>{typeof e.method === 'string' ? e.method : ''}</td></tr>
+                <tr key={e.name}><th scope="row">{coded(e.code, e.name)}</th><td>{num(e.value)}</td><td>{e.lower === undefined ? '—' : <>{num(e.lower)} … {num(e.upper)}</>}</td><td>{typeof e.method === 'string' ? coded(e.methodCode, e.method) : ''}</td></tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
       {value.estimate !== undefined && (
-        <p>{String(value.estimateMeaning)}: {num(value.estimate)}{interval && <> ({interval.level * 100}%: {num(interval.lower)} … {num(interval.upper)})</>}</p>
+        <p>{coded(value.estimateMeaningCode, String(value.estimateMeaning), value.estimateMeaningParams as object | undefined)}: {num(value.estimate)}{interval && <> ({interval.level * 100}%: {num(interval.lower)} … {num(interval.upper)})</>}</p>
       )}
       {groups && (
         <div className="table-scroll" tabIndex={0} role="group" aria-label={t('Groups')}>
@@ -191,7 +190,7 @@ export function TestOutcome({ value }: { value: TestResult }) {
           ['p', num(value.pValue)],
         ]}
         />
-        {typeof value.method === 'string' && <p className="hint">{value.method}</p>}
+        {typeof value.method === 'string' && <p className="hint">{coded(value.methodCode, value.method)}</p>}
         <p className="hint">{t('p is how often data at least this extreme would occur if the null hypothesis and the assumptions held. It does not say how large or important an effect is.')}</p>
       </section>
     </>

@@ -72,6 +72,7 @@ stops it from another thread. Long operations emit
 | `analysisFigurePreview` | `W, datasets, config` | `{ svg, series, fits, warnings }`; writes nothing |
 | `analysisPublishFigure` | `W, outputId, datasets, config, formats?, overwrite?` | PDF, configuration, plotted data (CSV) and optional `svg`, `png`, `pgfplots` |
 | `analysisPublishPreview` | as `analysisPublish` | `{ files: [{ artifactId, path, text, exists }] }`; writes nothing |
+| `analysisRecorded` | `W, artifactId` | `{ job }` that published it (any of the job's outputs), or `job: null` |
 | `analysisRead` | `W, artifactId` | `{ artifactId, path, text }` of a numeric result, model or table |
 | `analysisRegenerate` | `W, artifactId?` | `{ regenerated, failed: [{ artifactId, error }], skipped: [{ artifactId, reason }] }` |
 

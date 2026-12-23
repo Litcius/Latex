@@ -7,14 +7,13 @@ import numpy
 from scipy import stats
 from scipy.optimize import brentq
 
+from . import texts
 from .analysis import _column_values, _number_param
 from .errors import WorkerError
 from .pipeline import mean, variance
 from .table import DEC, ranges
 
 MAX_GROUPS = 100
-NOTE = ("A p-value measures how compatible the data are with the null hypothesis under the stated "
-        "assumptions. It does not measure the size or importance of an effect.")
 
 
 def _invalid(message):
@@ -95,11 +94,12 @@ def _noncentrality(cdf, level, low, high):
 
 
 def _effect(name, value, interval=None, method=None):
-    out = {"name": name, "value": float(value)}
+    """name and method are codes of texts.TEXTS."""
+    out = {"name": texts.render(name), "code": name, "value": float(value)}
     if interval:
         out["lower"], out["upper"] = float(interval[0]), float(interval[1])
     if method:
-        out["method"] = method
+        out.update(texts.coded("method", method))
     return out
 
 
@@ -109,12 +109,21 @@ def _d_effects(t, df, factor, level, label):
     found = _noncentrality(lambda ncp: stats.nct.cdf(t, df, ncp), level, t - 10, t + 10)
     interval = [v * factor for v in found] if found else None
     correction = math.exp(math.lgamma(df / 2) - math.lgamma((df - 1) / 2)) / math.sqrt(df / 2) if df > 1 else None
-    out = [_effect(label, d, interval, "noncentral t interval")]
+    out = [_effect(label, d, interval, "effect_method.noncentral_t")]
     if correction:
-        out.append(_effect("Hedges g", d * correction,
+        out.append(_effect("effect.hedges_g", d * correction,
                            [v * correction for v in interval] if interval else None,
-                           "d with small-sample correction"))
+                           "effect_method.small_sample_correction"))
     return out
+
+
+def _assume(*codes):
+    sentences, codes = texts.listed(*codes)
+    return {"assumptions": sentences, "assumptionCodes": codes}
+
+
+def _meaning(code, **fields):
+    return {**texts.coded("estimateMeaning", code, fields), "estimateMeaningParams": fields}
 
 
 def _alternative(params):
@@ -156,9 +165,9 @@ def t_one_sample(table, params, level):
     se = DEC.sqrt(DEC.divide(variance(values, 1), n))
     estimate = DEC.subtract(mean(values), Decimal(str(mu)))
     t, out = _t_result(estimate, se, n - 1, level, _alternative(params))
-    out.update(n={"total": n}, estimateMeaning="mean - mu", excluded={"rows": ranges(dropped)[:1000]},
-               effectSizes=_d_effects(t, n - 1, 1 / math.sqrt(n), level, "Cohen d"),
-               assumptions=["Independent observations.", "The mean is approximately normally distributed."])
+    out.update(n={"total": n}, **_meaning("estimate.mean_minus_mu"), excluded={"rows": ranges(dropped)[:1000]},
+               effectSizes=_d_effects(t, n - 1, 1 / math.sqrt(n), level, "effect.cohen_d"),
+               **_assume("assume.independent_observations", "assume.mean_normal"))
     return out
 
 
@@ -169,10 +178,10 @@ def t_paired(table, params, level):
         raise WorkerError("analysis.too_few_points", "At least two complete pairs are needed.")
     se = DEC.sqrt(DEC.divide(variance(differences, 1), n))
     t, out = _t_result(mean(differences), se, n - 1, level, _alternative(params))
-    out.update(n={"pairs": n}, estimateMeaning=f"mean of {names[0]} - {names[1]}", excluded=excluded,
-               effectSizes=_d_effects(t, n - 1, 1 / math.sqrt(n), level, "Cohen d_z"),
-               assumptions=["Pairs are independent of each other.",
-                            "The mean difference is approximately normally distributed."])
+    out.update(n={"pairs": n}, **_meaning("estimate.mean_of_differences", first=names[0], second=names[1]),
+               excluded=excluded,
+               effectSizes=_d_effects(t, n - 1, 1 / math.sqrt(n), level, "effect.cohen_d_paired"),
+               **_assume("assume.independent_pairs", "assume.mean_difference_normal"))
     return out
 
 
@@ -200,13 +209,14 @@ def t_two_sample(table, params, level):
     # d is standardised by the pooled standard deviation whichever test is used.
     d = float(DEC.divide(estimate, DEC.sqrt(pooled))) if pooled else 0.0
     factor = math.sqrt(1 / n1 + 1 / n2)
-    effects = _d_effects(d / factor, n1 + n2 - 2, factor, level, "Cohen d (pooled)") if pooled else []
-    out.update(test_variant="Student (equal variances)" if equal else "Welch",
-               n={first[0]: n1, second[0]: n2}, estimateMeaning=f"mean of {first[0]} - mean of {second[0]}",
+    effects = _d_effects(d / factor, n1 + n2 - 2, factor, level, "effect.cohen_d_pooled") if pooled else []
+    variant = "variant.student" if equal else "variant.welch"
+    out.update(test_variant=texts.render(variant), testVariantCode=variant,
+               n={first[0]: n1, second[0]: n2},
+               **_meaning("estimate.difference_of_means", first=first[0], second=second[0]),
                excluded=excluded, effectSizes=effects,
-               assumptions=["Independent observations in independent samples.",
-                            "Each sample mean is approximately normally distributed."]
-               + (["Both populations have the same variance."] if equal else []))
+               **_assume("assume.independent_samples", "assume.sample_means_normal",
+                         *(["assume.equal_variances_two"] if equal else [])))
     return out
 
 
@@ -243,11 +253,11 @@ def anova_oneway(table, params, level):
             "table": {"between": {"sumOfSquares": float(between), "degreesOfFreedom": df1,
                                   "meanSquare": float(DEC.divide(between, df1))},
                       "within": {"sumOfSquares": float(within), "degreesOfFreedom": df2, "meanSquare": float(ms)}},
-            "effectSizes": [_effect("eta squared", eta, interval, "noncentral F interval"),
-                            _effect("omega squared", max(omega, 0.0), method="less biased; floored at 0")],
+            "effectSizes": [_effect("effect.eta_squared", eta, interval, "effect_method.noncentral_f"),
+                            _effect("effect.omega_squared", max(omega, 0.0), method="effect_method.less_biased")],
             "excluded": excluded,
-            "assumptions": ["Independent observations.", "Approximately normal errors within each group.",
-                            "Equal variances in all groups."]}
+            **_assume("assume.independent_observations", "assume.normal_within_groups",
+                      "assume.equal_variances_groups")}
 
 
 def _chi_effect(statistic, df, n, level, divisor, name):
@@ -256,7 +266,7 @@ def _chi_effect(statistic, df, n, level, divisor, name):
     interval = [min(1.0, math.sqrt(v / (n * divisor))) if divisor else math.sqrt(v / n) for v in found] \
         if found else None
     value = math.sqrt(statistic / (n * (divisor or 1)))
-    return _effect(name, value, interval, "noncentral chi-square interval")
+    return _effect(name, value, interval, "effect_method.noncentral_chi_square")
 
 
 def chi_square_goodness(table, params, level):
@@ -281,10 +291,9 @@ def chi_square_goodness(table, params, level):
     return {"statisticName": "chi-square", "statistic": statistic, "degreesOfFreedom": df,
             "pValue": float(stats.chi2.sf(statistic, df)), "n": {"total": int(n)},
             "expected": expected.tolist(),
-            "effectSizes": [_chi_effect(statistic, df, n, level, None, "Cohen w")],
+            "effectSizes": [_chi_effect(statistic, df, n, level, None, "effect.cohen_w")],
             "excluded": {}, "smallExpected": int(numpy.sum(expected < 5)),
-            "assumptions": ["Independent observations, each in one category.",
-                            "Expected counts are large enough (at least about 5) for the approximation."]}
+            **_assume("assume.independent_categories", "assume.expected_counts")}
 
 
 def chi_square_independence(table, params, level):
@@ -312,10 +321,9 @@ def chi_square_independence(table, params, level):
             "rowCategories": rows, "columnCategories": cols, "observed": observed.tolist(),
             "expected": expected.tolist(), "smallExpected": int(numpy.sum(expected < 5)),
             "continuityCorrection": False,
-            "effectSizes": [_chi_effect(statistic, df, n, level, divisor, "Cramer V")],
+            "effectSizes": [_chi_effect(statistic, df, n, level, divisor, "effect.cramer_v")],
             "excluded": {"rows": ranges(dropped)[:1000]},
-            "assumptions": ["Independent observations.",
-                            "Expected counts are large enough (at least about 5) for the approximation."]}
+            **_assume("assume.independent_observations", "assume.expected_counts")}
 
 
 def normality(table, params, level):
@@ -334,19 +342,18 @@ def normality(table, params, level):
         statistic, p = stats.shapiro(data)
         label = "W"
         if len(data) > 5000:
-            warnings.append("Above 5000 values the Shapiro-Wilk p-value is approximate.")
+            warnings.append("test_note.shapiro_approximate")
     else:
         statistic, p = stats.normaltest(data)
         label = "K squared"
         if len(data) < 20:
-            warnings.append("The D'Agostino-Pearson approximation is rough below 20 values.")
+            warnings.append("test_note.dagostino_rough")
     return {"statisticName": label, "statistic": float(statistic), "pValue": float(p),
             "n": {"total": len(data)}, "excluded": {"rows": ranges(dropped)[:1000]},
-            "effectSizes": [_effect("skewness", stats.skew(data)), _effect("excess kurtosis", stats.kurtosis(data))],
+            "effectSizes": [_effect("effect.skewness", stats.skew(data)),
+                            _effect("effect.excess_kurtosis", stats.kurtosis(data))],
             "warnings": warnings,
-            "assumptions": ["Independent observations.",
-                            "A large p-value does not show that the data are normal; small samples cannot "
-                            "reveal much, and very large ones reveal trivial departures."]}
+            **_assume("assume.independent_observations", "assume.normality_not_proven")}
 
 
 def _rank_interval(r, se, level):
@@ -367,18 +374,18 @@ def mann_whitney(table, params, level):
     r = 2 * float(out.statistic) / (n1 * n2) - 1
     shift = numpy.median(numpy.subtract.outer(a, b)) if n1 * n2 <= 4_000_000 else None
     result = {"statisticName": "U", "statistic": float(out.statistic), "pValue": float(out.pvalue),
-              "alternative": alternative, "method": "exact" if exact else
-              "normal approximation with tie and continuity corrections",
+              "alternative": alternative,
+              **texts.coded("method", "test_method.exact" if exact
+                            else "test_method.normal_approximation_ties_continuity"),
               "n": {first[0]: n1, second[0]: n2},
-              "effectSizes": [_effect("rank-biserial correlation", r,
+              "effectSizes": [_effect("effect.rank_biserial", r,
                                       _rank_interval(r, math.sqrt((n1 + n2 + 1) / (3 * n1 * n2)), level),
-                                      "approximate Fisher z interval")],
+                                      "effect_method.fisher_z")],
               "excluded": excluded,
-              "assumptions": ["Independent observations in independent samples.",
-                              "It compares distributions; it is a test of medians only if their shapes are equal."]}
+              **_assume("assume.independent_samples", "assume.ranks_compare_distributions")}
     if shift is not None:
         result["estimate"] = float(shift)
-        result["estimateMeaning"] = f"Hodges-Lehmann shift, {first[0]} - {second[0]}"
+        result.update(_meaning("estimate.hodges_lehmann", first=first[0], second=second[0]))
     return result
 
 
@@ -392,11 +399,11 @@ def wilcoxon(table, params, level):
     alternative = _alternative(params)
     ties = len(numpy.unique(numpy.abs(nonzero))) < len(nonzero)
     if len(nonzero) <= 50 and not ties:
-        chosen, described = "exact", "exact"
+        chosen, described = "exact", "test_method.exact"
     elif len(nonzero) <= 13:
-        chosen, described = stats.PermutationMethod(n_resamples=numpy.inf), "exact permutation (tied ranks)"
+        chosen, described = stats.PermutationMethod(n_resamples=numpy.inf), "test_method.exact_permutation"
     else:
-        chosen, described = "asymptotic", "normal approximation with tie correction"
+        chosen, described = "asymptotic", "test_method.normal_approximation_ties"
     out = stats.wilcoxon(nonzero, alternative=alternative, method=chosen)
     order = stats.rankdata(numpy.abs(nonzero))
     plus, minus = order[nonzero > 0].sum(), order[nonzero < 0].sum()
@@ -404,13 +411,14 @@ def wilcoxon(table, params, level):
     r = float((plus - minus) / (plus + minus))
     se = math.sqrt((2 * m**3 + 3 * m**2 + m) / 6) / ((m**2 + m) / 2)
     return {"statisticName": "W+", "statistic": float(plus), "pValue": float(out.pvalue),
-            "alternative": alternative, "method": described,
+            "alternative": alternative, **texts.coded("method", described),
             "n": {"pairs": len(d), "zeroDifferences": zeros},
-            "estimate": float(numpy.median(d)), "estimateMeaning": f"median of {names[0]} - {names[1]}",
-            "effectSizes": [_effect("matched-pairs rank-biserial correlation", r, _rank_interval(r, se, level),
-                                    "approximate Fisher z interval")],
-            "excluded": excluded, "zeroHandling": "zero differences are removed (Wilcoxon)",
-            "assumptions": ["Pairs are independent.", "Differences are symmetric about their median."]}
+            "estimate": float(numpy.median(d)),
+            **_meaning("estimate.median_of_differences", first=names[0], second=names[1]),
+            "effectSizes": [_effect("effect.rank_biserial_paired", r, _rank_interval(r, se, level),
+                                    "effect_method.fisher_z")],
+            "excluded": excluded, **texts.coded("zeroHandling", "zero_handling.removed"),
+            **_assume("assume.pairs", "assume.symmetric_differences")}
 
 
 def kruskal_wallis(table, params, level):
@@ -420,15 +428,14 @@ def kruskal_wallis(table, params, level):
     if len(numpy.unique(numpy.concatenate(data))) < 2:
         raise WorkerError("analysis.zero_variance", "All values are equal.")
     out = stats.kruskal(*data)
-    warnings = ["Some groups have fewer than 5 values; the chi-square approximation is rough."] \
+    warnings = ["test_note.kruskal_small_groups"] \
         if min(map(len, data)) < 5 else []
     return {"statisticName": "H", "statistic": float(out.statistic), "degreesOfFreedom": len(data) - 1,
             "pValue": float(out.pvalue), "n": {name: len(v) for name, v in groups},
-            "effectSizes": [_effect("epsilon squared", float(out.statistic) / (n - 1),
-                                    method="no interval is provided")],
+            "effectSizes": [_effect("effect.epsilon_squared", float(out.statistic) / (n - 1),
+                                    method="effect_method.no_interval")],
             "excluded": excluded, "warnings": warnings,
-            "assumptions": ["Independent observations in independent samples.",
-                            "It compares distributions; it is a test of medians only if their shapes are equal."]}
+            **_assume("assume.independent_samples", "assume.ranks_compare_distributions")}
 
 
 TESTS = {f.__name__: f for f in (t_one_sample, t_two_sample, t_paired, anova_oneway, chi_square_goodness,
@@ -444,10 +451,9 @@ def run(table, params, ctx):
     out = TESTS[name](table, params, level)
     ctx.check()
     out["test"] = name
-    out["warnings"] = [{"code": "analysis.test_note", "message": m} for m in out.get("warnings", [])]
+    out["warnings"] = [texts.warning("analysis.test_note", note) for note in out.get("warnings", [])]
     if out.get("smallExpected"):
-        out["warnings"].append({"code": "analysis.small_expected_counts",
-                                "message": f"{out['smallExpected']} expected counts are below 5."})
+        out["warnings"].append(texts.warning("analysis.small_expected_counts", count=out["smallExpected"]))
     out["confidenceLevel"] = level
-    out["interpretation"] = NOTE
+    out.update(texts.coded("interpretation", "interpretation.p_value"))
     return out

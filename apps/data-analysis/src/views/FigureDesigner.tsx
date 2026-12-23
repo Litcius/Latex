@@ -7,8 +7,8 @@ import { Button, IconButton } from '../../../../src/ui/controls';
 import { confirmAction } from '../../../../src/state/ui';
 import { msg, t } from '../i18n';
 import {
-  datasetsOf, droppedBy, fromConfig, newFigure, newSeries, REASONS, toConfig, withLayout,
-  type Axis, type Columns, type Figure, type Panel, type Series, type SeriesReport, type SeriesType,
+  datasetsOf, droppedBy, fromConfig, lostPanels, newFigure, newSeries, REASONS, toConfig, withLayout,
+  type Annotation, type Axis, type Columns, type Figure, type Panel, type Series, type SeriesReport, type SeriesType, type Style, type Weights,
 } from '../lib/figure';
 import { explain, warningText } from '../lib/messages';
 import { idFrom, show, validId } from '../lib/values';
@@ -17,6 +17,7 @@ import { toBackendError } from '../platform/backend';
 import { call, cancel, refresh, report, select, tracked, useApp } from '../state/app';
 import { ArtifactHead } from './DatasetView';
 import { isDataset } from './Explorer';
+import { formatParameters, parseParameters } from './Inference';
 import { Checks, Notice, Select, Text } from './shared';
 import { useColumns } from './useColumns';
 
@@ -64,6 +65,84 @@ function AxisFields({ name, axis, onChange }: { name: 'x' | 'y'; axis: Axis; onC
   );
 }
 
+const optionsOf = (list: [string, string][]) => list.map(([v, label]): [string, string] => [v, t(label as never)]);
+const LINES: [string, string][] = [['', msg('Automatic')], ['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')], ['dashdot', msg('Dash-dot')], ['none', msg('No line')]];
+const MARKERS: [string, string][] = [['', msg('Automatic')], ['circle', msg('Circle')], ['square', msg('Square')], ['triangle', msg('Triangle')], ['diamond', msg('Diamond')], ['cross', msg('Cross')], ['plus', msg('Plus')], ['none', msg('No marker')]];
+
+/** Keeps a list of numbers as typed; anything that is not a number is left out of what is sent. */
+function Levels({ value, onChange }: { value: number[] | undefined; onChange: (v: number[] | undefined) => void }) {
+  const [text, setText] = useState(value?.join(', ') ?? '');
+  return (
+    <Text
+      label={t('Levels, like 1, 2, 5 (automatic if empty)')} value={text}
+      onChange={(v) => {
+        setText(v);
+        const list = v.split(',').map((p) => number(p.trim())).filter((n) => n !== undefined);
+        onChange(list.length ? list : undefined);
+      }}
+    />
+  );
+}
+
+function WeightFields({ value, columns, onChange }: { value: Weights | undefined; columns: string[]; onChange: (v: Weights | undefined) => void }) {
+  const mode = !value ? 'none' : value.kind === 'weight' ? 'weight' : value.fromUncertainty ? 'uncertainty' : value.constant !== undefined ? 'constant' : 'column';
+  const sigma = value?.sigma ?? 'absolute';
+  const column = value?.column ?? columns[0] ?? '';
+  const make = (m: string): Weights | undefined => (m === 'none' ? undefined : m === 'weight' ? { kind: 'weight', column }
+    : { kind: 'sigma', sigma, ...(m === 'uncertainty' ? { fromUncertainty: true } : m === 'constant' ? { constant: value?.constant ?? '1' } : { column }) });
+  return (
+    <>
+      <Select
+        label={t('Weights')} value={mode} onChange={(m) => onChange(make(m))}
+        options={[['none', t('None')], ['column', t('Standard deviation from a column')], ['constant', t('One standard deviation for all rows')], ['uncertainty', t('Uncertainty recorded for y')], ['weight', t('Relative weight from a column')]]}
+      />
+      {(mode === 'column' || mode === 'weight') && <Select label={t('Weight column')} value={column} options={columns} onChange={(c) => onChange({ ...value, column: c })} />}
+      {mode === 'constant' && <Text label={t('Standard deviation')} value={value!.constant!} onChange={(c) => onChange({ ...value, constant: c })} />}
+      {value && mode !== 'weight' && <Select label={t('The standard deviations are')} value={sigma} options={[['absolute', t('Absolute')], ['relative', t('Relative')]]} onChange={(v) => onChange({ ...value, sigma: v as Weights['sigma'] })} />}
+    </>
+  );
+}
+
+function StyleFields({ series, onChange }: { series: Series; onChange: (s: Series) => void }) {
+  const style = series.style ?? {};
+  const set = (patch: Style) => {
+    const next = Object.fromEntries(Object.entries({ ...style, ...patch }).filter(([, v]) => v !== '' && v !== undefined));
+    onChange({ ...series, style: Object.keys(next).length ? next : undefined });
+  };
+  const lines = series.type === 'line' || series.type === 'errorbar' || series.type === 'scatter' || series.type === 'fit' || series.type === 'contour';
+  const markers = series.type === 'line' || series.type === 'errorbar' || series.type === 'scatter' || series.type === 'fit' || series.type === 'residuals';
+  if (series.type === 'heatmap') return null;
+  return (
+    <div className="field-row">
+      {series.type !== 'contour' && <Select label={t('Color')} value={style.color ?? ''} options={optionsOf(COLORS)} onChange={(color) => set({ color })} />}
+      {lines && <Select label={t('Line style')} value={style.lineStyle ?? ''} options={optionsOf(LINES)} onChange={(lineStyle) => set({ lineStyle })} />}
+      {lines && <NumberField label={t('Line width (pt)')} value={style.lineWidth} onChange={(lineWidth) => set({ lineWidth })} />}
+      {markers && <Select label={t('Marker')} value={style.marker ?? ''} options={optionsOf(MARKERS)} onChange={(marker) => set({ marker })} />}
+      {markers && <NumberField label={t('Marker size (pt)')} value={style.markerSize} onChange={(markerSize) => set({ markerSize })} />}
+    </div>
+  );
+}
+
+function Annotations({ value, onChange }: { value: Partial<Annotation>[]; onChange: (v: Partial<Annotation>[]) => void }) {
+  return (
+    <fieldset className="options">
+      <legend>{t('Annotations')}</legend>
+      {value.map((a, i) => {
+        const set = (patch: Partial<Annotation>) => onChange(value.map((b, j) => (j === i ? { ...b, ...patch } : b)));
+        return (
+          <div key={`${value.length}-${i}`} className="field-row" role="group" aria-label={t('Annotation {number}', { number: i + 1 })}>
+            <NumberField label="x" value={a.x} onChange={(x) => set({ x })} />
+            <NumberField label="y" value={a.y} onChange={(y) => set({ y })} />
+            <Text label={t('Text')} value={a.text ?? ''} onChange={(text) => set({ text })} />
+            <IconButton icon="close" label={t('Remove annotation {number}', { number: i + 1 })} onClick={() => onChange(value.filter((_, j) => j !== i))} />
+          </div>
+        );
+      })}
+      <Button icon="filePlus" onClick={() => onChange([...value, {}])}>{t('Add an annotation')}</Button>
+    </fieldset>
+  );
+}
+
 function SeriesFields({ series, index, datasets, columns, onChange, onRemove }: {
   series: Series; index: number; datasets: Artifact[]; columns: Columns; onChange: (s: Series) => void; onRemove: () => void;
 }) {
@@ -75,7 +154,7 @@ function SeriesFields({ series, index, datasets, columns, onChange, onRemove }: 
     <Select label={label} value={series[key] ?? ''} options={[['', t('None')], ...options.map((c): [string, string] => [c, c])]} onChange={(v) => set({ [key]: v })} />
   );
   const model = series.type === 'fit' || series.type === 'residuals';
-  const starts = (series.parameters ?? []).map((p) => `${p.name}=${p.start ?? ''}`).join(', ');
+  const starts = formatParameters(series.parameters);
   return (
     <fieldset className="options series" aria-label={t('Series {number}', { number: index + 1 })}>
       <legend>{t('Series {number}', { number: index + 1 })}</legend>
@@ -106,33 +185,36 @@ function SeriesFields({ series, index, datasets, columns, onChange, onRemove }: 
           <Select label={t('Rows with missing values')} value={series.missing ?? 'error'} options={[['error', t('Stop')], ['exclude', t('Leave out and list them')]]} onChange={(missing) => set({ missing: missing as Series['missing'] })} />
         </div>
       )}
-      {model && series.model === 'custom' && (
+      {model && (
         <div className="field-row">
-          <Text label={t('Expression in the x column')} value={series.expression ?? ''} onChange={(expression) => set({ expression })} />
-          <StartValues text={starts} onChange={(parameters) => set({ parameters })} />
+          <WeightFields value={series.weights} columns={columns.numeric} onChange={(weights) => set({ weights })} />
+          {series.model === 'custom' && <Text label={t('Expression in the x column')} value={series.expression ?? ''} onChange={(expression) => set({ expression })} />}
+          {series.model !== 'linear' && series.model !== 'polynomial' && <Parameters text={starts} onChange={(parameters) => set({ parameters })} />}
+        </div>
+      )}
+      {(series.type === 'heatmap' || series.type === 'contour') && (
+        <div className="field-row">
+          <Select label={t('Colour map')} value={series.colormap ?? 'viridis'} options={['viridis', 'cividis', 'gray', 'coolwarm']} onChange={(colormap) => set({ colormap })} />
+          {series.type === 'contour' && <NumberField label={t('Number of levels (automatic if empty)')} value={series.levelCount} onChange={(levelCount) => set({ levelCount })} />}
+          {series.type === 'contour' && <Levels value={series.levels} onChange={(levels) => set({ levels })} />}
         </div>
       )}
       <div className="field-row">
         <Text label={t('Legend text')} value={series.label ?? ''} onChange={(label) => set({ label })} />
-        {series.type !== 'heatmap' && series.type !== 'contour' && (
-          <Select label={t('Color')} value={series.style?.color ?? ''} options={COLORS.map(([v, label]): [string, string] => [v, t(label as never)])} onChange={(color) => set({ style: color ? { color } : undefined })} />
-        )}
       </div>
+      <StyleFields series={series} onChange={onChange} />
     </fieldset>
   );
 }
 
-function StartValues({ text, onChange }: { text: string; onChange: (p: Series['parameters']) => void }) {
+function Parameters({ text, onChange }: { text: string; onChange: (p: Series['parameters']) => void }) {
   const [value, setValue] = useState(text);
   return (
     <Text
-      label={t('Starting values, like a=1, b=0.5')} value={value}
+      label={t('Parameters, like a=1, b=0.5[0;2]')} value={value}
       onChange={(v) => {
         setValue(v);
-        const parameters = v.split(',').flatMap((part) => {
-          const [name, start] = part.split('=').map((s) => s.trim());
-          return name ? [{ name, ...(number(start ?? '') !== undefined && { start: Number(start) }) }] : [];
-        });
+        const parameters = parseParameters(v);
         onChange(parameters.length ? parameters : undefined);
       }}
     />
@@ -211,6 +293,15 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
     return () => { live = false; clearTimeout(timer); if (requestId) void cancel(requestId); };
   }, [key, revision]);
 
+  // Panels that no longer fit are only dropped with the user's consent.
+  const changeLayout = async (value: string) => {
+    const [rows, cols] = value.split('×').map(Number) as [number, number];
+    const lost = lostPanels(figure, rows, cols);
+    if (lost.length && !(await confirmAction(t('Remove panels?'), t('This layout has no room for panel {panels}. Their series, annotations and axis settings would be removed.', { panels: lost.join(', ') }), t('Remove them'), true))) return;
+    setFigure(withLayout(figure, rows, cols));
+    setPanel(0);
+  };
+
   const publish = async (overwrite = false) => {
     setBusy(true);
     const label = t('Publish {name}', { name: outputId });
@@ -255,7 +346,7 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
             <datalist id="fonts">{['DejaVu Sans', 'DejaVu Serif', 'NanumGothic', 'NanumMyeongjo', 'Malgun Gothic', 'AppleGothic', 'Noto Sans KR', 'Times New Roman', 'Arial'].map((f) => <option key={f} value={f} />)}</datalist>
           </div>
           <div className="field-row">
-            <Select label={t('Subplots (rows × columns)')} value={`${figure.layout.rows}×${figure.layout.columns}`} options={LAYOUTS} onChange={(v) => { const [r, c] = v.split('×').map(Number); setFigure(withLayout(figure, r!, c!)); setPanel(0); }} />
+            <Select label={t('Subplots (rows × columns)')} value={`${figure.layout.rows}×${figure.layout.columns}`} options={LAYOUTS} onChange={(v) => void changeLayout(v)} />
             <Select label={t('Points that a log axis cannot show')} value={figure.nonPositiveOnLog} options={[['error', t('Stop')], ['exclude', t('Leave out and count them')]]} onChange={(v) => setFigure({ ...figure, nonPositiveOnLog: v as Figure['nonPositiveOnLog'] })} />
           </div>
         </fieldset>
@@ -277,6 +368,7 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
         >{t('Add a series')}</Button>
         <AxisFields key={`x${panel}`} name="x" axis={current.x ?? {}} onChange={(x) => setPanelPatch({ x })} />
         <AxisFields key={`y${panel}`} name="y" axis={current.y ?? {}} onChange={(y) => setPanelPatch({ y })} />
+        <Annotations key={`a${panel}`} value={current.annotations ?? []} onChange={(annotations) => setPanelPatch({ annotations: annotations.length ? annotations : undefined })} />
         <fieldset className="options">
           <legend>{t('Panel')}</legend>
           <div className="field-row">

@@ -10,7 +10,7 @@ from decimal import Decimal
 import numpy
 from scipy import stats
 
-from . import analysis, fit
+from . import analysis, fit, texts
 from .errors import WorkerError
 from .pipeline import check_rule, quantile
 from .table import _quote, format_value, ranges
@@ -230,8 +230,8 @@ class Scene:
         self.panels, self.report, self.rows, self.warnings, self.fits = [], [], [], [], []
         self.points = 0
 
-    def warn(self, code, message, **extra):
-        self.warnings.append({"code": code, "message": message, **extra})
+    def warn(self, code, **fields):
+        self.warnings.append(texts.warning(code, **fields))
 
     def record(self, p, s, kind, element, row=None, **values):
         """One line of the plotted-data CSV."""
@@ -320,8 +320,7 @@ class Scene:
             if panel.log[axis] and axis in sizes:
                 cut = sum(v - e <= 0 for v, e in zip(values, sizes[axis], strict=True))
                 if cut:
-                    self.warn("plot.error_bar_cut", f"{cut} error bars reach zero or below and are cut off by the "
-                                                    f"log {axis} axis.", count=cut)
+                    self.warn("plot.error_bar_cut", count=cut, axis=axis)
         for k, row in enumerate(data.rows):
             self.record(p, s, "errorbar", "point", row, x=x[k], y=y[k],
                         xError=sizes["x"][k] if "x" in sizes else None,
@@ -454,7 +453,7 @@ class Scene:
             grid[iy[b], ix[a]] = c
         holes = int(numpy.isnan(grid).sum())
         if holes:
-            self.warn("plot.empty_cells", f"{holes} grid points have no value and stay blank.", count=holes)
+            self.warn("plot.empty_cells", count=holes)
         for row, a, b, c in zip(data.rows, x, y, z, strict=True):
             self.record(p, s, series["type"], "cell", row, x=a, y=b, z=c)
         if panel.colorbar is not None:
@@ -494,7 +493,7 @@ class Scene:
             for line in generator.lines(level):
                 lines.append((level, [float(v) for v in line[:, 0]], [float(v) for v in line[:, 1]]))
         if not lines:
-            self.warn("plot.no_contours", "No contour level lies within the data.")
+            self.warn("plot.no_contours")
         entry["levels"] = levels
         panel.add("contour", lines=lines, style=style)
 
@@ -558,7 +557,7 @@ class Scene:
             if panel.log["y"] and numpy.any(low <= 0):
                 if panel.policy == "error":
                     raise WorkerError("plot.non_positive_on_log", "The band reaches zero or below on the log axis.")
-                self.warn("plot.band_cut", "Part of the band reaches zero or below and is not drawn there.")
+                self.warn("plot.band_cut")
                 low = numpy.where(low > 0, low, curve)
             panel.add("band", x=grid.tolist(), low=low.tolist(), high=high.tolist(), style=style)
             entry["band"] = {"kind": band, "level": level, "pointwise": True}
@@ -619,6 +618,5 @@ class Scene:
             if outside:
                 entry["outOfRange"] = {"count": len(outside),
                                        "ranges": ranges(r for r in outside if r is not None)[:1000]}
-                self.warn("plot.out_of_range", f"{len(outside)} values of series {entry['series']} in panel {p + 1} "
-                                               "lie outside the axis limits and are not visible.", count=len(outside))
+                self.warn("plot.out_of_range", count=len(outside), series=entry["series"], panel=p + 1)
 

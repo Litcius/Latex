@@ -261,6 +261,10 @@ fn xelatex_via_magic_comment_and_custom_build_dir() {
     let main = format!("% !TEX program = xelatex\n{}", doc("Unicode: é"));
     let p = e.project("p", &[("main.tex", &main)]);
     configure(&e, &p, |c| c.build_dir = "out".into());
+    // Where TeX is not confined, only Litcius' own build folder needs no trust.
+    if cfg!(windows) {
+        e.trust(&p.id);
+    }
     let r = build(&e, &p);
     assert_success(&r);
     assert!(r.command.contains("-xelatex"), "{}", r.command);
@@ -726,8 +730,13 @@ fn a_document_cannot_run_code_through_biber() {
     if !tex(&["pdflatex", "latexmk", "biber"]) {
         return;
     }
-    let map = "\\DeclareSourcemap{\\maps[datatype=bibtex]{\\map{\\step[fieldsource=title, \
-               match=\\regexp{Honest}, \
+    // Newer Biber evaluates the replacement in a Perl `Safe` compartment, which
+    // lets arithmetic through and not `open`; older ones run anything. The
+    // first step shows that the document's code is evaluated at all.
+    let map = "\\DeclareSourcemap{\\maps[datatype=bibtex]{\
+               \\map{\\step[fieldsource=title, match=\\regexp{Honest}, \
+               replace=\\regexp{Evaluated@{[ 6*7 ]}}]}\
+               \\map{\\step[fieldsource=journal, match=\\regexp{J}, \
                replace=\\regexp{@{[ do { open(my $f, q(>), q(biber-ran)); q(Run) } ]}}]}}}\n";
     let main = biblatex(map, "r.bib");
     let e = env();
@@ -746,7 +755,11 @@ fn a_document_cannot_run_code_through_biber() {
         // Positive control: the code does run when Biber is allowed to.
         e.trust(&p.id);
         assert_success(&build(&e, &p));
-        assert!(ran(&p), "latexmk={latexmk}: the probe no longer works");
+        let evaluated = walk_files(Path::new(&p.root)).iter().any(|f| {
+            f.extension().is_some_and(|x| x == "bbl")
+                && std::fs::read_to_string(f).is_ok_and(|t| t.contains("Evaluated42"))
+        });
+        assert!(evaluated, "latexmk={latexmk}: the probe no longer works");
     }
 }
 

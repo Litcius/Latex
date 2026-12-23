@@ -4,7 +4,7 @@ import json
 import math
 from decimal import Decimal
 
-from . import units
+from . import units, texts
 from .errors import WorkerError
 from .expr import Expression
 from .table import DEC, Column, Table, check_size, format_value, ranges
@@ -139,10 +139,8 @@ class Report:
         self.removed, self.flagged, self.filled, self.warnings = {}, {}, {}, []
         self.platform_sensitive = False
 
-    def warn(self, code, message, rows=None, count=None):
-        entry = {"code": code, "message": message}
-        if count is not None:
-            entry["count"] = count
+    def warn(self, code, message_code=None, rows=None, **fields):
+        entry = texts.warning(code, message_code, **fields)
         if rows is not None:
             entry["rows"] = rows
         self.warnings.append(entry)
@@ -236,14 +234,14 @@ def step_filter(table, step, report, ctx, inputs):
     if unknown and policy == "remove":
         report.removed["condition_missing"] = [table.row_ids[i] for i in unknown]
     elif unknown:
-        report.warn("pipeline.kept_undefined", f"{len(unknown)} rows with an undefined condition were kept.")
+        report.warn("pipeline.kept_undefined", count=len(unknown))
     return table.take(keep)
 
 
 def _row_errors(table, errors, report):
     for message, indices in sorted(errors.items()):
-        report.warn("expression.row_error", f"{message} in {len(indices)} rows: their result is missing.",
-                    ranges(table.row_ids[i] for i in indices)[:1000], len(indices))
+        report.warn("expression.row_error", rows=ranges(table.row_ids[i] for i in indices)[:1000],
+                    error=message, errorCode=texts.expression_error(message), count=len(indices))
         report.flagged[f"error: {message}"] = [table.row_ids[i] for i in indices]
 
 
@@ -303,7 +301,7 @@ def step_derive(table, step, report, ctx, inputs):
     if kind == "number":
         values = [None if v is None else float(v) for v in values]
     if any(table.column(n).uncertainty for n in expression.columns):
-        report.warn("pipeline.uncertainty_not_propagated", f"No uncertainty is propagated to '{name}'.")
+        report.warn("pipeline.uncertainty_not_propagated", column=name)
     out = table.copy()
     _replace(out, Column.computed(name, kind, values, unit=step.get("unit"),
                                   description=step.get("description")), name if step.get("replace") else None)
@@ -375,8 +373,8 @@ def step_missing(table, step, report, ctx, inputs):
         if fills:
             report.filled[column.name] = [table.row_ids[i] for i in sorted(fills)]
         if len(fills) < len(absent):
-            report.warn("pipeline.still_missing", f"'{column.name}': {len(absent) - len(fills)} values stay missing.",
-                        ranges(table.row_ids[i] for i in absent if i not in fills)[:1000])
+            report.warn("pipeline.still_missing", column=column.name, count=len(absent) - len(fills),
+                        rows=ranges(table.row_ids[i] for i in absent if i not in fills)[:1000])
         _replace(out, Column(column.name, kind, values, texts, column.unit, column.description,
                              column.uncertainty), column.name)
     return out
@@ -502,8 +500,7 @@ def step_normalize(table, step, report, ctx, inputs):
     name = step.get("as", column.name)
     _replace(out, Column.computed(name, "number", values, unit="1", description=column.description),
              column.name if name == column.name else None)
-    report.warn("pipeline.normalised",
-                f"'{name}' = (value - {float(shift)!r}) / {float(scale)!r}.")
+    report.warn("pipeline.normalised", column=name, shift=repr(float(shift)), scale=repr(float(scale)))
     return out
 
 
@@ -545,8 +542,7 @@ def step_aggregate(table, step, report, ctx, inputs):
                 spread = variance(present, 1)
                 values.append(float(DEC.sqrt(spread) if function == "std" else spread))
         if skipped:
-            report.warn("pipeline.missing_skipped",
-                        f"'{spec['as']}' ignores {skipped} missing or non-finite values.")
+            report.warn("pipeline.missing_skipped", column=spec["as"], count=skipped)
         unit = None
         if function in ("sum", "mean", "median", "min", "max", "std"):
             unit = column.unit
@@ -557,8 +553,7 @@ def step_aggregate(table, step, report, ctx, inputs):
         raise WorkerError("pipeline.column_exists", "Aggregation gives two columns the same name.")
     for column in columns:
         column.uncertainty = None
-    report.warn("pipeline.rows_renumbered",
-                "Rows are now groups in order of first appearance; members are listed in 'groups'.")
+    report.warn("pipeline.rows_renumbered", "pipeline.rows_renumbered.groups")
     report.groups = [ranges(table.row_ids[i] for i in g) for g in members]
     return Table(columns, list(range(1, len(members) + 1)))
 
@@ -599,10 +594,10 @@ def step_merge(table, step, report, ctx, inputs):
         else:
             report.removed["no_match"] = unmatched
     if len(used) < other.rows:
-        report.warn("pipeline.unused_right_rows", f"{other.rows - len(used)} rows of '{step['input']}' were not used.",
-                    ranges(other.row_ids[j] for j in range(other.rows) if j not in used)[:1000])
+        report.warn("pipeline.unused_right_rows", count=other.rows - len(used), input=step["input"],
+                    rows=ranges(other.row_ids[j] for j in range(other.rows) if j not in used)[:1000])
     if multiplied:
-        report.warn("pipeline.multiple_matches", "Some rows match several rows and are repeated.")
+        report.warn("pipeline.multiple_matches")
     out = table.take([i for i, _ in pairs])
     keys = {p["right"] for p in step["on"]}
     renamed = {}
@@ -647,9 +642,9 @@ def step_resample(table, step, report, ctx, inputs):
             values.append(_to_float(_interpolate(points, v)))
         outside = values.count(None)
         if outside:
-            report.warn("pipeline.no_extrapolation", f"'{name}': {outside} points outside the data are missing.")
+            report.warn("pipeline.no_extrapolation", column=name, count=outside)
         columns.append(Column.computed(name, "number", values, unit=y.unit, description=y.description))
-    report.warn("pipeline.rows_renumbered", "Rows are now the resampling points (linear interpolation).")
+    report.warn("pipeline.rows_renumbered", "pipeline.rows_renumbered.resample")
     return Table(columns, list(range(1, len(at) + 1)))
 
 
@@ -683,8 +678,7 @@ def step_outliers(table, step, report, ctx, inputs):
     out = table.copy()
     _replace(out, Column.computed(step.get("flagColumn", f"outlier_{column.name}"), "boolean", flags))
     report.flagged["outlier"] = [table.row_ids[i] for i, f in enumerate(flags) if f]
-    report.warn("pipeline.outlier_bounds",
-                f"Values outside [{float(low)!r}, {float(high)!r}] are flagged, not removed.")
+    report.warn("pipeline.outlier_bounds", low=repr(float(low)), high=repr(float(high)))
     return out
 
 
@@ -698,8 +692,8 @@ def _drop_dangling_uncertainty(table, report):
     names = set(table.names())
     for k, c in enumerate(table.columns):
         if c.uncertainty and c.uncertainty.get("column") not in (None, *names):
-            report.warn("pipeline.uncertainty_dropped",
-                        f"'{c.name}' no longer has its uncertainty column '{c.uncertainty['column']}'.")
+            report.warn("pipeline.uncertainty_dropped", column=c.name,
+                        uncertaintyColumn=c.uncertainty["column"])
             table = table.copy()
             table.columns[k] = Column(c.name, c.type, c.values, c.texts, c.unit, c.description)
     return table

@@ -6,8 +6,8 @@ import { t } from '../i18n';
 import { idFrom, validId } from '../lib/values';
 import type { ColumnType, ImportOptions, ImportPreview, Uncertainty } from '../model';
 import { platform } from '../platform/backend';
-import { explain, listed, say } from '../lib/messages';
-import { call, refresh, report, select, tracked, useApp } from '../state/app';
+import { explain, listed, warningText } from '../lib/messages';
+import { call, refresh, report, select, showImpact, tracked, useApp } from '../state/app';
 import { Notice, Select, Text } from './shared';
 
 interface ColumnMeta { unit?: string; description?: string; kind?: 'none' | 'column' | 'constant'; value?: string }
@@ -100,6 +100,7 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
       await tracked(label, 'analysisImport', { path: path.trim(), artifactId: id, options: chosen, acceptProposals: accept, newVersion: !!update, ...(register && { mode: 'register' }), ...metadata });
       await refresh();
       await select(id);
+      if (update) await showImpact([id]);
       onClose();
     } catch (e) {
       report(label, e);
@@ -165,7 +166,7 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
                 {preview.issues.map((issue, i) => (
                   <li key={i} className={`issue issue-${issue.severity}`}>
                     <strong>{issue.severity === 'ambiguity' ? t('Ambiguous') : issue.severity === 'warning' ? t('Warning') : t('Note')}</strong>{' '}
-                    {say(issue.code, issue.message, issue)} {issue.lines?.length ? listed(issue.lines) : ''}
+                    {warningText(issue)} {issue.lines?.length ? listed(issue.lines) : ''}
                   </li>
                 ))}
               </ul>

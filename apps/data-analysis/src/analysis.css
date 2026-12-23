@@ -125,3 +125,11 @@
 .paper.outdated img { opacity: 0.45; }
 .counts { max-height: none; }
 td.left-out { font-weight: 700; background: var(--selected); }
+
+/* Impact report */
+.impact { overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.impact > * { flex: none; }
+.impact-artifact { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.impact-artifact p, .places { margin: 0; }
+.impact h3 .link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.places { padding-left: 18px; }

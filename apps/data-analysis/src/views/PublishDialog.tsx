@@ -23,15 +23,19 @@ interface Choice { on: boolean; name: string; digits: string; uncertaintyDigits:
 export type Model = { regression: RegressionSpec } | { fit: FitSpec } | { test: TestSpec };
 export interface Quantity { key: string; value: number; uncertainty?: number; unit?: string }
 
-export function PublishDialog({ datasetId, model, quantities, onClose }: {
-  datasetId: string; model: Model; quantities: Quantity[]; onClose: () => void;
+export interface Published { outputId: string; values: ValueSpec[]; stem?: string }
+
+export function PublishDialog({ datasetId, model, quantities, initial, onClose }: {
+  datasetId: string; model: Model; quantities: Quantity[]; initial?: Published; onClose: () => void;
 }) {
   const artifacts = useApp((s) => s.status!.artifacts);
-  const [outputId, setOutputId] = useState(() => idFrom(`${datasetId}-${'test' in model ? 'test' : 'fit'}`));
-  const [stem, setStem] = useState('');
-  const [choices, setChoices] = useState<Record<string, Choice>>(() => Object.fromEntries(quantities.map((q) => [
-    q.key, { on: false, name: proposeMacro(q.key, datasetId), digits: q.key === 'n' || q.key === 'degreesOfFreedom' ? '' : '4', uncertaintyDigits: q.uncertainty === undefined ? '' : '2', description: '' },
-  ])));
+  const [outputId, setOutputId] = useState(() => initial?.outputId ?? idFrom(`${datasetId}-${'test' in model ? 'test' : 'fit'}`));
+  const [stem, setStem] = useState(initial?.stem && initial.stem !== initial.outputId ? initial.stem : '');
+  const [choices, setChoices] = useState<Record<string, Choice>>(() => Object.fromEntries(quantities.map((q) => {
+    const was = initial?.values.find((v) => v.quantity === q.key);
+    const fresh = { on: false, name: proposeMacro(q.key, datasetId), digits: q.key === 'n' || q.key === 'degreesOfFreedom' ? '' : '4', uncertaintyDigits: q.uncertainty === undefined ? '' : '2', description: '' };
+    return [q.key, was ? { on: true, name: was.name, digits: String(was.digits ?? ''), uncertaintyDigits: String(was.uncertaintyDigits ?? ''), description: was.description ?? '' } : fresh];
+  })));
   const [preview, setPreview] = useState<OpResult<'analysisPublishPreview'>['files'] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

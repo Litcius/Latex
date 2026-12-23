@@ -17,6 +17,7 @@ pub mod search;
 pub mod snapshot;
 pub mod store;
 pub mod synctex;
+mod synctex_names;
 pub mod templates;
 pub mod toolchain;
 pub mod types;
@@ -69,6 +70,19 @@ struct Project {
 }
 
 impl Project {
+    /// Reads a file for the editor. On Windows a file is briefly absent while
+    /// a save or a merge replaces it, so "not found" is asked again once no
+    /// write of ours is under way.
+    fn read_settled(&self, rel: &str, limit: u64) -> Result<Vec<u8>> {
+        match self.file(rel, limit) {
+            Err(e) if e.code == Code::NotFound => {
+                let _writes = lock(&self.write_lock);
+                self.file(rel, limit)
+            }
+            other => other,
+        }
+    }
+
     fn file(&self, rel: &str, limit: u64) -> Result<Vec<u8>> {
         let path = paths::resolve(&self.root, rel)?;
         let meta = std::fs::metadata(&path)
@@ -283,7 +297,7 @@ impl Core {
     }
 
     pub fn fs_read_text(&self, id: &str, path: &str) -> Result<TextFile> {
-        let bytes = self.project(id)?.file(path, MAX_TEXT)?;
+        let bytes = self.project(id)?.read_settled(path, MAX_TEXT)?;
         let (text, encoding) = fsops::decode(&bytes)?;
         Ok(TextFile {
             path: path.into(),
@@ -294,7 +308,7 @@ impl Core {
     }
 
     pub fn fs_read_binary(&self, id: &str, path: &str) -> Result<Binary> {
-        Ok(binary(&self.project(id)?.file(path, MAX_BINARY)?))
+        Ok(binary(&self.project(id)?.read_settled(path, MAX_BINARY)?))
     }
 
     /// `base_rev: None` means the file must not exist yet.

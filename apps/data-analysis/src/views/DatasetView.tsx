@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, TabList } from '../../../../src/ui/controls';
 import { t } from '../i18n';
 import type { Artifact } from '../model';
@@ -38,6 +38,8 @@ export function DatasetView({ artifact, onNewVersion }: { artifact: Artifact; on
   const { info, error, revision } = useDataset(artifact.artifactId);
   const [table, setTable] = useState(false);
   const readOnly = useApp((s) => s.status!.readOnly);
+  const reopen = useApp((s) => (s.reopen?.job.kind !== 'pipeline' && s.reopen?.job.kind !== 'figure' && s.reopen?.job.dataset === artifact.artifactId ? s.reopen : null));
+  useEffect(() => { if (reopen) setTab('analysis'); }, [reopen]);
   return (
     <div className="view">
       <ArtifactHead artifact={artifact}>
@@ -61,7 +63,7 @@ export function DatasetView({ artifact, onNewVersion }: { artifact: Artifact; on
             <MetadataEditor info={info} editable={artifact.type === 'rawDataset'} />
           </div>
           <div role="tabpanel" id="panel-analysis" aria-labelledby="tab-analysis" className="view-body" hidden={tab !== 'analysis'}>
-            <AnalysisPanel datasetId={artifact.artifactId} columns={info.columns} />
+            <AnalysisPanel key={reopen?.seq ?? 0} datasetId={artifact.artifactId} columns={info.columns} reopen={reopen} />
           </div>
         </>
       )}

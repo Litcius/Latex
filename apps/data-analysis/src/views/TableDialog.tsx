@@ -11,13 +11,15 @@ import type { Files, TableContent, TableLayout } from '../platform/types';
 import { call, refresh, report, select, tracked } from '../state/app';
 import { Notice, Select, Text } from './shared';
 
-export function TableDialog({ datasetId, content, onClose }: { datasetId: string; content: TableContent; onClose: () => void }) {
-  const [outputId, setOutputId] = useState(() => idFrom(`${datasetId}-${content.kind}-table`));
-  const [style, setStyle] = useState<'booktabs' | 'plain'>('booktabs');
-  const [siunitx, setSiunitx] = useState(false);
-  const [digits, setDigits] = useState('');
-  const [caption, setCaption] = useState('');
-  const [label, setLabel] = useState('');
+export function TableDialog({ datasetId, content, initial, onClose }: {
+  datasetId: string; content: TableContent; initial?: { outputId: string; layout: TableLayout }; onClose: () => void;
+}) {
+  const [outputId, setOutputId] = useState(() => initial?.outputId ?? idFrom(`${datasetId}-${content.kind}-table`));
+  const [style, setStyle] = useState<'booktabs' | 'plain'>(initial?.layout.style ?? 'booktabs');
+  const [siunitx, setSiunitx] = useState(initial?.layout.siunitx ?? false);
+  const [digits, setDigits] = useState(String(initial?.layout.digits ?? ''));
+  const [caption, setCaption] = useState(initial?.layout.caption ?? '');
+  const [label, setLabel] = useState(initial?.layout.label ?? '');
   const [preview, setPreview] = useState<Files['files'] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

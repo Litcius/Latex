@@ -36,6 +36,28 @@ fn korean_home() -> Env {
     env
 }
 
+/// The file names in the kept SyncTeX data, as bytes, for a failure.
+fn synctex_inputs(folder: &std::path::Path) -> String {
+    use std::io::Read as _;
+    let mut out = String::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out += &synctex_inputs(&path);
+        } else if path.file_name().is_some_and(|n| n == "last.synctex.gz") {
+            let mut plain = Vec::new();
+            let file = std::fs::File::open(&path).unwrap();
+            let _ = flate2::read::GzDecoder::new(file).read_to_end(&mut plain);
+            for line in plain.split(|&b| b == b'\n') {
+                if line.starts_with(b"Input:") && !line.ends_with(b".sty") {
+                    out += &format!("{}\n", line.escape_ascii());
+                }
+            }
+        }
+    }
+    out
+}
+
 #[test]
 fn a_project_with_hangul_and_spaces_compiles_and_syncs_positions() {
     if !tex(&["pdflatex", "latexmk", "bibtex"]) {
@@ -53,7 +75,7 @@ fn a_project_with_hangul_and_spaces_compiles_and_syncs_positions() {
         )
         .unwrap();
     let rect = &forward[0];
-    assert!(rect.is_object(), "{forward}");
+    assert!(rect.is_object(), "{forward}\n{}", synctex_inputs(&env.root));
     let inverse = env
         .call(
             "synctexInverse",

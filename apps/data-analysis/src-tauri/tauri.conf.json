@@ -7,8 +7,8 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1430",
-    "beforeDevCommand": "npm run dev:analysis",
-    "beforeBuildCommand": "npm run build:analysis"
+    "beforeDevCommand": "npm --prefix ../.. run dev:analysis",
+    "beforeBuildCommand": "npm --prefix ../.. run build:analysis"
   },
   "app": {
     "windows": [

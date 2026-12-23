@@ -149,7 +149,7 @@ def extract_licences(zstd, full, scratch):
     plain.unlink()
 
 
-def collect_licences(site, stdlib, full, out, zstd):
+def collect_licences(runtime, stdlib, site, full, out, zstd):
     """Every licence text of the interpreter, what is linked into it, and the wheels."""
     if out.exists():
         shutil.rmtree(out)
@@ -157,7 +157,11 @@ def collect_licences(site, stdlib, full, out, zstd):
     components = []
     interpreter = out / "cpython"
     interpreter.mkdir()
-    shutil.copy(stdlib / "LICENSE.txt", interpreter / "LICENSE.txt")
+    # The Windows builds keep it beside python.exe.
+    text = next((p for p in (stdlib / "LICENSE.txt", runtime / "LICENSE.txt") if p.is_file()), None)
+    if text is None:
+        raise SystemExit("the interpreter ships no LICENSE.txt")
+    shutil.copy(text, interpreter / "LICENSE.txt")
     with tempfile.TemporaryDirectory() as scratch:
         extract_licences(zstd, full, Path(scratch))
         root = Path(scratch) / "python"
@@ -189,8 +193,11 @@ def remove(path):
         path.unlink(missing_ok=True)
 
 
-def strip(runtime, stdlib, site):
+def strip(runtime, stdlib, site, windows):
     for pattern in UNUSED_TOP:
+        # Windows matches without case: "lib/thread*" would take Lib\threading.py.
+        if windows and pattern.startswith("lib/"):
+            continue
         for path in runtime.glob(pattern):
             remove(path)
     for pattern in UNUSED_STDLIB:
@@ -213,6 +220,18 @@ def strip(runtime, stdlib, site):
         # Sources and headers for building extensions; the compiled modules are kept.
         elif path.suffix in (".pyi", ".c", ".h", ".hpp", ".pxd", ".pyx", ".a") and path.is_file():
             remove(path)
+
+
+def flatten_links(runtime):
+    """Installers copy what a link points to, so aliases would be shipped twice or more."""
+    python = runtime / "bin" / "python3"
+    if python.is_symlink():
+        real = python.resolve()
+        python.unlink()
+        real.rename(python)
+    for path in sorted(runtime.rglob("*")):
+        if path.is_symlink():
+            path.unlink()
 
 
 def refuse_copyleft_modules(python, runtime):
@@ -468,9 +487,10 @@ def main():
     step("Installing the hashed requirements and the worker")
     install(python, site, args.requirements.resolve())
     step("Collecting licence texts")
-    components = collect_licences(site, stdlib, full, out / "licences", zstd)
+    components = collect_licences(runtime, stdlib, site, full, out / "licences", zstd)
     step("Removing unused files")
-    strip(runtime, stdlib, site)
+    strip(runtime, stdlib, site, windows)
+    flatten_links(runtime)
     refuse_copyleft_modules(python, runtime)
     step("Compiling bytecode")
     run([python, "-I", "-m", "compileall", "-q", "-j", "0",

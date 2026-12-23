@@ -224,6 +224,29 @@ fn refusal(req: &BuildRequest, reason: &str, message: &str) -> CoreError {
     CoreError::new(Code::NotTrusted, message).with_detail(detail)
 }
 
+/// The SyncTeX data with the file names Windows' TeX damaged put back.
+fn with_real_names(compressed: Vec<u8>, recorder: &str) -> Vec<u8> {
+    use std::io::{Read as _, Write as _};
+    if !cfg!(windows) {
+        return compressed;
+    }
+    let mut plain = Vec::new();
+    let read = flate2::read::GzDecoder::new(&compressed[..])
+        .take(256 << 20)
+        .read_to_end(&mut plain);
+    let restored = read.ok().and_then(|_| {
+        crate::synctex_names::restore(&plain, recorder, &crate::synctex_names::system_encoding)
+    });
+    let Some(restored) = restored else {
+        return compressed;
+    };
+    let mut writer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    match writer.write_all(&restored).and_then(|()| writer.finish()) {
+        Ok(bytes) => bytes,
+        Err(_) => compressed,
+    }
+}
+
 /// Why `openin_any=p` cannot be relied on to keep a document from reading
 /// files outside its folder, if it cannot. TeX Live 2026 ignores it on every
 /// system (kpathsea `tex-file.c` returns "allowed" for every read), so an
@@ -518,6 +541,10 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
     let target = format!("./{document}");
     let out_dir = &config.build_dir;
     let mut common = strings(&["-synctex=1", "-interaction=nonstopmode", "-file-line-error"]);
+    // Says which files were read, under their real names (see `synctex_names`).
+    if cfg!(windows) && engine != Engine::Tectonic {
+        common.push("-recorder".into());
+    }
 
     // latexmk on Windows names the folder in full to BibTeX, which cannot open a
     // path outside the system code page, and loses track of such file names. The
@@ -710,7 +737,11 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
             std::fs::create_dir_all(req.keep_dir)?;
             atomic_write(&kept_pdf(req.keep_dir), &std::fs::read(&pdf)?)?;
             match std::fs::read(build.join(format!("{stem}.synctex.gz"))) {
-                Ok(bytes) => atomic_write(&kept_synctex(req.keep_dir), &bytes)?,
+                Ok(bytes) => {
+                    let recorder = read_lossy(&build.join(format!("{stem}.fls")));
+                    let bytes = with_real_names(bytes, &recorder);
+                    atomic_write(&kept_synctex(req.keep_dir), &bytes)?
+                }
                 Err(_) => {
                     let _ = std::fs::remove_file(kept_synctex(req.keep_dir));
                 }

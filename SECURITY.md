@@ -43,7 +43,10 @@ trust.
 
 **Biber runs code from documents.** It evaluates source map replacements as
 Perl, and a document can declare them (`\DeclareSourcemap`), so filtering its
-control file is not safe. Biber runs only for trusted projects and the user's
+control file is not safe. Recent releases evaluate them in a Perl `Safe`
+compartment, which narrows this but is not a security boundary (2.25 lists a
+further execution fix); releases that many installations still have run
+anything. Biber runs only for trusted projects and the user's
 own unchanged ones (`detail.reason` `biber`). Imported and cloned projects that
 use biblatex with Biber must be trusted to compile; BibTeX needs no trust.
 

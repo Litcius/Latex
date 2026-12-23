@@ -282,7 +282,9 @@ fn edit_remote_header(bare: &std::path::Path, n: u32) {
             .find_commit(repo.refname_to_id("refs/heads/main").unwrap())
             .unwrap();
         let tree = parent.tree().unwrap();
-        let entry = tree.get_name("main.tex").unwrap();
+        let entry = tree
+            .get_name("main.tex")
+            .expect("the remote has no main.tex: a sync pushed its deletion");
         let old =
             String::from_utf8(repo.find_blob(entry.id()).unwrap().content().to_vec()).unwrap();
         let rest = old.split_once('\n').unwrap().1;
@@ -303,6 +305,38 @@ fn edit_remote_header(bare: &std::path::Path, n: u32) {
             return;
         }
     }
+}
+
+/// What the two sides of a merge hold, and how they got there, for a failure
+/// that only happens on one system.
+fn history(root: &std::path::Path) -> String {
+    let repo = git2::Repository::open(root).unwrap();
+    let ours = repo.refname_to_id("refs/heads/main").unwrap();
+    let mut out = String::new();
+    let mut show = |label: &str, id: git2::Oid| {
+        let commit = repo.find_commit(id).unwrap();
+        let tree = commit.tree().unwrap();
+        let text = tree.get_name("main.tex").map(|e| {
+            String::from_utf8_lossy(repo.find_blob(e.id()).unwrap().content())
+                .replace("filler\n", "")
+        });
+        out += &format!("{label} {id} {:?}: main.tex = {text:?}\n", commit.message());
+    };
+    show("ours", ours);
+    if let Ok(theirs) = repo.refname_to_id("refs/litcius/theirs") {
+        show("theirs", theirs);
+        if let Ok(base) = repo.merge_base(ours, theirs) {
+            show("base", base);
+        }
+        let mut walk = repo.revwalk().unwrap();
+        walk.push(ours).unwrap();
+        walk.push(theirs).unwrap();
+        walk.set_sorting(git2::Sort::TOPOLOGICAL).unwrap();
+        for (n, id) in walk.take(8).enumerate() {
+            show(&format!("history[{n}]"), id.unwrap());
+        }
+    }
+    out
 }
 
 #[test]
@@ -426,7 +460,8 @@ fn stress() {
         assert_ne!(
             status["state"],
             "conflict",
-            "{status}; syncs reported {:?}",
+            "{status}\n{}\nsyncs reported {:?}",
+            history(&root),
             problems.lock().unwrap()
         );
         status["state"] == "idle"
