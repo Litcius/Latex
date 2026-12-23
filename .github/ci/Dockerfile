@@ -1,10 +1,9 @@
 # What the Linux jobs need, built on the runner and kept in its Docker cache.
 # Changing this file, or a new month, builds it again (in-docker.sh).
 FROM node:22-bookworm-slim AS node
-FROM ghcr.io/astral-sh/uv:latest AS uv
 FROM ubuntu:24.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl git sudo file patchelf xdg-utils zstd xz-utils \
+      ca-certificates curl git sudo python3-venv file patchelf xdg-utils zstd xz-utils \
       build-essential pkg-config cmake libssl-dev libdbus-1-dev \
       libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev \
       latexmk biber lmodern texlive-latex-extra texlive-science texlive-pictures \
@@ -16,7 +15,8 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-COPY --from=uv /uv /usr/local/bin/uv
+RUN python3 -m venv /opt/uv && /opt/uv/bin/pip install --no-cache-dir uv==0.14.0 \
+    && ln -s /opt/uv/bin/uv /usr/local/bin/uv
 ENV UV_PYTHON_INSTALL_DIR=/opt/python RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo CARGO_BUILD_JOBS=3
 RUN uv venv --seed --python 3.13 /opt/venv
 RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
