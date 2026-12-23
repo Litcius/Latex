@@ -19,6 +19,8 @@ export interface VisualApi {
   focused: () => void;
   /** the caret is at this source offset */
   caret: (offset: number) => void;
+  /** text selected within a block, as source offsets */
+  selected: (range: { from: number; to: number } | null) => void;
   openBuilder: (offset: number) => void;
   openFile: (path: string) => void;
   moveSelection: (by: 1 | -1) => void;

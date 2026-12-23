@@ -1,4 +1,5 @@
 /** The content of one block, by kind. */
+import { isMarkerOnly } from '../../lib/claimMarkers';
 import {
   addItem, type Block, childBlocks, environmentView, headingView, indentItem, joinParagraphs, type ListView,
   listView, outdentItem, parseEquation, parseFigure, parseInline, parseTable, removeItem, splitParagraph, splitLongtable,
@@ -355,7 +356,8 @@ export function BlockContent(props: BlockProps) {
     case 'table': return <Table {...props} />;
     case 'figure': return <Figure {...props} />;
     case 'code': return <pre className="code-block">{textOf(source, block)}</pre>;
-    case 'comment': return <pre className="comment-block">{textOf(source, block)}</pre>;
+    // the markers of linked claims are not text to read here
+    case 'comment': return isMarkerOnly(textOf(source, block)) ? null : <pre className="comment-block">{textOf(source, block)}</pre>;
     case 'environment': return <Environment {...props} />;
     case 'raw': return <Raw {...props} reason={block.reason ?? t('it cannot be interpreted')} />;
   }

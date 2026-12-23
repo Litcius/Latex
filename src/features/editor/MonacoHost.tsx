@@ -1,4 +1,6 @@
 import * as monaco from 'monaco-editor/editor/editor.api.js';
+import { setSelection } from '../../lib/selection';
+import { attachClaimDecorations } from '../claims/decorations';
 import { useEffect, useRef } from 'react';
 import { modelOf } from '../../monaco/setup';
 import { useBuild } from '../../state/build';
@@ -59,6 +61,13 @@ export function MonacoHost() {
     };
     const subscriptions = [
       ...attachLatexBehaviour(editor),
+      attachClaimDecorations(editor),
+      editor.onDidChangeCursorSelection(({ selection }) => {
+        const model = editor.getModel();
+        setSelection(model && shown.current && !selection.isEmpty()
+          ? { docId: shown.current.id, from: model.getOffsetAt(selection.getStartPosition()), to: model.getOffsetAt(selection.getEndPosition()) }
+          : null);
+      }),
       editor.onDidScrollChange(remember),
       editor.onDidChangeCursorPosition((e) => {
         useEditor.setState({ cursor: { line: e.position.lineNumber, column: e.position.column } });

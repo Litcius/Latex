@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { LinkDialog } from '../features/claims/LinkDialog';
 import { RecoveryDialogs } from '../features/editor';
 import { ConflictDialog, ConnectDialog } from '../features/github/project';
 import { ValueChooser } from '../features/research/ValueChooser';
@@ -39,6 +40,7 @@ export function ProjectView() {
       <BuilderHost />
       <RecoveryDialogs />
       <ValueChooser />
+      <LinkDialog />
     </>
   );
 }

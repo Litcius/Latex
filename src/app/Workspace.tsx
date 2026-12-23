@@ -1,4 +1,5 @@
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
+import { ClaimsPanel } from '../features/claims';
 import { LogPanel, ProblemsPanel } from '../features/build';
 import { CheckPanel } from '../features/check';
 import { EditorArea } from '../features/editor';
@@ -24,10 +25,11 @@ const views: { id: SidebarView; label: MessageKey; icon: IconName }[] = [
   { id: 'references', label: msg('Bibliography'), icon: 'book' },
   { id: 'symbols', label: msg('Symbols and nomenclature'), icon: 'sigma' },
   { id: 'research', label: msg('Research artifacts'), icon: 'flask' },
+  { id: 'claims', label: msg('Impact and claims'), icon: 'link' },
   { id: 'snapshots', label: msg('Snapshots'), icon: 'history' },
   { id: 'history', label: msg('GitHub history'), icon: 'branch' },
 ];
-const panels = { files: FileTree, outline: OutlinePanel, search: SearchPanel, check: CheckPanel, snapshots: SnapshotsPanel, history: HistoryPanel, references: ReferencesPanel, symbols: SymbolsPanel, research: ResearchPanel };
+const panels = { files: FileTree, outline: OutlinePanel, search: SearchPanel, check: CheckPanel, snapshots: SnapshotsPanel, history: HistoryPanel, references: ReferencesPanel, symbols: SymbolsPanel, research: ResearchPanel, claims: ClaimsPanel };
 const bottomViews: { id: BottomView; label: MessageKey }[] = [{ id: 'problems', label: msg('Problems') }, { id: 'log', label: msg('Compiler log') }];
 
 function useLayoutMemory(id: string, panelIds: string[]) {

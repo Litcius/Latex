@@ -1,4 +1,5 @@
 /** The Research Artifacts sidebar: the workspace's artifacts, and the provenance of one. */
+import { showClaims } from '../../state/claims';
 import { useState } from 'react';
 import { t, tMessage } from '../../i18n';
 import { insertArtifact, insertable } from '../../lib/researchInsert';
@@ -47,6 +48,11 @@ function List({ status }: { status: ResearchStatus }) {
     <>
       {status.publicationPending && !isInterrupted(status) && (
         <p className="banner banner-warning" role="status">{t('Results are being published. Builds wait until that is finished.')}</p>
+      )}
+      {status.artifacts.some((a) => a.state !== 'current' && a.state !== 'frozen') && (
+        <p className="banner" role="status">
+          {t('Some results are not current.')} <Button tone="quiet" onClick={() => showClaims()}>{t('See what it affects')}</Button>
+        </p>
       )}
       {isInterrupted(status) && (
         <div className="banner banner-warning" role="status">

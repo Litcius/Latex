@@ -1,4 +1,7 @@
 /** The block editor: another view of the same buffer the source editor owns. */
+import { claimRanges, isMarkerOnly } from '../../lib/claimMarkers';
+import { selectionOf, setSelection } from '../../lib/selection';
+import { showClaims, startLink } from '../../state/claims';
 import { allowArtifact, takeArtifact } from '../research/drop';
 import { provenanceInRange } from '../../state/provenance';
 import {
@@ -116,6 +119,12 @@ function SourceEditor({ api, anchor, group, onClose }: {
       <Button onClick={onClose}>{t('Done')}</Button>
     </div>
   );
+}
+
+/** The text selected inside the block, if any. */
+function selectionWithin(docId: number, block: Block) {
+  const chosen = selectionOf(docId);
+  return chosen && chosen.from >= block.contentFrom && chosen.to <= block.contentTo ? chosen : null;
 }
 
 function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<typeof getBuffer>> }) {
@@ -321,6 +330,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     focusRequest: () => focus.current,
     focused: () => { focus.current = null; },
     caret: setCursor,
+    selected: (range) => setSelection(range && { docId: doc.id, ...range }),
     openBuilder: (offset) => openVisualEditor(offset),
     openFile: (path) => void openDocument(path).catch(() => useUi.getState().notify(t('{path} was not found in the project.', { path }), 'error')),
     moveSelection: (by) => {
@@ -357,7 +367,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     structure.forEach((block, index) => {
       if (index <= hiddenUntil) return;
       if (collapsed.has(state.keys[index]!)) hiddenUntil = sectionEnd(structure, index);
-      if (block.id !== 'end' && block.id !== 'blank') out.push({ key: state.keys[index]!, index, after: index });
+      if (block.id !== 'end' && block.id !== 'blank' && !(block.kind === 'comment' && isMarkerOnly(latest.current.source.slice(block.contentFrom, block.contentTo)))) out.push({ key: state.keys[index]!, index, after: index });
       if (draft && draft.after === state.keys[index] && !state.keys.includes(draft.key)) out.push({ key: draft.key, index: -1, after: index });
     });
     // an empty document body: offer a place to type
@@ -467,6 +477,9 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     if (drop?.index !== index || drop.below !== below) setDrop({ index, below });
   };
 
+  const claims = claimRanges(state.source);
+  const linkedIn = (block: Block) => claims.find((c) => c.from < block.contentTo && c.to > block.contentFrom);
+
   const selectedIndex = selected === null ? -1 : state.keys.indexOf(selected);
   const selectedBlock = state.blocks[selectedIndex];
   const showInPdf = () => void syncForward();
@@ -490,11 +503,12 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
               const block = blockOf(item);
               const movable = index >= 0 && block.id !== 'preamble';
               const isEditing = editing?.key === key;
+              const linked = index >= 0 ? linkedIn(block) : undefined;
               return (
                 <div
                   key={key} data-key={key} ref={virtual.measure} role="listitem" tabIndex={-1}
                   aria-current={selected === key || undefined}
-                  className={['block', `block-${block.kind}`, selected === key ? 'is-selected' : '', drop?.index === index ? (drop.below ? 'drop-below' : 'drop-above') : ''].join(' ')}
+                  className={['block', `block-${block.kind}`, selected === key ? 'is-selected' : '', linked ? 'is-linked' : '', drop?.index === index ? (drop.below ? 'drop-below' : 'drop-above') : ''].join(' ')}
                   onFocusCapture={() => {
                     if (index >= 0) {
                       if (selectedRef.current !== key) select(index);
@@ -548,6 +562,11 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
                       )}
                     </div>
                   )}
+                  {linked && (
+                    <button type="button" className="block-claim" aria-label={t('Linked to evidence. Show the claim.')} title={t('Linked to evidence')} onClick={() => showClaims(linked.claimId)}>
+                      <Icon name="link" size={12} />
+                    </button>
+                  )}
                   {isEditing ? (
                     <SourceEditor api={api} anchor={editing} group={`source:${key}`} onClose={() => setEditing(null)} />
                   ) : (
@@ -576,6 +595,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
         <Inspector
           block={selectedBlock} blockId={`${doc.id}:${selected}`} source={state.source} apply={(edits) => apply(edits)}
           actions={{
+            link: () => selectedBlock && startLink(selectionWithin(doc.id, selectedBlock) ?? { from: selectedBlock.contentFrom, to: selectedBlock.contentTo }),
             provenance: () => selectedBlock && void provenanceInRange(doc.path, state.source, selectedBlock.from, selectedBlock.to),
             editSource: () => selectedBlock && (setInspecting(false), setEditing({
               key: selected!, from: selectedBlock.contentFrom, text: state.source.slice(selectedBlock.contentFrom, selectedBlock.contentTo),

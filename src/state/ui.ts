@@ -13,7 +13,7 @@ export interface Question {
 export type DialogId =
   | 'newProject' | 'importZip' | 'buildConfig' | 'toolchain' | 'settings' | 'shortcuts' | 'palette' | 'quickOpen'
   | 'githubConnect' | 'syncConflicts' | 'stats';
-export type SidebarView = 'files' | 'outline' | 'search' | 'check' | 'snapshots' | 'history' | 'references' | 'symbols' | 'research';
+export type SidebarView = 'files' | 'outline' | 'search' | 'check' | 'snapshots' | 'history' | 'references' | 'symbols' | 'research' | 'claims';
 export type BottomView = 'problems' | 'log';
 export type ViewMode = 'source' | 'visual' | 'split';
 /** Which editor shows the document; `split` puts the PDF beside whichever was last chosen. */

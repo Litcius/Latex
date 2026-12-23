@@ -14,7 +14,7 @@ export interface InspectorProps {
   blockId: string;
   source: string;
   apply: (edits: TextEdit[]) => void;
-  actions: { editSource: () => void; duplicate: () => void; remove: () => void; move: (by: 1 | -1) => void; showInPdf: () => void; provenance: () => void; openBuilder: () => void };
+  actions: { editSource: () => void; duplicate: () => void; remove: () => void; move: (by: 1 | -1) => void; showInPdf: () => void; provenance: () => void; link: () => void; openBuilder: () => void };
 }
 
 const LEVELS = [['1', msg('Chapter')], ['2', msg('Section')], ['3', msg('Subsection')], ['4', msg('Subsubsection')], ['5', msg('Paragraph heading')]] as const;
@@ -182,6 +182,7 @@ export function Inspector({ block, blockId, source, apply, actions }: InspectorP
             <Button onClick={actions.editSource}>{t('Edit source')}</Button>
             <Button onClick={actions.showInPdf}>{t('Show in PDF')}</Button>
             {researching && <Button onClick={actions.provenance}>{t('Show provenance')}</Button>}
+            {researching && block.kind !== 'preamble' && <Button onClick={actions.link}>{t('Link to evidence')}</Button>}
             {block.kind !== 'preamble' && (
               <>
                 <Button onClick={() => actions.move(-1)}>{t('Move up')}</Button>

@@ -191,7 +191,10 @@ export function InlineEditor(props: InlineEditorProps) {
   };
 
   const report = (v: EditorView) => {
-    if (v.hasFocus() && !live.current.props.handlers?.create) live.current.api.caret(offsetOf(v, v.state.selection.head));
+    if (!v.hasFocus() || live.current.props.handlers?.create) return;
+    const { head, from, to, empty } = v.state.selection;
+    live.current.api.caret(offsetOf(v, head));
+    live.current.api.selected(empty ? null : { from: offsetOf(v, from), to: offsetOf(v, to) });
   };
 
   /**

@@ -1,14 +1,16 @@
-/** Change impact and claims of the in-memory backend: nothing is recorded there. */
+/** Change impact and claims of the in-memory backend: what a test sets, or nothing. */
 import { BackendError } from './backend';
-import type { ImpactOperations, OpArgs, OpResult } from './types';
+import type { ClaimInfo, ImpactOperations, ImpactReport, OpArgs, OpResult } from './types';
 
-export function memoryImpact(): { [N in keyof ImpactOperations]: (args: OpArgs<N>) => OpResult<N> } {
+export interface MemoryImpact { claims?: ClaimInfo[]; report?: ImpactReport }
+
+export function memoryImpact(state: () => MemoryImpact): { [N in keyof ImpactOperations]: (args: OpArgs<N>) => OpResult<N> } {
   const noClaim = (): never => {
     throw new BackendError('notFound', 'No claim is recorded');
   };
   return {
-    researchImpact: () => ({ sources: [], artifacts: [], occurrences: [], sections: [], claims: [] }),
-    researchClaims: () => ({ claims: [], problems: [] }),
+    researchImpact: () => state().report ?? { sources: [], artifacts: [], occurrences: [], sections: [], claims: [] },
+    researchClaims: () => ({ claims: state().claims ?? [], problems: [] }),
     researchClaimCreate: noClaim,
     researchClaimReanchor: noClaim,
     researchClaimRemove: noClaim,

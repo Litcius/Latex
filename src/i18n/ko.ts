@@ -1,6 +1,7 @@
 import { academic } from './ko/academic';
 import { app } from './ko/app';
 import { builders } from './ko/builders';
+import { claims, claimsBackend } from './ko/claims';
 import { commandDocs } from './ko/commandDocs';
 import { github } from './ko/github';
 import { layout } from './ko/layout';
@@ -9,4 +10,4 @@ import { project } from './ko/project';
 import { research, researchBackend } from './ko/research';
 import { visual } from './ko/visual';
 
-export const ko = { ...app, ...project, ...builders, ...academic, ...github, ...visual, ...research, ...researchBackend, ...model, ...commandDocs, ...layout };
+export const ko = { ...app, ...project, ...builders, ...academic, ...github, ...visual, ...research, ...researchBackend, ...claims, ...claimsBackend, ...model, ...commandDocs, ...layout };

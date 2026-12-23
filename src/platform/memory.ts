@@ -3,7 +3,7 @@ import { basename, dirname, isWithin, joinPath, remapPath } from '../lib/paths';
 import { type Backend, BackendError } from './backend';
 import { type GithubHandlers, MemoryGithub } from './memoryGithub';
 import type { Platform } from './platform';
-import { memoryImpact } from './memoryImpact';
+import { memoryImpact, type MemoryImpact } from './memoryImpact';
 import { memoryResearch, type MemoryResearch } from './memoryResearch';
 import type {
   BuildConfig, BuildResult, EventName, Events, FileNode, OpArgs, OpName, OpResult,
@@ -91,6 +91,7 @@ export class MemoryBackend implements Backend {
 
   /** what the research operations report; no workspace unless a test sets one */
   research: MemoryResearch = {};
+  impact: MemoryImpact = {};
 
   private handlers: Handlers = {
     referenceLookupDoi: ({ doi }) => {
@@ -201,7 +202,7 @@ export class MemoryBackend implements Backend {
     synctexForward: () => [],
     synctexInverse: () => null,
     layoutMap: () => this.layout,
-    ...memoryResearch(() => this.research), ...memoryImpact(),
+    ...memoryResearch(() => this.research), ...memoryImpact(() => this.impact),
   };
 }
 

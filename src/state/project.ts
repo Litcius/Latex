@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { startClaims } from './claims';
 import { errorMessage } from '../platform/backend';
 import { backend, platform } from '../platform/platform';
 import type { BuildConfig, FileNode, ProjectInfo, RecentProject } from '../platform/types';
@@ -135,7 +136,7 @@ export function startSession(): () => void {
       if (id === projectId()) appendBuildOutput(chunk);
     }),
     startAutoCompile(() => useProject.getState().info?.config.autoCompile ?? false),
-    startResearch(),
+    startResearch(), startClaims(),
     platform().onCloseRequested(async () => {
       if (!useProject.getState().info || useDocuments.getState().docs.length === 0) return true;
       return ensureFlushed();
