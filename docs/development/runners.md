@@ -7,12 +7,26 @@ GitHub-hosted ones, **only when started by hand**, because they are billed.
 | Workflow       | On push and pull request | By hand                                   |
 | -------------- | ------------------------ | ----------------------------------------- |
 | CI, Worker     | Linux                    | "Run workflow", choose `windows`, `macos` or `both` |
-| Installers     | never                    | choose `linux`, `windows`, `macos` or `all` |
+| Installers     | never                    | choose `linux`, `self-hosted`, `windows`, `macos` or `all` |
 | Python runtime | never                    | choose `linux`, `windows`, `macos` or `all` |
 
 A push or pull request that changes only Markdown, `docs/` or `LICENSE` does not
 start CI. Publishing a release starts "Release", which
 adds the files of the finished Installers run (all systems) for the same commit.
+
+## Windows installers built on Linux
+
+`self-hosted` builds the Linux packages and, for `x86_64-pc-windows-gnu` with
+mingw-w64 and NSIS, both Windows installers, all in the container and without
+billed minutes. Tauri calls cross-compiling experimental. The job checks only
+that both installers are made and roughly what they contain: **nothing in them is
+run**, neither the applications nor the Python runtime (which therefore also has
+no smoke test, and `smokeTested: false` in its `report.json`). Install and try
+them on Windows before publishing. They are not the same binaries as the hosted
+`windows` build, which uses Microsoft's compiler and tests the installation.
+
+A release from such a run has no macOS images. Publishing attaches the files only if the
+release is marked as a prerelease; any other release needs the installers of all three systems.
 
 ## Variables
 

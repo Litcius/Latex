@@ -16,15 +16,15 @@ on:
   workflow_dispatch:
     inputs:
       systems:
-        description: Windows and macOS use billed GitHub-hosted minutes
+        description: self-hosted is Linux plus untested Windows; windows, macos and all use billed minutes
         type: choice
-        options: [linux, windows, macos, all]
+        options: [linux, self-hosted, windows, macos, all]
         default: linux
 permissions:
   contents: read
 jobs:
   tex-linux:
-    if: inputs.systems == 'linux' || inputs.systems == 'all'
+    if: inputs.systems == 'linux' || inputs.systems == 'self-hosted' || inputs.systems == 'all'
     runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
     timeout-minutes: 90
     steps:
@@ -58,7 +58,7 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/out/
   data-analysis-linux:
-    if: inputs.systems == 'linux' || inputs.systems == 'all'
+    if: inputs.systems == 'linux' || inputs.systems == 'self-hosted' || inputs.systems == 'all'
     runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
     timeout-minutes: 90
     steps:
@@ -92,8 +92,46 @@ jobs:
           name: litcius-data-analysis-Linux
           if-no-files-found: error
           path: ${{ runner.temp }}/out/
+  # Windows installers cross-built on Linux, for when hosted minutes are not to be
+  # spent. Nothing here runs them: see docs/development/runners.md.
+  windows-cross:
+    if: inputs.systems == 'self-hosted'
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash .github/scripts/in-docker.sh "$RUNNER_TEMP/out" <<'JOB'
+          # Beside the repository, where tauri.runtime.conf.json expects it.
+          python packaging/python/build.py --target x86_64-pc-windows-msvc --out ../litcius-runtime --cache /cache/python-runtime
+          npm ci
+          bundle=target/x86_64-pc-windows-gnu/release/bundle
+          rm -rf "$bundle"
+          # Never add test features here (mock-github, webview-console).
+          (cd src-tauri && npx tauri build --ci --target x86_64-pc-windows-gnu --bundles nsis)
+          (cd apps/data-analysis/src-tauri && npx tauri build --ci --target x86_64-pc-windows-gnu --config tauri.runtime.conf.json --bundles nsis)
+          mkdir /out/tex /out/data-analysis
+          cp "$bundle/nsis/Litcius TeX_"*-setup.exe /out/tex/
+          cp "$bundle/nsis/Litcius Data Analysis_"*-setup.exe /out/data-analysis/
+          7z l -ba /out/tex/*.exe > tex.list
+          grep -q WebView2Loader.dll tex.list
+          if grep -i python tex.list; then echo 'Litcius TeX must not contain Python'; exit 1; fi
+          7z l -ba /out/data-analysis/*.exe > data-analysis.list
+          grep -q WebView2Loader.dll data-analysis.list
+          grep -q 'python/python.exe' data-analysis.list
+          JOB
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litcius-tex-Windows
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/tex/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litcius-data-analysis-Windows
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/data-analysis/
   tex:
-    if: inputs.systems != 'linux'
+    if: inputs.systems == 'windows' || inputs.systems == 'macos' || inputs.systems == 'all'
     strategy:
       fail-fast: false
       matrix:
@@ -142,7 +180,7 @@ jobs:
             target/release/bundle/dmg/*.dmg
 
   data-analysis:
-    if: inputs.systems != 'linux'
+    if: inputs.systems == 'windows' || inputs.systems == 'macos' || inputs.systems == 'all'
     strategy:
       fail-fast: false
       matrix:

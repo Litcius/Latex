@@ -10,6 +10,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       texlive-xetex texlive-luatex texlive-fonts-recommended texlive-bibtex-extra \
       texlive-latex-recommended fonts-nanum \
       webkit2gtk-driver xvfb xauth xdotool dbus gnome-keyring libsecret-tools \
+      mingw-w64 nsis p7zip-full \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/bin/node /usr/local/bin/
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -20,7 +21,7 @@ RUN python3 -m venv /opt/uv && /opt/uv/bin/pip install --no-cache-dir uv==0.14.0
 ENV UV_PYTHON_INSTALL_DIR=/opt/python RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo CARGO_BUILD_JOBS=3
 RUN uv venv --seed --python 3.13 /opt/venv
 RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
-      | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable -c clippy -c rustfmt \
+      | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable -c clippy -c rustfmt -t x86_64-pc-windows-gnu \
     && /opt/cargo/bin/cargo install tauri-driver --version 2.2.0 --locked \
     && rm -rf /opt/cargo/registry
 # The browser itself is fetched by the job, to match the lock file.

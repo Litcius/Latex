@@ -29,13 +29,16 @@ jobs:
             const { data } = await github.rest.actions.listWorkflowRuns({
               ...context.repo, workflow_id: 'installers.yml', head_sha: commit.sha, status: 'success',
             });
-            // a run for one system only is not a release
+            // every installer must be there; only a prerelease may go without macOS
+            const { data: release } = await github.rest.repos.getReleaseByTag({ ...context.repo, tag });
+            const systems = release.prerelease ? ['Linux', 'Windows'] : ['Linux', 'Windows', 'macOS'];
+            const wanted = systems.flatMap((s) => [`litcius-tex-${s}`, `litcius-data-analysis-${s}`]);
             for (const run of data.workflow_runs) {
               const { data: found } = await github.rest.actions.listWorkflowRunArtifacts({ ...context.repo, run_id: run.id });
-              const count = found.artifacts.filter((a) => a.name.startsWith('litcius-') && !a.expired).length;
-              if (count >= 6) return core.setOutput('run', run.id);
+              const names = new Set(found.artifacts.filter((a) => !a.expired).map((a) => a.name));
+              if (wanted.every((n) => names.has(n))) return core.setOutput('run', run.id);
             }
-            throw new Error(`no finished Installers run for all systems at ${commit.sha}`);
+            throw new Error(`no finished Installers run with ${wanted.join(', ')} at ${commit.sha}`);
       - uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/installers

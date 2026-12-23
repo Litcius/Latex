@@ -5,6 +5,11 @@ Run it on the system it builds for, with any Python 3.12 or later:
 
     python packaging/python/build.py --out <folder outside the repository>
 
+On Linux it can also put the Windows runtime together, with Python 3.13 and
+`--target x86_64-pc-windows-msvc`. The archive and every wheel are checked
+against the same hashes, but nothing of the result can be run here: no smoke
+test, so it has to be tried on Windows.
+
 Needs the `zstd` program on PATH, to read the licences of the full release.
 It fetches a pinned python-build-standalone release, installs
 worker/requirements.txt (hashes required, wheels only), adds litcius_worker,
@@ -151,6 +156,25 @@ def extract_licences(zstd, full, scratch):
     plain.unlink()
 
 
+def install_windows(site, requirements):
+    """The same pinned wheels, unpacked for Windows by the pip of this system."""
+    # pip judges markers by the system it runs on, not by the one it installs for.
+    lines = requirements.read_text(encoding="utf-8").splitlines()
+    if any(";" in line.split("#")[0] for line in lines):
+        raise SystemExit("requirements with environment markers cannot be installed for another system")
+    # Without --no-deps: a dependency that is not pinned with a hash stops pip,
+    # which stands in for `pip check`.
+    run([sys.executable, "-I", "-m", "pip", "--isolated", "install", "--require-hashes",
+         "--only-binary=:all:", "--platform", "win_amd64", "--implementation", "cp",
+         "--python-version", "3.13", "--abi", "cp313", "--target", site, "--upgrade",
+         "--no-compile", "--no-cache-dir", "--index-url", INDEX, "-r", requirements])
+    # Launchers for this system, not for Windows.
+    shutil.rmtree(site / "bin", ignore_errors=True)
+    shutil.rmtree(site / "share", ignore_errors=True)  # manual pages
+    shutil.copytree(REPO / "worker" / "litcius_worker", site / "litcius_worker",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+
 def collect_licences(runtime, stdlib, site, full, out, zstd):
     """Every licence text of the interpreter, what is linked into it, and the wheels."""
     if out.exists():
@@ -240,6 +264,14 @@ def refuse_copyleft_modules(python, runtime):
     built_in = run([python, "-I", "-B", "-c", "import sys; print(' '.join(sys.builtin_module_names))"],
                    capture_output=True, text=True).stdout.split()
     present = [n for n in ("_gdbm",) if n in built_in or list(runtime.rglob(f"{n}.*"))]
+    if present:
+        raise SystemExit(f"GPL modules are present: {present}")
+
+
+def refuse_copyleft_in_metadata(metadata, runtime):
+    """As above, for an interpreter that cannot be asked what is built into it."""
+    extensions = json.loads(metadata.read_text(encoding="utf-8"))["build_info"]["extensions"]
+    present = [n for n in ("_gdbm",) if n in extensions or list(runtime.rglob(f"{n}.*"))]
     if present:
         raise SystemExit(f"GPL modules are present: {present}")
 
@@ -457,6 +489,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="output folder, outside the repository")
     parser.add_argument("--cache", type=Path, help="download cache, default <out>/cache")
     parser.add_argument("--requirements", type=Path, default=REPO / "worker" / "requirements.txt")
+    parser.add_argument("--target", choices=["x86_64-pc-windows-msvc"],
+                        help="on Linux: put the Windows runtime together, untested")
     args = parser.parse_args()
     out = args.out.resolve()
     if out == REPO or REPO in out.parents:
@@ -465,7 +499,11 @@ def main():
     if not zstd:
         raise SystemExit("zstd is not on PATH. Install it first (apt-get install zstd, "
                          "brew install zstd or choco install zstandard) and run this again.")
-    target = host_target()
+    cross = args.target is not None and platform.system() != "Windows"
+    target = args.target or host_target()
+    # The bytecode is compiled by this interpreter, for the one that is shipped.
+    if cross and (platform.system() != "Linux" or sys.version_info[:2] != (3, 13)):
+        raise SystemExit("--target needs Linux and Python 3.13")
     step(f"Building the Python {VERSION} runtime for {target}")
     windows = "windows" in target
     pins = TARGETS[target]
@@ -487,18 +525,29 @@ def main():
     site = stdlib / "site-packages"
 
     step("Installing the hashed requirements and the worker")
-    install(python, site, args.requirements.resolve())
+    if cross:
+        install_windows(site, args.requirements.resolve())
+    else:
+        install(python, site, args.requirements.resolve())
     step("Collecting licence texts")
     components = collect_licences(runtime, stdlib, site, full, out / "licences", zstd)
     step("Removing unused files")
     strip(runtime, stdlib, site, windows)
     flatten_links(runtime)
-    refuse_copyleft_modules(python, runtime)
+    if cross:
+        refuse_copyleft_in_metadata(out / "licences" / "cpython" / "PYTHON.json", runtime)
+    else:
+        refuse_copyleft_modules(python, runtime)
     step("Compiling bytecode")
-    run([python, "-I", "-m", "compileall", "-q", "-j", "0",
+    compiler = sys.executable if cross else python
+    run([compiler, "-I", "-m", "compileall", "-q", "-j", "0", "-s", runtime,
          "--invalidation-mode", "unchecked-hash", stdlib])
-    step("Smoke test on a read-only runtime")
-    first, second = smoke(python, runtime)
+    first = second = None
+    if cross:
+        step("NOT TESTED: this system cannot run the runtime; try it on Windows")
+    else:
+        step("Smoke test on a read-only runtime")
+        first, second = smoke(python, runtime)
     shutil.copytree(out / "licences", runtime / "licences", dirs_exist_ok=True)
 
     lgpl = sorted(p.relative_to(runtime).as_posix() for p in runtime.rglob("*quadmath*") if p.is_file())
@@ -510,6 +559,7 @@ def main():
     report = {
         "target": target,
         "python": VERSION,
+        "smokeTested": not cross,
         "release": RELEASE,
         "requirementsSha256": sha256(args.requirements),
         "components": components,

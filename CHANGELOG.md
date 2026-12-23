@@ -21,7 +21,8 @@ Second prerelease, for private testing. The new features were tested on Linux on
 ### Changed
 
 - License: GPL-3.0; templates MIT.
-- CI runs on the organization's own Linux runner.
+- CI runs on the organization's own Linux runner. The Windows installers of this
+  version were built on Linux and have not been run on Windows; there are none for macOS.
 
 ### Fixed
 
