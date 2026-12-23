@@ -26,3 +26,8 @@
 .layout-hint { margin: 0; color: var(--muted); font-size: 0.85em; }
 .layout-warning { margin: 0.5rem 0 0; }
 .layout-notice { margin: 0.5rem 0 0; padding-left: 1.2rem; }
+.layout-box[aria-pressed='true'] { touch-action: none; }
+.layout-drop { position: absolute; z-index: 6; height: 0; pointer-events: none; border-top: 2px dashed #1d5fd0; }
+.layout-drop.is-over { border-top: 4px solid #1d5fd0; }
+.layout-drop.is-refused { border-color: #a4243b; }
+.layout-drop span { position: absolute; bottom: 4px; left: 0; padding: 0 0.3rem; font-size: 0.75rem; white-space: nowrap; background: #fff; color: #1a1a1a; }

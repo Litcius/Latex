@@ -818,6 +818,22 @@ impl Core {
         Ok(self.synctex(&p)?.forward(&p.root, path, line))
     }
 
+    /// For each span of source lines of `path`, the typeset lines that are its own.
+    pub fn layout_lines(
+        &self,
+        id: &str,
+        path: &str,
+        spans: &[(u32, u32)],
+    ) -> Result<Vec<Vec<PdfRect>>> {
+        let p = self.project(id)?;
+        paths::check_relative(path)?;
+        let synctex = self.synctex(&p)?;
+        let spans = spans.iter().take(2000);
+        Ok(spans
+            .map(|&(a, b)| synctex.lines(&p.root, path, a, b))
+            .collect())
+    }
+
     pub fn synctex_inverse(
         &self,
         id: &str,

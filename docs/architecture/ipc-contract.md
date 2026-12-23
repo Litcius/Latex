@@ -66,6 +66,7 @@ interface SearchHit { path: string; line: number; column: number; length: number
 | `buildStandalone` | `{ projectId, source, name }`; `source` is compiled alone as `figure.tex`, always under untrusted rules | `{ base64, log }`, or `invalidInput` with `detail: { log, diagnostics }` when it does not compile |
 | `synctexForward` | `{ projectId, path, line, column }` | `{ page, x, y, width, height }[]` (PDF points, top-left origin) |
 | `synctexInverse` | `{ projectId, page, x, y }` | `{ path, line, column } \| null` |
+| `layoutLines` | `{ projectId, path, spans: [first, last][] }`; the typeset lines of the last build that hold only output of those source lines, for drop positions | rectangles per span |
 | `layoutMap` | `{ projectId }`; where the figures of the last build are. Compiles once more in `.litcius/layout` unless cached; see [layout editor](layout-editor.md) | `LayoutMap` (`src/platform/types.ts`) |
 | `referenceLookupDoi` | `{ doi }`, a DOI or a doi.org link | `{ bibtex }` |
 

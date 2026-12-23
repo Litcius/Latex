@@ -67,7 +67,7 @@ export interface Resolution { path: string; choice: 'ours' | 'theirs' | 'merged'
 type P = { projectId: string };
 type PP = P & { path: string };
 
-export interface Operations extends ResearchOperations, ResearchRecoveryOperations, ImpactOperations {
+export interface Operations extends ResearchOperations, ResearchRecoveryOperations, ImpactOperations, SiOperations {
   projectOpen: [{ root: string }, ProjectInfo];
   projectCreate: [{ parent: string; name: string; template: string }, ProjectInfo];
   projectImportZip: [{ zipPath: string; parent: string; name: string }, ProjectInfo];
@@ -108,6 +108,8 @@ export interface Operations extends ResearchOperations, ResearchRecoveryOperatio
   synctexForward: [PP & { line: number; column: number }, SyncRect[]];
   synctexInverse: [P & { page: number; x: number; y: number }, SourceLocation | null];
   layoutMap: [P, LayoutMap];
+  /** for each span of source lines, the typeset lines that hold only its output */
+  layoutLines: [P & { path: string; spans: [number, number][] }, SyncRect[][]];
   referenceLookupDoi: [{ doi: string }, { bibtex: string }];
   githubAuthStatus: [Record<string, never>, GithubAuth];
   githubDeviceStart: [Record<string, never>, DeviceCode];
@@ -267,6 +269,35 @@ export interface AuditEvent {
   reviewed?: { text?: string; evidence: SeenEvidence[] };
   artifacts?: { artifactId: string; before?: string; after?: string }[];
 }
+// Supporting Information, docs/architecture/supporting-information.md.
+export type SiKind =
+  | 'experiment' | 'datasets' | 'processing' | 'analysis' | 'figures'
+  | 'tables' | 'uncertainty' | 'reproducibility' | 'references';
+export interface SiPlan {
+  schemaVersion: string;
+  title?: string;
+  /** in document order; `artifacts` absent means all of the kind */
+  sections: { id: string; kind: SiKind; title?: string; artifacts?: string[] }[];
+  bibliography?: { file: string; style?: string };
+}
+export interface SiReport {
+  path: string; projectPath: string | null; exists: boolean; plan: SiPlan;
+  sections: { id: string; kind: SiKind | ''; state: 'new' | 'current' | 'outdated' | 'edited' | 'orphaned'; userText: boolean }[];
+  gaps: { section: string; artifactId?: string; missing: string; message: string; userText: boolean }[];
+  references: {
+    labels: { label: string; number: string; kind: 'section' | 'figure' | 'table' }[];
+    undefined: { label: string; file: string; projectFile: string | null }[];
+    unreferenced: string[];
+  };
+  outdatedSources: { artifactId: string; state: string; reasons: string[] }[];
+}
+export interface SiOperations {
+  researchSi: [P, SiReport];
+  researchSiSave: [P & { plan: SiPlan }, { path: string; projectPath: string | null }];
+  /** `overwrite`: edited sections to replace; `preview` writes nothing and adds `text` */
+  researchSiGenerate: [P & { overwrite?: string[]; preview?: boolean }, SiReport & { text?: string }];
+}
+
 interface ImpactArgs { changed?: string[]; buffers?: Record<string, string> }
 interface Buffers { buffers?: Record<string, string> }
 interface Selection extends Buffers { path: string; from: number; to: number }

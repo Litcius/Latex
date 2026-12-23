@@ -1,12 +1,13 @@
 /** Outlines over the figures of one page, and handles to resize the selected one. */
-import { useEffect, useRef, useState } from 'react';
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 import type { SyncRect } from '../../platform/types';
 import { useBuild } from '../../state/build';
 import { useDocuments } from '../../state/documents';
 import { selectElement, useLayout } from '../../state/layout';
+import { useUi } from '../../state/ui';
 import { revealSource } from '../../state/editor';
 import { t } from '../../i18n';
-import { resizeFigure } from './apply';
+import { moveFigure, resizeFigure } from './apply';
 import type { FigureElement } from './model';
 import { elementName, isStale } from './names';
 
@@ -14,9 +15,21 @@ export function PageOverlay({ page, scale }: { page: number; scale: number }) {
   const elements = useLayout((s) => s.elements);
   const selected = useLayout((s) => s.selected);
   const stale = useStaleFiles();
+  const moves = useLayout((s) => s.moves);
+  const drag = useLayout((s) => s.drag);
+  const move = useDrag(elements.find((e) => e.id === selected && !e.reason && !stale.includes(e.file)));
   const style = (b: { x: number; y: number; width: number; height: number }) =>
     ({ left: b.x * scale, top: b.y * scale, width: b.width * scale, height: b.height * scale });
-  return elements.flatMap((element) => element.boxes.filter((b) => b.page === page).map((box, i) => {
+  const lines = drag && moves?.targets.filter((target) => target.line.page === page).map((target) => (
+    <span
+      key={`drop:${target.gap}`} data-drop={target.gap}
+      className={`layout-drop ${target.refusal ? 'is-refused' : ''} ${drag.gap === target.gap ? 'is-over' : ''}`}
+      style={{ left: target.line.x * scale, top: target.line.y * scale, width: target.line.width * scale }}
+    >
+      {drag.gap === target.gap && <span role="status">{target.refusal ? `${target.name}: ${t(target.refusal)}` : target.name}</span>}
+    </span>
+  ));
+  const boxes = elements.flatMap((element) => element.boxes.filter((b) => b.page === page).map((box, i) => {
     const active = element.id === selected;
     const state = element.reason ? 'is-unsupported' : stale.includes(element.file) ? 'is-stale' : '';
     return (
@@ -25,16 +38,18 @@ export function PageOverlay({ page, scale }: { page: number; scale: number }) {
           type="button" className={`layout-box ${state}`} aria-pressed={active} data-element={element.id}
           aria-label={t('{name}, {file} line {line}', { name: elementName(element), file: element.file, line: element.line })}
           style={style(box)}
+          {...(active && move.handlers)}
           onClick={(e) => {
             e.stopPropagation();
-            selectElement(element.id);
+            if (!move.dragged()) selectElement(element.id);
           }}
           onDoubleClick={(e) => {
             e.stopPropagation();
             void revealSource(element.file, element.line, 1);
           }}
-          onKeyDown={(e) => e.key === 'Escape' && selectElement(null)}
+          onKeyDown={(e) => e.key === 'Escape' && !useLayout.getState().drag && selectElement(null)}
         />
+        {active && drag && <span className="layout-preview" style={{ ...style(box), translate: `${drag.dx}px ${drag.dy}px` }} />}
         {active && [...element.graphics.flatMap((g) => g.boxes), ...element.captions]
           .filter((b) => b.page === page)
           .map((b, j) => <span key={j} className="layout-part" style={style(b)} />)}
@@ -44,6 +59,62 @@ export function PageOverlay({ page, scale }: { page: number; scale: number }) {
       </span>
     );
   }));
+  return <>{boxes}{lines}</>;
+}
+
+/** The place whose drawn line is nearest to the pointer. */
+function nearest(x: number, y: number): number | null {
+  let best: { gap: number; distance: number } | null = null;
+  for (const line of document.querySelectorAll<HTMLElement>('[data-drop]')) {
+    const r = line.getBoundingClientRect();
+    const distance = Math.abs(r.top - y) + Math.max(0, r.left - x, x - r.right);
+    if (!best || distance < best.distance) best = { gap: Number(line.dataset.drop), distance };
+  }
+  return best && best.gap;
+}
+
+/** Dragging the selected figure to another place: a preview, one move on release, none on Escape. */
+function useDrag(element: FigureElement | undefined) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const moved = useRef(false);
+  const applying = useLayout((s) => s.busy);
+  const busy = useBuild((s) => s.running) || applying;
+  const dragging = useLayout((s) => !!s.drag);
+  const cancel = () => {
+    start.current = null;
+    useLayout.setState({ drag: null });
+  };
+  useEffect(() => {
+    if (!dragging) return;
+    const escape = (e: KeyboardEvent) => e.key === 'Escape' && cancel();
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [dragging]);
+  const handlers = element && !busy ? {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      moved.current = false;
+      if (e.button !== 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      start.current = { x: e.clientX, y: e.clientY };
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (!start.current) return;
+      const [dx, dy] = [e.clientX - start.current.x, e.clientY - start.current.y];
+      if (!moved.current && Math.hypot(dx, dy) < 5) return;
+      moved.current = true;
+      useLayout.setState({ drag: { dx, dy, gap: nearest(e.clientX, e.clientY) } });
+    },
+    onPointerUp: () => {
+      const { drag, moves } = useLayout.getState();
+      const target = start.current && moves?.targets.find((x) => x.gap === drag?.gap);
+      cancel();
+      if (!target) return;
+      if (target.refusal) useUi.getState().notify(t(target.refusal), 'error');
+      else void moveFigure(element, target.gap);
+    },
+    onPointerCancel: cancel,
+  } : undefined;
+  return { handlers, dragged: () => moved.current };
 }
 
 /** Files that no longer hold the compiled text. */

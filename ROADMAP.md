@@ -15,7 +15,7 @@ Production deployment, websites, CI/CD and release automation are outside the sp
 | M5 | Statistics, regression, plot builder, results, artifacts, numerical validation | Not started (a PGFPlots plot builder exists in TeX) |
 | M6 | Dependency engine, regeneration, reverse provenance, cross-app navigation | Not started |
 | M7 | Impact analysis, claim linking, review | Not started |
-| M8 | Supporting Information | Not started |
+| M8 | Supporting Information | Backend done (`crates/si`); Litcius TeX screen not started. Not yet covered: data listings, spectra, simulation and convergence results, research scripts |
 | M9 | Publication snapshots, research diff, audit trail, reproducibility, validation | Not started (local snapshots and reference checks exist) |
 | M10 | Advanced statistics and signals, sweeps, uncertainty, diagrams, references (AI left out for now by the owner) | Diagram builder, nomenclature and reference management exist; rest not started |
 
@@ -25,7 +25,7 @@ PDF layout editor ([specification](docs/specification/pdf-layout-editor.md), [de
 | --- | --- | --- |
 | L0 | Source-to-PDF mapping, figure outlines and inspector, View and Layout Edit modes | Figures done on Linux (TeX Live 2023). Open: tables, equations and subfigure boxes; Windows, macOS, TeX Live 2026; IEEEtran, elsarticle, REVTeX |
 | L1 | Resizing, placement options, alignment, source edits, undo and redo | Figures done on Linux (TeX Live 2023). Open: subfigure boxes (L3), cropping and rotation |
-| L2 | Anchored drag and drop between blocks, compilation feedback | Not started |
+| L2 | Anchored drag and drop between blocks, compilation feedback | Figures done within one file on Linux (TeX Live 2023). Open: moves between files |
 | L3 | Two-column and full-width figures, subfigure editing, guides, conflict detection | Not started |
 | L4 | Tables, equations, captions, text blocks | Not started |
 | L5 | Opt-in absolute positioning | Not started |
@@ -105,7 +105,7 @@ or M5 but must be done before the application is called complete.
 
 ## Needs the project owner
 
-- Whether `templates/` and `protocol/` get a more permissive license than GPL-3.0 ([decision](docs/design-decisions/README.md)).
+- Whether `protocol/` gets a more permissive license than GPL-3.0 ([decision](docs/design-decisions/README.md)).
 - Test the Windows installer with a real GitHub account.
 - Create `litcius/workspace` and `litcius/data-analysis` when the code should be split.
 - Choose how the Python runtime is shipped ([comparison](docs/design-decisions/python-runtime.md)),

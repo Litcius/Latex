@@ -252,6 +252,67 @@ impl SyncTex {
         rects
     }
 
+    /// The typeset lines that hold only output of the source lines `from..=to`.
+    /// Unlike `forward`, nothing nearby stands in when there is none.
+    pub fn lines(&self, root: &Path, path: &str, from: u32, to: u32) -> Vec<PdfRect> {
+        let tags: HashSet<u32> = self
+            .project_inputs(root)
+            .into_iter()
+            .filter(|(_, p)| p == path)
+            .map(|(t, _)| t)
+            .collect();
+        let mut rects = Vec::new();
+        for page in &self.pages {
+            // boxes around whole columns and pages are not lines of text
+            let mut around = HashSet::new();
+            for n in page.nodes.iter().filter(|n| n.kind == Kind::VBox) {
+                let mut at = n.parent;
+                while let Some(i) = at {
+                    around.insert(i);
+                    at = page.nodes[i].parent;
+                }
+            }
+            // per horizontal box: holds such output, and holds other output
+            let mut boxes: std::collections::BTreeMap<usize, (bool, bool)> = Default::default();
+            for n in page.nodes.iter().filter(|n| n.kind == Kind::Leaf) {
+                let mut at = n.parent;
+                while let Some(i) = at.filter(|&i| page.nodes[i].kind != Kind::HBox) {
+                    at = page.nodes[i].parent;
+                }
+                if let Some(i) = at.filter(|i| !around.contains(i)) {
+                    let seen = boxes.entry(i).or_default();
+                    if tags.contains(&n.tag) && (from..=to).contains(&n.line) {
+                        seen.0 = true;
+                    } else {
+                        seen.1 = true;
+                    }
+                }
+            }
+            // headers and footers hang higher in the page than the text does,
+            // and are tagged with whatever line was being read at the time
+            let depth = |mut i: usize| {
+                let mut vboxes = 0;
+                while let Some(p) = page.nodes[i].parent {
+                    vboxes += usize::from(page.nodes[p].kind == Kind::VBox);
+                    i = p;
+                }
+                vboxes
+            };
+            let mut depths: Vec<usize> = boxes.keys().map(|&i| depth(i)).collect();
+            depths.sort_unstable();
+            let body = depths.get(depths.len() / 2).copied().unwrap_or(0);
+            boxes.retain(|&i, _| depth(i) >= body);
+            rects.extend(
+                boxes
+                    .into_iter()
+                    .filter(|(_, seen)| *seen == (true, false))
+                    .map(|(i, _)| self.rect(page.number, &page.nodes[i])),
+            );
+        }
+        rects.truncate(256);
+        rects
+    }
+
     pub fn inverse(&self, root: &Path, page: u32, x: f64, y: f64) -> Option<SourcePos> {
         let inputs = self.project_inputs(root);
         let page = self.pages.iter().find(|p| p.number == page)?;

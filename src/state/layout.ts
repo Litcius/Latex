@@ -1,5 +1,6 @@
 /** The Layout Edit mode of the PDF pane: what was found on the pages and what is selected. */
 import { create } from 'zustand';
+import type { Target } from '../features/layout/anchors';
 import { type FigureElement, figureElements } from '../features/layout/model';
 import { errorMessage } from '../platform/backend';
 import { backend } from '../platform/platform';
@@ -29,7 +30,15 @@ interface LayoutState {
   failed: boolean;
   past: Change[];
   future: Change[];
+  /** where the selected figure can be moved; null until known */
+  moves: { own: number; targets: Target[] } | null;
+  /** how far the selected figure is dragged, in pixels, and the place under it */
+  drag: { dx: number; dy: number; gap: number | null } | null;
+  /** stronger placements offered after LaTeX put a moved figure elsewhere */
+  offers: Offer[];
 }
+
+export type Offer = 'h!' | 'H' | 'barrier';
 
 /** One layout edit: the files it changed, so that it can be taken back. */
 export type Change = { path: string; before: string; after: string }[];
@@ -37,6 +46,7 @@ export type Change = { path: string; before: string; after: string }[];
 const empty: LayoutState = {
   project: '', mode: 'view', loading: false, reason: null, error: null, elements: [], revs: {}, selected: null, reveal: null,
   busy: false, keepRatio: true, notice: [], failed: false, past: [], future: [],
+  moves: null, drag: null, offers: [],
 };
 
 export const useLayout = create<LayoutState>()(() => ({ ...empty }));

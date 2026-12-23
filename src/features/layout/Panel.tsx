@@ -10,7 +10,8 @@ import { projectId } from '../../state/project';
 import { granted, showFound, useResearch } from '../../state/research';
 import { Button } from '../../ui/controls';
 import { msg, t } from '../../i18n';
-import { editFigure, redoLayout, renameLabel, resizeFigure, undoLayout } from './apply';
+import { moveTargets } from './anchors';
+import { editFigure, moveFigure, redoLayout, renameLabel, resizeFigure, strengthen, undoLayout } from './apply';
 import { type Alignment, alignmentOf, type Edits, resetSize, setAlignment, setCaption, setPlacement, setWidth } from './edit';
 import type { FigureElement, Reason } from './model';
 import { elementName } from './names';
@@ -168,6 +169,66 @@ function Editor({ element }: { element: FigureElement }) {
   );
 }
 
+/** Moving without a pointer: to the neighbouring place, or to one from the list. */
+function Mover({ element }: { element: FigureElement }) {
+  const moves = useLayout((s) => s.moves);
+  const applying = useLayout((s) => s.busy);
+  const busy = useBuild((s) => s.running) || applying;
+  const [chosen, setChosen] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    useLayout.setState({ moves: null });
+    const doc = findDoc(element.file);
+    const open = doc && getBuffer(doc.id)?.getText();
+    void (async () => {
+      const text = open ?? (await backend().call('fsReadText', { projectId: projectId(), path: element.file })).text;
+      const found = await moveTargets(element, text, useLayout.getState().elements);
+      if (!cancelled) useLayout.setState({ moves: found });
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+      useLayout.setState({ moves: null });
+    };
+  }, [element]);
+  if (!moves) return null;
+  const { own, targets } = moves;
+  const at = targets.find((x) => String(x.gap) === chosen);
+  const usable = targets.filter((x) => !x.refusal);
+  const previous = usable.filter((x) => x.gap < own).at(-1);
+  const next = usable.find((x) => x.gap > own);
+  return (
+    <fieldset className="layout-edit" disabled={busy}>
+      <legend>{t('Move')}</legend>
+      {own < 0 ? <p className="layout-hint">{t('This figure cannot be moved here; move it in the source.')}</p> : (
+        <>
+          <div className="layout-field">
+            <Button disabled={!previous} title={previous?.name} onClick={() => void moveFigure(element, previous!.gap)}>{t('Move up')}</Button>
+            <Button disabled={!next} title={next?.name} onClick={() => void moveFigure(element, next!.gap)}>{t('Move down')}</Button>
+          </div>
+          <label className="layout-field">
+            {t('Destination')}
+            <select value={chosen} onChange={(e) => setChosen(e.target.value)}>
+              <option value="">{t('None selected')}</option>
+              {targets.map((x) => (
+                <option key={x.gap} value={x.gap}>{x.refusal ? `${x.name} (${t(x.refusal)})` : x.name}</option>
+              ))}
+            </select>
+          </label>
+          <div className="layout-field">
+            <Button disabled={!at || !!at.refusal} onClick={() => void moveFigure(element, at!.gap)}>{t('Move there')}</Button>
+          </div>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+const OFFERS = {
+  'h!': msg('Ask for this place more strongly ([h!])'),
+  H: msg('Force this place ([H], adds the float package)'),
+  barrier: msg('Keep it before what follows (\\FloatBarrier, adds the placeins package)'),
+} as const;
+
 function Details({ element, stale }: { element: FigureElement; stale: boolean }) {
   const pages = [...new Set(element.boxes.map((b) => b.page))].join(', ');
   return (
@@ -191,13 +252,14 @@ function Details({ element, stale }: { element: FigureElement; stale: boolean })
         {!element.reason && !stale && <Artifacts element={element} />}
       </dl>
       {!element.reason && !stale && <Editor key={element.id} element={element} />}
+      {!element.reason && !stale && <Mover key={`move:${element.id}`} element={element} />}
     </>
   );
 }
 
 export function LayoutPanel() {
   const rev = useBuild((s) => s.pdf?.rev);
-  const { loading, reason, error, elements, selected, busy, notice, failed, past, future } = useLayout();
+  const { loading, reason, error, elements, selected, busy, notice, offers, failed, past, future } = useLayout();
   const staleFiles = useStaleFiles();
   const running = useBuild((s) => s.running);
   useEffect(() => {
@@ -237,6 +299,9 @@ export function LayoutPanel() {
         </p>
       )}
       {notice.length > 0 && <ul className="layout-notice" aria-live="polite">{notice.map((n) => <li key={n}>{n}</li>)}</ul>}
+      {element && offers.map((o) => (
+        <Button key={o} disabled={busy || running} onClick={() => void strengthen(element, o)}>{t(OFFERS[o])}</Button>
+      ))}
       {element && <Details element={element} stale={staleFiles.includes(element.file)} />}
     </section>
   );

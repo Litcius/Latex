@@ -2,18 +2,20 @@
  * Writes a layout edit into the source through the editor buffer, compiles, and says what LaTeX
  * made of it. Nothing is written unless the files still hold the text that was compiled.
  */
-import { applyEdits, type TextEdit } from '@litcius/latex-model';
+import { applyEdits, ensurePackages, type TextEdit } from '@litcius/latex-model';
 import { msg, t } from '../../i18n';
 import { errorMessage } from '../../platform/backend';
 import { backend } from '../../platform/platform';
 import { compile, useBuild } from '../../state/build';
 import { getBuffer, getDoc, openDocument } from '../../state/documents';
-import { type Change, loadLayout, selectElement, useLayout } from '../../state/layout';
+import { type Change, loadLayout, type Offer, selectElement, useLayout } from '../../state/layout';
 import { projectId } from '../../state/project';
-import { projectIndex } from '../../state/sources';
+import { projectIndex, sourceTexts } from '../../state/sources';
 import { useUi } from '../../state/ui';
-import { type Edits, renameReferences, resize, setLabel } from './edit';
-import type { FigureElement } from './model';
+import { positions, readsBefore } from './anchors';
+import { type Edits, renameReferences, resize, setLabel, setPlacement } from './edit';
+import { type FigureElement, sourceFigures } from './model';
+import { bodyItems, move } from './move';
 
 const CHANGED = msg('The file changed since the last compile. Nothing was modified; compile again.');
 
@@ -40,6 +42,8 @@ interface Expected {
   width?: { graphic: number; points: number };
   placement?: boolean;
   note?: string;
+  /** where the figure starts in the source now, when its place in the text matters */
+  anchored?: { file: string; from: number };
 }
 
 function compare(expected: Expected): string[] {
@@ -58,6 +62,8 @@ function compare(expected: Expected): string[] {
   const large = [...log.matchAll(/Float too large for page by ([\d.]+)pt on input line (\d+)/g)]
     .find((m) => Number(m[2]) >= element.line && Number(m[2]) <= element.endLine);
   if (large) out.push(t('The figure is too tall for the page by {points} pt.', { points: large[1]! }));
+  // a move of the source is judged by its new neighbours instead
+  if (expected.anchored) return out;
   if (moved) out.push(t('LaTeX moved the figure from page {from} to page {to}.', { from: expected.page, to: page }));
   else if (expected.placement) out.push(t('The figure is still on page {page}.', { page }));
   if (moved || expected.placement) {
@@ -66,6 +72,39 @@ function compare(expected: Expected): string[] {
       : t('Floats go where they fit and where their placement options allow.'));
   }
   return out;
+}
+
+/** Whether the figure came out between the blocks it now stands between. */
+async function anchorKept(element: FigureElement): Promise<boolean | null> {
+  const doc = await openDocument(element.file, { activate: false });
+  const text = doc && getBuffer(doc.id)?.getText();
+  if (!text || !element.range) return null;
+  const { items, rects } = await positions(element.file, text, useLayout.getState().elements);
+  const own = items.findIndex((i) => i.block.contentFrom === element.range!.from);
+  const above = rects[own - 1]?.at(-1);
+  const below = rects[own + 1]?.[0];
+  if (own < 0 || (!above && !below)) return null;
+  const box = element.boxes[0]!;
+  return (!above || readsBefore(above, box)) && (!below || readsBefore(box, below));
+}
+
+/** Says what LaTeX made of the edit, and offers to insist where it moved the figure away. */
+async function report(expected: Expected): Promise<void> {
+  const { anchored } = expected;
+  const element = useLayout.getState().elements.find((e) => (anchored
+    ? e.file === anchored.file && e.range?.from === anchored.from : e.id === expected.id));
+  if (element) selectElement(element.id);
+  const notice = compare({ ...expected, id: element?.id ?? expected.id });
+  let offers: Offer[] = [];
+  const kept = anchored && element && !element.reason ? await anchorKept(element) : null;
+  if (kept) notice.push(t('The figure is where it was put.'));
+  if (kept === false) {
+    notice.push(t('LaTeX placed the figure away from its place in the text, on page {page}.', { page: element!.boxes[0]!.page }));
+    // h and H do nothing for a figure across both columns
+    const stronger = element!.env === 'figure' ? (['h!', 'H'] as const).filter((p) => p !== element!.placement) : [];
+    offers = [...stronger, 'barrier'];
+  }
+  useLayout.setState({ notice, offers });
 }
 
 async function rebuild(expected?: Expected): Promise<void> {
@@ -79,15 +118,13 @@ async function rebuild(expected?: Expected): Promise<void> {
   useLayout.setState({ failed: false });
   if (useBuild.getState().pdf?.rev === before) useLayout.setState({ loading: true });
   await loadLayout();
-  if (!expected) return;
-  if (useLayout.getState().elements.some((e) => e.id === expected.id)) selectElement(expected.id);
-  useLayout.setState({ notice: compare(expected) });
+  if (expected) await report(expected);
 }
 
 /** Runs one change at a time. */
 async function exclusive(run: () => Promise<void>): Promise<void> {
   if (useLayout.getState().busy || useBuild.getState().running) return;
-  useLayout.setState({ busy: true, notice: [] });
+  useLayout.setState({ busy: true, notice: [], offers: [], drag: null });
   try {
     await run();
   } catch (e) {
@@ -150,6 +187,62 @@ export function resizeFigure(element: FigureElement, graphic: number, x: number,
   x *= fit;
   return editFigure(element, (text) => resize(text, target, { x, y, width: box.width, height: box.height, widths: target.widths! }),
     { width: { graphic, points: box.width * x } });
+}
+
+/** Says when the move changes the order of figure numbers. */
+function numbering(text: string, element: FigureElement, gap: number): string | undefined {
+  if (element.caption === null) return undefined;
+  const { items, end } = bodyItems(text);
+  const to = items[gap]?.from ?? end;
+  const from = element.range!.from;
+  const count = sourceFigures(text).filter((f) => f.caption !== null && f.from !== from
+    && f.from >= Math.min(from, to) && f.from < Math.max(from, to)).length;
+  if (!count) return undefined;
+  return to < from
+    ? t('Figure numbers change: this figure now comes before {count} others. Text that names a number by hand needs a look; references stay correct.', { count })
+    : t('Figure numbers change: this figure now comes after {count} others. Text that names a number by hand needs a look; references stay correct.', { count });
+}
+
+/** Moves the figure's block into a gap of its file. */
+export function moveFigure(element: FigureElement, gap: number): Promise<void> {
+  return exclusive(async () => {
+    const anchored = { file: element.file, from: element.range!.from };
+    const expected: Expected = { ...expectation(element), anchored };
+    await change(new Map([[element.file, (text: string) => {
+      const plan = move(text, anchored.from, gap);
+      if (typeof plan === 'string') return plan;
+      expected.note = numbering(text, element, gap);
+      anchored.from = plan.figureFrom;
+      return plan.edits;
+    }]]), expected);
+  });
+}
+
+/** A stronger placement for a figure LaTeX moved away; `H` and the barrier add their package. */
+export function strengthen(element: FigureElement, offer: Offer): Promise<void> {
+  return exclusive(async () => {
+    const source = { ...element, ...element.range! };
+    const anchored = { file: element.file, from: source.from };
+    const own = (text: string): TextEdit[] => {
+      if (offer !== 'barrier') return setPlacement(text, source, offer) as TextEdit[];
+      const item = bodyItems(text).items.find((i) => i.block.contentFrom === source.from);
+      const eol = text.includes('\r\n') ? '\r\n' : '\n';
+      return item ? [{ from: item.to, to: item.to, insert: `${eol}\\FloatBarrier` }] : [];
+    };
+    const plan = new Map<string, (text: string) => Edits>([[element.file, own]]);
+    if (offer !== 'h!') {
+      const roots = [...await sourceTexts(['tex'])].filter(([, text]) => /^[^%\n]*\\begin\{document\}/m.test(text)).map(([p]) => p);
+      const root = roots.includes(element.file) ? element.file : roots.length === 1 ? roots[0]! : null;
+      if (!root) return say(t('The preamble to add the package to was not found.'));
+      plan.set(root, (text) => {
+        const added = ensurePackages(text, [offer === 'H' ? 'float' : 'placeins']);
+        if (root !== element.file) return added;
+        for (const e of added) if (e.from <= source.from) anchored.from += e.insert.length - (e.to - e.from);
+        return [...added, ...own(text)].sort((a, b) => a.from - b.from);
+      });
+    }
+    await change(plan, { ...expectation(element), placement: true, anchored });
+  });
 }
 
 /** Renames the figure's label and every reference to it in the project. */

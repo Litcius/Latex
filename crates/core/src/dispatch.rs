@@ -80,6 +80,11 @@ args!(Snap {
     id: String
 });
 args!(Recovery { project_id: String, path: String, text: String, base_rev: Option<String> });
+args!(Spans {
+    project_id: String,
+    path: String,
+    spans: Vec<(u32, u32)>
+});
 args!(Forward {
     project_id: String,
     path: String,
@@ -253,6 +258,10 @@ impl Core {
             "layoutMap" => {
                 let a: Id = parse(args)?;
                 out(self.layout_map(&a.project_id)?)
+            }
+            "layoutLines" => {
+                let a: Spans = parse(args)?;
+                out(self.layout_lines(&a.project_id, &a.path, &a.spans)?)
             }
             "synctexForward" => {
                 let a: Forward = parse(args)?;

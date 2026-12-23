@@ -101,3 +101,19 @@ the edit form. `src/features/layout/edit.ts` makes the source edits and `apply.t
   Placement `H` is offered only where the source already has it.
 * **Not covered.** Cropping and rotation are not edited. Undo in the source editor after a label
   rename undoes one file at a time.
+
+## Moving a figure (L2)
+
+`move.ts` takes the figure's block, with the comment lines above it and its claim markers, and the
+white space on both sides to another gap between the blocks of the same file. Nothing else changes
+and moving back gives the same file. A move is refused when the figure does not stand as a block of
+its own, a group, conditional or claim is open at either end, it would pass a setting, a definition
+the figure uses or an included file, or a paragraph would be split or joined. Moves to another file
+are not offered.
+
+`anchors.ts` lists the places next to a paragraph, heading, figure, table, equation or list whose
+output is known: figures from the layout pass, the rest from the SyncTeX lines that hold only that
+block's output (`layoutLines`). Headers, footers and column boxes are left out; a place without
+such a line is not offered. After compiling, the figure is compared with its new neighbours in
+reading order. Where LaTeX put it elsewhere, `[h!]`, `[H]` or `\FloatBarrier` are offered, each one
+undoable edit, the last two adding their package.

@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::Events;
 
-pub const OPERATIONS: [&str; 16] = [
+pub const OPERATIONS: [&str; 19] = [
     "researchStatus",
     "researchAllow",
     "researchArtifact",
@@ -31,6 +31,9 @@ pub const OPERATIONS: [&str; 16] = [
     "researchClaimRemove",
     "researchClaimReview",
     "researchAudit",
+    "researchSi",
+    "researchSiSave",
+    "researchSiGenerate",
 ];
 
 /// How far above a project its workspace may be.
@@ -534,6 +537,9 @@ impl Research {
             "researchClaimRemove" => self.impact(project, "claimRemove", args.clone()),
             "researchClaimReview" => self.impact(project, "claimReview", args.clone()),
             "researchAudit" => self.impact(project, "audit", args.clone()),
+            "researchSi" => self.supporting(project, "si", &args),
+            "researchSiSave" => self.supporting(project, "siSave", &args),
+            "researchSiGenerate" => self.supporting(project, "siGenerate", &args),
             _ => Err(CoreError::not_found(format!("unknown operation {name:?}"))),
         }
     }
@@ -684,6 +690,14 @@ impl Research {
         let mut result =
             litcius_impact::run(&bound.workspace, operation, &args).map_err(convert)?;
         add_project_paths(&mut result, found);
+        Ok(result)
+    }
+
+    /// Supporting Information (docs/architecture/supporting-information.md).
+    fn supporting(&self, id: &str, operation: &str, args: &Value) -> Result<Value> {
+        let bound = self.bind(id)?;
+        let mut result = litcius_si::run(&bound.workspace, operation, args).map_err(convert)?;
+        add_project_paths(&mut result, &bound.found);
         Ok(result)
     }
 
