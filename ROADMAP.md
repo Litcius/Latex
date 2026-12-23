@@ -18,6 +18,18 @@ Production deployment, websites, CI/CD and release automation are outside the sp
 | M8 | Supporting Information | Not started |
 | M9 | Publication snapshots, research diff, audit trail, reproducibility, validation | Not started (local snapshots and reference checks exist) |
 | M10 | Advanced statistics and signals, sweeps, uncertainty, diagrams, references, optional AI | Diagram builder, nomenclature and reference management exist; rest not started |
+
+PDF layout editor ([specification](docs/specification/pdf-layout-editor.md), [design](docs/architecture/layout-editor.md)):
+
+| Milestone | Scope | Status (2026-12-23) |
+| --- | --- | --- |
+| L0 | Source-to-PDF mapping, figure outlines and inspector, View and Layout Edit modes | Figures done on Linux (TeX Live 2023). Open: tables, equations and subfigure boxes; Windows, macOS, TeX Live 2026; IEEEtran, elsarticle, REVTeX |
+| L1 | Resizing, placement options, alignment, source edits, undo and redo | Not started |
+| L2 | Anchored drag and drop between blocks, compilation feedback | Not started |
+| L3 | Two-column and full-width figures, subfigure editing, guides, conflict detection | Not started |
+| L4 | Tables, equations, captions, text blocks | Not started |
+| L5 | Opt-in absolute positioning | Not started |
+| L6 | Research artifacts, Supporting Information, snapshots, performance, regression | Not started |
 | M11 | Cross-platform, performance, accessibility, security, offline, scale, sync tests, user docs | Partial: CI on three systems, unsigned installers; accessibility and Korean UI in progress |
 
 The end-to-end demonstration (specification section 34) grows with M3-M9 and must pass as a whole at the end of M9.

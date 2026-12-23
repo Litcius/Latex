@@ -1,0 +1,77 @@
+/** The Layout Edit mode of the PDF pane: what was found on the pages and what is selected. */
+import { create } from 'zustand';
+import { type FigureElement, figureElements } from '../features/layout/model';
+import { errorMessage } from '../platform/backend';
+import { backend } from '../platform/platform';
+import type { LayoutReason } from '../platform/types';
+import { findDoc, getBuffer } from './documents';
+import { projectId } from './project';
+
+interface LayoutState {
+  project: string;
+  mode: 'view' | 'edit';
+  loading: boolean;
+  /** why there are no usable positions */
+  reason: LayoutReason | 'error' | null;
+  error: string | null;
+  elements: FigureElement[];
+  /** compiled revision of each source file */
+  revs: Record<string, string>;
+  selected: string | null;
+  reveal: { page: number; y: number; nonce: number } | null;
+}
+
+const empty: LayoutState = {
+  project: '', mode: 'view', loading: false, reason: null, error: null, elements: [], revs: {}, selected: null, reveal: null,
+};
+
+export const useLayout = create<LayoutState>()(() => ({ ...empty }));
+
+export function setLayoutMode(mode: 'view' | 'edit'): void {
+  useLayout.setState({ mode, project: projectId() });
+}
+
+let latest = 0;
+
+export async function loadLayout(): Promise<void> {
+  const id = projectId();
+  const run = ++latest;
+  const done = (changes: Partial<LayoutState>) => {
+    if (run !== latest || id !== projectId()) return;
+    const elements = changes.elements ?? [];
+    const { selected } = useLayout.getState();
+    useLayout.setState({
+      loading: false, error: null, revs: {}, ...changes, elements,
+      selected: elements.some((e) => e.id === selected) ? selected : null,
+    });
+  };
+  useLayout.setState({ loading: true, project: id });
+  try {
+    const map = await backend().call('layoutMap', { projectId: id });
+    if (map.reason) return done({ reason: map.reason });
+    const texts = new Map<string, string>();
+    for (const file of new Set(map.floats.map((f) => f.file))) {
+      const doc = findDoc(file);
+      const open = doc && getBuffer(doc.id)?.getText();
+      // only the text that was compiled may be matched with the positions
+      if (doc && (doc.dirty || doc.rev !== map.files[file])) return done({ reason: 'stale' });
+      if (open !== undefined) texts.set(file, open);
+      else if (map.files[file]) {
+        const read = await backend().call('fsReadText', { projectId: id, path: file });
+        if (read.rev !== map.files[file]) return done({ reason: 'stale' });
+        texts.set(file, read.text);
+      }
+    }
+    done({ reason: null, elements: figureElements(map.floats, texts), revs: map.files });
+  } catch (e) {
+    done({ reason: 'error', error: errorMessage(e) });
+  }
+}
+
+let nonce = 0;
+
+/** Selects an element; `scroll` also brings it into view. */
+export function selectElement(id: string | null, scroll = false): void {
+  const box = scroll ? useLayout.getState().elements.find((e) => e.id === id)?.boxes[0] : undefined;
+  useLayout.setState({ selected: id, ...(box && { reveal: { page: box.page, y: box.y, nonce: ++nonce } }) });
+}

@@ -215,7 +215,7 @@ pub struct RecentProject {
     pub opened_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PdfRect {
     pub page: u32,
     pub x: f64,

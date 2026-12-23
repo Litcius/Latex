@@ -177,6 +177,29 @@ impl SyncTex {
         }
     }
 
+    /// Whether the pages of two builds are laid out alike: the same vertical
+    /// boxes, glue, kerns and other nodes at the same places. Horizontal boxes
+    /// are left out (the layout pass adds some of its own); 2 sp is allowed for
+    /// LaTeX's own 1 sp depth on full-width floats.
+    pub(crate) fn same_geometry(&self, other: &SyncTex) -> bool {
+        fn nodes(p: &Page) -> impl Iterator<Item = &Node> {
+            p.nodes.iter().filter(|n| n.kind != Kind::HBox)
+        }
+        let near = |a: i64, b: i64| a.abs_diff(b) <= 2;
+        self.pages.len() == other.pages.len()
+            && self.pages.iter().zip(&other.pages).all(|(a, b)| {
+                nodes(a).count() == nodes(b).count()
+                    && nodes(a).zip(nodes(b)).all(|(x, y)| {
+                        x.kind == y.kind
+                            && near(x.h, y.h)
+                            && near(x.v, y.v)
+                            && near(x.width, y.width)
+                            && near(x.height, y.height)
+                            && near(x.depth, y.depth)
+                    })
+            })
+    }
+
     pub fn forward(&self, root: &Path, path: &str, line: u32) -> Vec<PdfRect> {
         let tags: HashSet<u32> = self
             .project_inputs(root)

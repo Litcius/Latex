@@ -1,0 +1,139 @@
+% Added by Litcius to a private second pass only; never part of a project.
+% It records where figures land with \pdfsavepos and deferred writes, which
+% take no space, so the pages are those of the normal build.
+\expandafter\ifx\csname AddToHook\endcsname\relax\else
+\makeatletter
+\ExplSyntaxOn
+\iow_new:N \g__litc_out
+\int_new:N \g__litc_int
+\tl_new:N \l__litc_id_tl
+\tl_set:Nn \l__litc_id_tl { 0 }
+\tl_new:N \l__litc_flag_tl
+\box_new:N \l__litc_box
+\iow_open:Nn \g__litc_out { \c_sys_jobname_str .litcbox }
+\cs_new:Npn \__litc_file:
+  { \cs_if_exist:NT \CurrentFilePath { \CurrentFilePath / } \cs_if_exist:NT \CurrentFile { \CurrentFile } }
+\cs_new_protected:Npn \__litc_now:n #1
+  { \iow_now:Nx \g__litc_out { litc1 | #1 } }
+% the size of the output page, under the name each engine has for it
+\cs_if_exist:NTF \pageheight
+  { \cs_new:Npn \__litc_pagesize: { \dim_to_decimal_in_sp:n { \pagewidth } | \dim_to_decimal_in_sp:n { \pageheight } } }
+  { \cs_new:Npn \__litc_pagesize: { \dim_to_decimal_in_sp:n { \pdfpagewidth } | \dim_to_decimal_in_sp:n { \pdfpageheight } } }
+% #1 is expanded here, the position when the page is shipped out
+\cs_new_protected:Npn \__litc_mark:nn #1#2
+  {
+    \tex_savepos:D
+    \use:x
+      {
+        \iow_shipout_x:Nn \exp_not:N \g__litc_out
+          {
+            litc1 | #1
+            | \exp_not:N \int_use:N \exp_not:N \ReadonlyShipoutCounter
+            | \exp_not:N \int_use:N \exp_not:N \tex_lastxpos:D
+            | \exp_not:N \int_use:N \exp_not:N \tex_lastypos:D
+            | \__litc_pagesize:
+            | \int_use:N \tex_mag:D
+            #2
+          }
+      }
+  }
+\cs_new:Npn \__litc_dims:N #1
+  { | \dim_to_decimal_in_sp:n { \box_wd:N #1 } | \dim_to_decimal_in_sp:n { \box_ht:N #1 } | \dim_to_decimal_in_sp:n { \box_dp:N #1 } }
+\cs_new_protected:Npn \__litc_begin:n #1
+  {
+    \int_gincr:N \g__litc_int
+    \tl_set:Nx \l__litc_id_tl { \int_use:N \g__litc_int }
+    \__litc_now:n { b | \l__litc_id_tl | #1 | \int_use:N \tex_inputlineno:D | \__litc_file: }
+  }
+\cs_new_protected:Npn \__litc_end:
+  { \__litc_now:n { e | \l__litc_id_tl | \int_use:N \tex_inputlineno:D } }
+% the finished float box becomes an hbox of the same size with a mark before it
+\cs_new_protected:Npn \__litc_float:
+  {
+    \str_if_eq:VnF \l__litc_id_tl { 0 }
+      {
+        \hbox_set:Nn \l__litc_box
+          {
+            \exp_args:Nx \__litc_mark:nn { f | \l__litc_id_tl }
+              { \__litc_dims:N \@currbox | \l__litc_flag_tl }
+            \box \@currbox
+          }
+        \tex_global:D \tex_setbox:D \@currbox \tex_box:D \l__litc_box
+      }
+  }
+\cs_new_protected:Npn \__litc_graphic:nn #1#2
+  {
+    \hbox_set:Nn \l__litc_box {#2}
+    \hbox:n
+      {
+        \use:x
+          {
+            \exp_not:N \__litc_mark:nn { g | \l__litc_id_tl }
+              {
+                \__litc_dims:N \l__litc_box | \l__litc_flag_tl
+                | \int_use:N \tex_inputlineno:D | \__litc_file: | \tl_to_str:n {#1}
+              }
+          }
+        \box_use:N \l__litc_box
+      }
+  }
+\cs_new_protected:Npn \__litc_caption:n #1
+  {
+    \use:x
+      {
+        \exp_not:N \__litc_mark:nn { #1 | \l__litc_id_tl }
+          {
+            | \cs_if_exist:NTF \@captype { \@captype } { }
+            | \dim_to_decimal_in_sp:n { \linewidth }
+            | \dim_to_decimal_in_sp:n { \box_ht:N \strutbox }
+            | \dim_to_decimal_in_sp:n { \box_dp:N \strutbox }
+          }
+      }
+  }
+\AddToHook { env/figure/begin } { \__litc_begin:n { figure } }
+\AddToHook { env/figure*/begin } { \__litc_begin:n { figure* } }
+\AddToHook { env/figure/end } { \__litc_end: }
+\AddToHook { env/figure*/end } { \__litc_end: }
+\AddToHook { env/landscape/begin } { \tl_set:Nn \l__litc_flag_tl { rotated } }
+\cs_new_protected:Npn \__litc_patch:
+  {
+    \cs_if_exist:NT \@largefloatcheck
+      {
+        \cs_new_eq:NN \__litc_largefloat: \@largefloatcheck
+        \cs_set_protected:Npn \@largefloatcheck { \__litc_largefloat: \__litc_float: }
+      }
+    % [H] of the float package puts the box down without the check above
+    \cs_if_exist:NT \float@endH
+      {
+        \cs_new_eq:NN \__litc_endfloatbox: \@endfloatbox
+        \cs_set_protected:Npn \@endfloatbox
+          {
+            \__litc_endfloatbox:
+            \exp_args:Nc \cs_if_eq:NNT { end \@captype } \float@endH
+              { \legacy_if:nF { @flstyle } { \__litc_float: } }
+          }
+      }
+    % every form of \includegraphics, beamer's included, ends up here
+    \@ifpackageloaded{graphicx}
+      {
+        \cs_new_eq:NN \__litc_ginii: \Gin@ii
+        \cs_set_protected:Npn \Gin@ii [##1] ##2
+          {
+            \str_if_eq:nnTF {##2} { [ }
+              { \__litc_ginii: [{##1}] {##2} }
+              { \__litc_graphic:nn {##2} { \__litc_ginii: [{##1}] {##2} } }
+          }
+      }
+      { }
+    \cs_if_exist:NT \@caption
+      {
+        \cs_new_eq:NN \__litc_caption_orig \@caption
+        \long\def\@caption##1[##2]##3
+          { \__litc_caption_orig{##1}[{##2}]{\__litc_caption:n{cs}##3\__litc_caption:n{ce}} }
+      }
+  }
+\AddToHook { begindocument/end } { \__litc_patch: }
+\ExplSyntaxOff
+\makeatother
+\fi
+\relax

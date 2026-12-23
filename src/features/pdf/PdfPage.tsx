@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { SyncRect } from '../../platform/types';
 import { type PDFDocumentProxy, TextLayer } from './pdfjs';
 import { t } from '../../i18n';
@@ -31,7 +31,7 @@ function matchRects(layer: TextLayer, host: HTMLElement, start: number, length: 
   return [];
 }
 
-export const PdfPage = memo(function PdfPage({ doc, number, scale, top, width, height, matches, queryLength, current, highlight, onLink }: {
+export const PdfPage = memo(function PdfPage({ doc, number, scale, top, width, height, matches, queryLength, current, highlight, onLink, children }: {
   doc: PDFDocumentProxy;
   number: number;
   scale: number;
@@ -44,6 +44,8 @@ export const PdfPage = memo(function PdfPage({ doc, number, scale, top, width, h
   current: number | null;
   highlight: SyncRect[];
   onLink: (link: PdfLink) => void;
+  /** drawn above the page, in its coordinates */
+  children?: ReactNode;
 }) {
   const canvasHost = useRef<HTMLDivElement>(null);
   const textHost = useRef<HTMLDivElement>(null);
@@ -134,6 +136,7 @@ export const PdfPage = memo(function PdfPage({ doc, number, scale, top, width, h
           }}
         />
       ))}
+      {children}
     </div>
   );
 });

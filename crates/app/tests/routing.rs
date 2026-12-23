@@ -4,7 +4,7 @@ use litcius_core::{Core, CoreOptions};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const CORE: [&str; 35] = [
+const CORE: [&str; 36] = [
     "buildStandalone",
     "projectOpen",
     "projectCreate",
@@ -40,6 +40,7 @@ const CORE: [&str; 35] = [
     "buildClean",
     "synctexForward",
     "synctexInverse",
+    "layoutMap",
 ];
 
 struct NoTokens;

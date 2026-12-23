@@ -15,6 +15,7 @@ entries, file names and `.litcius/project.json`.
 | LuaLaTeX has a Lua runtime with file access | Requires trust |
 | ZIP traversal, symlinks, bombs | Entry validation, links skipped, size and count limits |
 | Path traversal through IPC | Every path is relative, normalized and checked after resolving links |
+| Layout Edit mode compiles a second time | Same restrictions as a build, never shell escape, no Biber or other tools; the positions it writes are read as untrusted input and the source to edit comes from the project's own parsed files |
 | Runaway compiler | Timeout and cancellation kill the whole process tree |
 | Links in an opened folder that lead outside it | Untrusted builds are refused and the links listed |
 | Build directory pointing at user files | Must be empty or already used by Litcius; clean deletes only compiler output |

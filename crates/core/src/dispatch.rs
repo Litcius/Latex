@@ -242,6 +242,10 @@ impl Core {
                 let a: Id = parse(args)?;
                 out(self.build_clean(&a.project_id)?)
             }
+            "layoutMap" => {
+                let a: Id = parse(args)?;
+                out(self.layout_map(&a.project_id)?)
+            }
             "synctexForward" => {
                 let a: Forward = parse(args)?;
                 out(self.synctex_forward(&a.project_id, &a.path, a.line)?)

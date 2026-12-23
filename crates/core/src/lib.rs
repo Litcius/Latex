@@ -6,6 +6,7 @@ mod dispatch;
 pub mod error;
 pub mod event;
 pub mod fsops;
+pub mod layout;
 pub mod logparse;
 pub mod origin;
 mod outputs;
@@ -66,6 +67,8 @@ struct Project {
     write_lock: Mutex<()>,
     build_lock: Mutex<()>,
     cancel: Mutex<Arc<AtomicBool>>,
+    /// Stops a layout pass; a build takes precedence over it.
+    layout: Mutex<Arc<AtomicBool>>,
     _watch: Option<watch::WatchHandle>,
 }
 
@@ -194,6 +197,7 @@ impl Core {
                     write_lock: Mutex::new(()),
                     build_lock: Mutex::new(()),
                     cancel: Mutex::new(Arc::default()),
+                    layout: Mutex::new(Arc::default()),
                 })
             })
             .clone();
@@ -570,6 +574,7 @@ impl Core {
         let p = self.project(id)?;
         let token = Arc::new(AtomicBool::new(false));
         std::mem::replace(&mut *lock(&p.cancel), token.clone()).store(true, Ordering::SeqCst);
+        lock(&p.layout).store(true, Ordering::SeqCst);
         let _running = lock(&p.build_lock);
         let keep_dir = self.keep_dir(&p);
         let build_id = build::new_build_id();
@@ -584,7 +589,8 @@ impl Core {
                 chunk: chunk.to_string(),
             })
         };
-        build::run(&build::BuildRequest {
+        let sources = layout::source_revs(&p.root, &config);
+        let result = build::run(&build::BuildRequest {
             root: &p.root,
             config: &config,
             trusted: self.store.is_trusted(&p.root.to_string_lossy()),
@@ -593,11 +599,36 @@ impl Core {
             build_id: build_id.clone(),
             cancel: &token,
             on_output: &output,
+        })?;
+        if result.status == BuildStatus::Success {
+            layout::keep(&p.root, &config, &keep_dir, sources);
+        }
+        Ok(result)
+    }
+
+    /// Where the figures of the last build are; compiles once more for it.
+    pub fn layout_map(&self, id: &str) -> Result<layout::LayoutMap> {
+        let p = self.project(id)?;
+        let token = Arc::new(AtomicBool::new(false));
+        std::mem::replace(&mut *lock(&p.layout), token.clone()).store(true, Ordering::SeqCst);
+        let _running = lock(&p.build_lock);
+        let config = config::load(&p.root);
+        layout::map(&build::BuildRequest {
+            root: &p.root,
+            config: &config,
+            trusted: self.store.is_trusted(&p.root.to_string_lossy()),
+            own: self.ownership(&p.root),
+            keep_dir: &self.keep_dir(&p),
+            build_id: build::new_build_id(),
+            cancel: &token,
+            on_output: &|_| {},
         })
     }
 
     pub fn build_cancel(&self, id: &str) -> Result<()> {
-        lock(&self.project(id)?.cancel).store(true, Ordering::SeqCst);
+        let p = self.project(id)?;
+        lock(&p.cancel).store(true, Ordering::SeqCst);
+        lock(&p.layout).store(true, Ordering::SeqCst);
         Ok(())
     }
 
@@ -734,6 +765,7 @@ impl Core {
     pub fn build_clean(&self, id: &str) -> Result<()> {
         let p = self.project(id)?;
         lock(&p.cancel).store(true, Ordering::SeqCst);
+        lock(&p.layout).store(true, Ordering::SeqCst);
         let _running = lock(&p.build_lock);
         let keep_dir = self.keep_dir(&p);
         build::clean(&p.root, &config::load(&p.root), &self.generated(&p))?;

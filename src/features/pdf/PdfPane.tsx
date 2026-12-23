@@ -1,5 +1,9 @@
 import { errorMessage } from '../../platform/backend';
 import { compile, useBuild } from '../../state/build';
+import { setLayoutMode, useLayout } from '../../state/layout';
+import { projectId } from '../../state/project';
+import { PageOverlay } from '../layout/Overlay';
+import { LayoutPanel } from '../layout/Panel';
 import { provenanceAtPage } from '../../state/provenance';
 import { syncForward, syncInverse, useSync } from '../../state/synctex';
 import { useUi } from '../../state/ui';
@@ -14,6 +18,9 @@ export function PdfPane() {
   const stale = useBuild((s) => s.stale);
   const running = useBuild((s) => s.running);
   const { rects, nonce } = useSync();
+  const layoutProject = useLayout((s) => s.project);
+  const reveal = useLayout((s) => s.reveal);
+  const editing = useLayout((s) => s.mode === 'edit') && layoutProject === projectId();
 
   return (
     <section className="pdf-pane" aria-label={t('PDF preview')}>
@@ -27,8 +34,14 @@ export function PdfPane() {
           data={pdf.data} highlight={rects} highlightNonce={nonce}
           onInverse={(page, x, y) => void syncInverse(page, x, y)}
           onProvenance={(page, x, y) => void provenanceAtPage(page, x, y)}
+          overlay={editing ? (page, scale) => <PageOverlay page={page} scale={scale} /> : undefined}
+          reveal={editing ? reveal : null}
           actions={(
             <>
+              <span className="layout-mode" role="group" aria-label={t('PDF mode')}>
+                <Button aria-pressed={!editing} onClick={() => setLayoutMode('view')}>{t('View|mode')}</Button>
+                <Button aria-pressed={editing} onClick={() => setLayoutMode('edit')}>{t('Layout edit')}</Button>
+              </span>
               <IconButton icon="syncForward" label={t('Show cursor position in PDF')} onClick={() => void syncForward()} />
               <IconButton
                 icon="print" label={t('Print')}
@@ -45,6 +58,7 @@ export function PdfPane() {
           <Button tone="primary" icon="play" disabled={running} onClick={() => void compile()}>{t('Compile document')}</Button>
         </div>
       )}
+      {pdf && editing && <LayoutPanel />}
     </section>
   );
 }

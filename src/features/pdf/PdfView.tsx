@@ -27,7 +27,7 @@ function OutlineList({ nodes, go }: { nodes: OutlineNode[]; go: (dest: unknown) 
   );
 }
 
-export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProvenance, actions }: {
+export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProvenance, actions, overlay, reveal }: {
   data: Uint8Array<ArrayBuffer>;
   highlight?: SyncRect[];
   highlightNonce?: number;
@@ -35,6 +35,10 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProv
   /** offered in the context menu of a page */
   onProvenance?: (page: number, x: number, y: number) => void;
   actions?: ReactNode;
+  /** content over each page, for the Layout Edit mode */
+  overlay?: (page: number, scale: number) => ReactNode;
+  /** scrolls there when `nonce` changes */
+  reveal?: { page: number; y: number; nonce: number } | null;
 }) {
   const { pdf, error } = usePdfDocument(data);
   const scroller = useRef<HTMLDivElement>(null);
@@ -81,6 +85,12 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProv
     // Scroll only when a new forward search arrives or the document first appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [highlightNonce, pdf !== null]);
+
+  useEffect(() => {
+    if (reveal && pdf) scrollTo(reveal.page, Math.max(0, reveal.y * scale - box.height / 3));
+    // Only a new request scrolls.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal?.nonce]);
 
   const [visibleSync, setVisibleSync] = useState<SyncRect[]>([]);
   useEffect(() => {
@@ -239,7 +249,9 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProv
                   matches={matches.filter((m) => m.page === number).map((m) => m.index).join(',')}
                   queryLength={query.length} current={match?.page === number ? match.index : null}
                   highlight={visibleSync.filter((r) => r.page === number)} onLink={onLink}
-                />
+                >
+                  {overlay?.(number, scale)}
+                </PdfPage>
               );
             })}
           </div>

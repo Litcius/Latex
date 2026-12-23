@@ -769,6 +769,72 @@ pub fn run(req: &BuildRequest) -> Result<BuildResult> {
     })
 }
 
+pub(crate) struct Pass {
+    pub end: End,
+    pub stem: String,
+}
+
+/// One engine run of the root document into `out_dir`, with `first` read
+/// before it, under the rules of an untrusted build and never with shell
+/// escape. `None` for Tectonic, which cannot take `first`.
+pub(crate) fn single_pass(req: &BuildRequest, out_dir: &str, first: &str) -> Result<Option<Pass>> {
+    let (root, config) = (req.root, req.config);
+    if !req.trusted {
+        check_links(root, config)?;
+    }
+    let document = root_document(root, config)?;
+    let engine = crate::rootdoc::program_of(&crate::paths::resolve(root, &document)?)
+        .unwrap_or(config.engine);
+    if engine == Engine::Tectonic {
+        return Ok(None);
+    }
+    if !req.trusted && engine == Engine::Lualatex {
+        return Err(refusal(req, "lua", "trust this project to use lualatex"));
+    }
+    let engine_path = require(engine.name())?;
+    if let Some((reason, message)) = unconfined(&engine_path, is_miktex(&engine_path), req.trusted)
+    {
+        // as in `run`: the user's own project, with Litcius' own build folder
+        let own =
+            req.own == Ownership::Own && crate::config::is_private_build_dir(&config.build_dir);
+        if !(req.trusted || own) {
+            return Err(refusal(req, reason, message));
+        }
+    }
+    let stem = Path::new(&document)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut path_dirs: Vec<PathBuf> = engine_path
+        .parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .collect();
+    path_dirs.extend(crate::toolchain::search_dirs());
+    let mut runner = Runner {
+        req,
+        path_env: std::env::join_paths(path_dirs)
+            .map_err(|e| CoreError::invalid_input(format!("unusable PATH: {e}")))?,
+        deadline: Instant::now() + Duration::from_secs(config.timeout_secs),
+        output: String::new(),
+        commands: Vec::new(),
+    };
+    let mut args = strings(&[
+        "-synctex=1",
+        "-interaction=nonstopmode",
+        "-file-line-error",
+        "-no-shell-escape",
+    ]);
+    args.push(format!("-output-directory={out_dir}"));
+    args.push(format!("-jobname={stem}"));
+    if req.trusted {
+        args.extend(config.extra_args.clone());
+    }
+    args.push(format!("\\input{{{first}}}\\input{{./{document}}}"));
+    let end = runner.run(&engine_path, &args, root, &[])?;
+    Ok(Some(Pass { end, stem }))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
