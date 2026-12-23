@@ -24,10 +24,11 @@
 
 ## License
 
-**GPL-3.0-only** for the whole repository (owner, 2026-12-23), text in [LICENSE](../../LICENSE).
+**GPL-3.0-only** (owner, 2026-12-23), text in [LICENSE](../../LICENSE), except `templates/`, which is
+**MIT** ([text](../../templates/LICENSE)) because it is copied into users' documents.
 Anyone who distributes a changed Litcius must publish its source under the same license.
 The libraries the applications contain are under licenses that may be combined with it (checked
 2026-12-23 from the Cargo, npm and Python package metadata).
 
-Open: `templates/` is copied into users' documents and `protocol/` is meant for other programs. Both
-would suit a permissive license; until the owner decides, they are GPL-3.0-only as well.
+Open: `protocol/` is meant for other programs and would suit a permissive license; until the owner
+decides, it is GPL-3.0-only as well.
