@@ -145,6 +145,12 @@ fn fits_tests_tables_and_figures() {
     host.run("analysisPublishFigure", at(figure.clone()));
     let csv = std::fs::read_to_string(root.join("results/figures/decay-figure.csv")).unwrap();
     assert!(csv.lines().count() == 7, "{csv}");
+    // The plotted data is accounted for by the figure's recorded job.
+    let ready = host.run("analysisValidate", at(json!({})));
+    assert!(
+        !ready["issues"].to_string().contains("decay-figure-data"),
+        "{ready}"
+    );
     document += "\\includegraphics{results/figures/decay-figure.pdf}\n\\end{document}\n";
     let mut named = figure.clone();
     named["config"]["font"] = json!({ "file": "/etc/passwd" });

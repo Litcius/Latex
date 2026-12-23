@@ -197,11 +197,10 @@ pub(crate) fn validate(workspace: &ws::Workspace) -> ws::Result<Value> {
             issues.artifact("warning", "noProvenance", id, message);
         }
         let configuration = m.generation.as_ref().and_then(|g| g.configuration.as_ref());
-        // Macro files repeat a values file and carry no method of their own.
-        if produced
-            && result
-            && !m.path.ends_with(".tex")
-            && configuration.and_then(|c| c.get("method")).is_none()
+        // A recorded job holds the parameters of every file it made, such as a
+        // figure's plotted data. Macro files repeat a values file.
+        let accounted = |c: &ws::Extra| c.contains_key("method") || c.contains_key("job");
+        if produced && result && !m.path.ends_with(".tex") && !configuration.is_some_and(accounted)
         {
             let message = format!("the method and parameters of {id} are not recorded");
             issues.artifact("warning", "noParameters", id, message);
