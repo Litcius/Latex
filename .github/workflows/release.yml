@@ -1,5 +1,5 @@
-# Puts the installers of a finished Installers run in a draft prerelease, without
-# building again. The notes are docs/releases/<tag>.md; a person publishes it.
+# Adds the installers of a finished Installers run to a release that a person has
+# created for the same commit. Nothing is built again. Started by hand.
 name: Release
 on:
   workflow_dispatch:
@@ -8,13 +8,13 @@ on:
         description: ID of the Installers run
         required: true
       tag:
-        description: Tag to create, for example v0.1.0-beta.1
+        description: Tag of the release, for example v0.1.0-beta.1
         required: true
 permissions:
   contents: write
   actions: read
 jobs:
-  draft:
+  attach:
     runs-on: [self-hosted, Linux]
     timeout-minutes: 20
     steps:
@@ -43,15 +43,15 @@ jobs:
             if (!assets.length || new Set(assets.map((a) => a.name)).size !== assets.length) throw new Error('missing or clashing files');
             const sum = (d) => crypto.createHash('sha256').update(d).digest('hex');
             assets.push({ name: 'SHA256SUMS', data: Buffer.from(assets.map((a) => `${sum(a.data)}  ${a.name}\n`).join('')) });
+            const release = (await github.rest.repos.listReleases({ ...context.repo, per_page: 50 })).data
+              .find((r) => r.tag_name === TAG);
+            if (!release) throw new Error(`create the release ${TAG} first`);
             const { data: run } = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: Number(RUN) });
-            const { data: release } = await github.rest.repos.createRelease({
-              ...context.repo, tag_name: TAG, target_commitish: run.head_sha, name: `Litcius ${TAG.slice(1)}`,
-              body: fs.readFileSync(`docs/releases/${TAG}.md`, 'utf8'), draft: true, prerelease: true,
-            });
+            if (run.head_sha !== release.target_commitish) throw new Error('the release is for another commit than the run');
             for (const a of assets) {
               await github.rest.repos.uploadReleaseAsset({ ...context.repo, release_id: release.id, name: a.name, data: a.data });
               core.info(`${a.name} ${a.data.length}`);
             }
-            core.info(`draft ${release.id}`);
+            core.info(release.html_url);
       - if: always()
         run: rm -rf "$RUNNER_TEMP/installers"
