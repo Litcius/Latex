@@ -136,11 +136,12 @@ published result, brings back the settings it was made with.
   application says which characters it cannot draw. A font file cannot be named.
   pgfplots output with Hangul needs XeLaTeX or LuaLaTeX with `kotex`.
 - **Units**: only a fixed set is converted (length, mass, time, temperature,
-  pressure, force, energy, speed, angle, frequency). A units row with a unit
-  outside it, such as `V`, is not recognised by itself: set **Second row holds
-  units** to *Yes*.
-- **Size**: at most 1,000,000 rows and 2,000,000 cells in a dataset, and 200,000
-  points in a figure.
+  pressure, force, energy, speed, angle, frequency). If a units row is not
+  recognised, set **Second row holds units** to *Yes*.
+- **Size**: above 1,000,000 rows or 2,000,000 cells you are told the size and the
+  memory it needs, and asked before the file is opened. Above 10,000,000 cells it
+  cannot be opened. A figure holds at most 200,000 points;
+  for more scatter points choose **Density of points**, which counts them in bins.
 - **Previous values** come from one kept generation on this computer. They are not
   in Git. When they are gone, the application says so and shows no difference.
 - The impact view finds what the manuscript includes and cites. A number you typed

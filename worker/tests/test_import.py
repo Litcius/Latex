@@ -179,3 +179,23 @@ def test_several_sheets_are_mentioned(worker):
     book.save(path)
     out = worker("import.preview", path=str(path))
     assert "import.sheet" in codes(out) and out["sheets"] == ["Sheet", "second"]
+
+
+@pytest.mark.parametrize("units", ["V,A,W", "kV,mA,MW", "\u03a9,\u00b0C,s", "mV,W/m^2,K"])
+def test_si_symbols_mark_a_units_row(worker, units):
+    out = worker("import.preview", path=worker.file(f"voltage,current,power\n{units}\n1,2,3\n4,5,6\n"))
+    assert out["options"]["unitsRow"] is True and out["rows"] == 2
+    assert [c.get("unit") for c in out["columns"]] == units.split(",")
+
+
+@pytest.mark.parametrize("content", [
+    "group,grade\nA,V\nB,W\nC,A\n",
+    "subject,score\nA,-\nB,3\nC,4\n",
+    "site,state,value\nV,MA,\nW,NY,3\nA,CA,4\n",
+    "phase,reading\nA,5\nB,6\nC,7\n",
+    "id,type\ns,m\ng,K\nN,J\n",
+])
+def test_one_letter_text_is_not_a_units_row(worker, content):
+    out = worker("import.preview", path=worker.file(content))
+    assert out["options"]["unitsRow"] is False
+    assert out["rows"] == 3

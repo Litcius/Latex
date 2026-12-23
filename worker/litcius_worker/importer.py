@@ -10,8 +10,9 @@ from array import array
 from . import texts
 from .errors import WorkerError
 from .units import TABLE as UNITS
-from .table import (INFINITY_RE, INTEGER_RE, MAX_CELLS, MAX_COLUMNS, MAX_ROWS, NUMBER_RE, TYPES,
-                    Column, Table, check_size, has_leading_zero, is_number, parse_cell)
+from .units import is_symbol
+from .table import (INFINITY_RE, INTEGER_RE, MAX_COLUMNS, NUMBER_RE, TYPES,
+                    Column, Table, check_size, fits, has_leading_zero, is_number, parse_cell)
 
 DEFAULT_MISSING = ["", "NA", "N/A", "NaN", "nan", "NULL", "null"]
 SENTINELS = {"-", "--", "?", "-999", "-9999", "#N/A", "n/a", "none", "None", "."}
@@ -235,11 +236,15 @@ def detect_header(rows, decimal, missing):
         tokens = [r[j] for r in body[start:] if j < len(r) and r[j] not in missing]
         return bool(tokens) and all(numeric(t) for t in tokens)
 
-    def unit_like(token):
-        return token in missing or token in ("-", "%") or token in UNITS \
-            or bool(re.fullmatch(r"\(.{0,40}\)|\[.{0,40}\]", token))
+    def unit_like(j, token):
+        if token in missing or token in ("-", "%") or re.fullmatch(r"\(.{0,40}\)|\[.{0,40}\]", token):
+            return True
+        if token in UNITS and len(token) > 1:
+            return True
+        # "A", "V" or "MA" is as likely a value of a text column: a unit only over numbers.
+        return (token in UNITS or is_symbol(token)) and column_numeric(j, 1)
 
-    units = len(body) > 1 and all(unit_like(t) for t in body[0]) and any(
+    units = len(body) > 1 and all(unit_like(j, t) for j, t in enumerate(body[0])) and any(
         t not in missing and column_numeric(j, 1) for j, t in enumerate(body[0]))
     if units:
         return True, True, issue("import.units_row", option="unitsRow")
@@ -299,7 +304,7 @@ class Body:
 def build_table(header, body, options, issues, ctx, unit_row=None):
     """body: a Body whose tokens are str or None. It is consumed."""
     width, count, lines = len(header), len(body.lines), body.lines
-    check_size(count, width)
+    check_size(count, width, ctx.accept_cells, confirmable=True)
     names = unique_names(header, issues)
     missing = set(options.get("missingValues", DEFAULT_MISSING))
     decimal = options.get("decimal", ".")
@@ -362,7 +367,7 @@ def build_table(header, body, options, issues, ctx, unit_row=None):
 def regular_rows(records_iter, header, options, issues, ctx):
     """Apply the bad-row rule; returns (header fields, units fields, Body)."""
     names = units = body = None
-    bad, blank, width, cells = [], 0, None, 0
+    bad, blank, width, rows = [], 0, None, 0
     for number, fields in records_iter:
         if not fields:
             blank += 1
@@ -381,12 +386,17 @@ def regular_rows(records_iter, header, options, issues, ctx):
         if len(fields) != width:
             bad.append({"line": number, "fields": len(fields)})
             continue
-        body.add(number, fields)
-        cells += width
-        if len(body.lines) > MAX_ROWS or cells > MAX_CELLS:
-            check_size(len(body.lines), width)
+        rows += 1
+        if body is None:
+            continue
+        if fits(rows, width, ctx.accept_cells):
+            body.add(number, fields)
+        else:
+            body = None  # too large: give the memory back and only count, to report the true size
     if width is None:
         raise WorkerError("import.empty", "The file contains no data.")
+    if body is None:
+        check_size(rows, width, ctx.accept_cells, confirmable=True)
     if bad:
         details = {"expectedFields": width, "count": len(bad), "rows": bad[:MAX_ISSUE_ROWS]}
         if options.get("badRows", "error") != "exclude":
@@ -485,7 +495,7 @@ def read_json(data, given, ctx):
 
     if isinstance(doc, list) and doc and all(isinstance(r, dict) for r in doc):
         names = list(dict.fromkeys(k for r in doc for k in r))
-        check_size(len(doc), len(names))
+        check_size(len(doc), len(names), ctx.accept_cells, confirmable=True)
         body = Body(len(names))
         for i, r in enumerate(doc, 1):
             body.add(i, [cell(r.get(n)) for n in names])
@@ -494,7 +504,7 @@ def read_json(data, given, ctx):
         lengths = {len(v) for v in doc.values()}
         if len(lengths) != 1:
             raise WorkerError("import.bad_rows", "The arrays have different lengths.")
-        check_size(lengths.pop(), len(names))
+        check_size(lengths.pop(), len(names), ctx.accept_cells, confirmable=True)
         body = Body(len(names))
         for i, row in enumerate(zip(*doc.values(), strict=True), 1):
             body.add(i, [cell(v) for v in row])

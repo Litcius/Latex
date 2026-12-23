@@ -8,12 +8,15 @@ from decimal import Context as DecimalContext
 from decimal import Decimal
 from itertools import repeat
 
+from . import memory
 from .errors import WorkerError
 
 TYPES = ("number", "integer", "boolean", "text")
 MAX_ROWS = 1_000_000
 MAX_COLUMNS = 2_000
 MAX_CELLS = 2_000_000
+# A larger table is opened only when the host says the user accepted its size.
+HARD_MAX_CELLS = 10_000_000
 
 # Data values are treated as the decimal numbers they were written as.
 DEC = DecimalContext(prec=60)
@@ -171,17 +174,35 @@ class Table:
     def take(self, indices):
         return Table([c.take(indices) for c in self.columns], [self.row_ids[i] for i in indices])
 
-    def check_size(self):
-        check_size(self.rows, len(self.columns))
+    def check_size(self, accept=0):
+        check_size(self.rows, len(self.columns), accept)
 
     def copy(self):
         return Table(list(self.columns), list(self.row_ids))
 
 
-def check_size(rows, columns):
-    if rows > MAX_ROWS or columns > MAX_COLUMNS or rows * columns > MAX_CELLS:
-        raise WorkerError("limit.table", f"Table of {rows} rows and {columns} columns is too large.",
-                          {"maxRows": MAX_ROWS, "maxColumns": MAX_COLUMNS, "maxCells": MAX_CELLS})
+def is_large(rows, columns):
+    return rows > MAX_ROWS or rows * columns > MAX_CELLS
+
+
+def fits(rows, columns, accept=0):
+    """Whether a table may be held; accept is the number of cells the user agreed to."""
+    return columns <= MAX_COLUMNS and (
+        not is_large(rows, columns) or rows * columns <= min(accept, HARD_MAX_CELLS))
+
+
+def check_size(rows, columns, accept=0, confirmable=False):
+    """confirmable: the caller takes 'acceptCells', so say what the user has to decide."""
+    if fits(rows, columns, accept):
+        return
+    details = {"maxRows": MAX_ROWS, "maxColumns": MAX_COLUMNS, "maxCells": MAX_CELLS}
+    if confirmable and columns <= MAX_COLUMNS:
+        available, total = memory.physical()
+        details.update(rows=rows, columns=columns, cells=rows * columns, hardMaxCells=HARD_MAX_CELLS,
+                       confirmable=rows * columns <= HARD_MAX_CELLS,
+                       estimatedMemoryBytes=memory.estimate(rows * columns),
+                       availableMemoryBytes=available, totalMemoryBytes=total)
+    raise WorkerError("limit.table", f"Table of {rows} rows and {columns} columns is too large.", details)
 
 
 def _quote(text):

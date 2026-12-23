@@ -31,6 +31,22 @@ TABLE.update({
 })
 
 
+# Symbols that mark a units row although no conversion is offered for them.
+_PREFIXED = ("V", "A", "W", "\u03a9", "\u2126", "ohm", "Ohm", "C", "F", "H", "T", "S", "Wb", "Pa", "J", "N",
+             "Hz", "g", "m", "s", "mol", "L", "eV")
+_PREFIXES = ("", "p", "n", "u", "\u00b5", "\u03bc", "m", "c", "k", "M", "G")
+SYMBOLS = frozenset(p + u for p in _PREFIXES for u in _PREFIXED) | frozenset((
+    "cd", "lm", "lx", "Bq", "Gy", "Sv", "kat", "sr", "dB", "rpm", "ppm", "ppb", "\u00b0", "\u00b0C", "\u00b0F",
+    "\u2103", "\u2109", "N\u00b7m", "Nm", "m/s^2", "m/s\u00b2", "m^2", "m\u00b2", "m^3", "m\u00b3",
+    "kg/m^3", "kg/m\u00b3", "g/cm^3", "g/cm\u00b3", "W/m^2", "W/m\u00b2", "V/m", "A/m", "A/m^2", "A/m\u00b2",
+    "J/kg", "J/K", "J/mol", "mol/L", "mol/m^3", "mol/m\u00b3", "Pa\u00b7s", "N/m", "rad/s", "1/s", "s^-1",
+    "s\u207b\u00b9"))
+
+
+def is_symbol(token):
+    return token in SYMBOLS
+
+
 def conversion(source, target):
     """Returns (scale, shift) with target = source * scale + shift."""
     for unit in (source, target):

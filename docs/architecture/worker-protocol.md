@@ -109,10 +109,34 @@ A mostly numeric column is settled only by `columnTypes`.
   external links are not followed. DTD or entity declarations and UTF-16 parts are refused.
 * JSON: an array of flat objects, or an object of equal-length arrays.
 * Not supported: MAT, HDF5, Parquet, NumPy and pickle files (`import.unsupported` or `import.binary`).
-* Limits: 64 MiB per file; 1,000,000 rows, 2,000 columns, 2,000,000 cells per table; 32,768
-  characters per cell; XLSX 2,000 parts and 256 MiB unpacked; 64 open datasets with 6,000,000
-  cells together (every derived and residual dataset counts, so close what is not needed). See
-  section 13 for memory.
+* Limits: 256 MiB per file; 2,000 columns; 32,768 characters per cell; XLSX 2,000 parts and 1 GiB
+  unpacked. A table of up to 1,000,000 rows and 2,000,000 cells opens as is; larger ones up to
+  10,000,000 cells only after the user agreed (below). 64 open datasets with 6,000,000 cells together,
+  30,000,000 while one of them is large (derived and residual datasets count, so close what is not
+  needed). Nothing is ever truncated or sampled. See section 13 for memory.
+* A units row is recognised when every field of the second row is empty, `-`, `%`, bracketed or a unit,
+  and at least one stands over numbers. A single character, and a symbol without a conversion (`V`,
+  `A`, `W`, `\u03a9` and their prefixed forms), counts as a unit only over a numeric column.
+
+### Large tables
+
+`import.preview` and `dataset.open` take `acceptCells` (integer, beside `options`): the number of cells
+the user agreed to open. A table over the normal limit without a large enough value fails with
+`limit.table`, after the whole file was counted, and `details` `{rows, columns, cells, maxRows,
+maxColumns, maxCells, hardMaxCells, confirmable, estimatedMemoryBytes, availableMemoryBytes,
+totalMemoryBytes}`. The host shows these and repeats the request with `acceptCells: cells` only if the
+user says so, and sends it on every later open of that data. `confirmable` is false above
+`hardMaxCells`. A `limit.table` without `confirmable` is a different limit (a pipeline result, too many
+columns). Pipelines and analyses of a confirmed table need no parameter.
+
+`estimatedMemoryBytes` is 150 MB plus 280 bytes a cell, the peak of a regression as measured with
+numbers only; it is an estimate. `availableMemoryBytes` is null on macOS, and either may be null.
+
+### Failed requests
+
+A request that fails, is cancelled or runs out of memory (`limit.memory`) leaves no dataset and no
+output file behind, and the worker accepts further requests. An operating system that ends the process
+instead (Linux's out-of-memory killer) gives the worker no chance to say so: the host reports that.
 
 ## 5. Datasets and metadata
 
@@ -321,7 +345,7 @@ size}]`, `series`, `fits`, `warnings`, `fonts`, `record`.
 ```
 
 * Sizes are millimetres. Series types: `line, scatter, errorbar, bar, histogram, box, heatmap,
-  contour, fit, residuals`; the schema lists their fields. A spectrum is drawn as a `line` of
+  contour, fit, residuals, density`; the schema lists their fields. A spectrum is drawn as a `line` of
   computed data; no Fourier transform is provided.
 * Axis labels get the unit of the plotted columns. Mixed units on one axis are refused
   (`plot.unit_mismatch`).
@@ -329,9 +353,22 @@ size}]`, `series`, `fits`, `warnings`, `fonts`, `record`.
   rows) and `outOfRange` (outside stated axis limits: clipped in the figure, kept in the CSV).
   Non-positive data on a log axis is `plot.non_positive_on_log` unless `nonPositiveOnLog` is
   `exclude`.
+* `density {data, x, y, bins?, binsY?, scale?, colormap?}` is for more points than a scatter can
+  show. The user chooses it; nothing switches to it, but `limit.plot` for a scatter or line series on
+  linear axes carries `suggest: "density"` with `panel` and `series` (0-based). Every row is binned
+  or reported in `dropped` and `outOfRange`; none is sampled. `bins` is 10 to 500 (default 200),
+  `binsY` defaults to `bins`; `scale` is `log` (default) or `linear`; `colormap` is `viridis` or
+  `cividis`. Bins span the stated axis limits, else the data; a bin holds `low <= value < high`, the
+  last one also its upper edge. Empty bins are blank and a bin with one point is drawn. The colour bar
+  label states the scale, n, the bin size and the rows not shown. `series[i].density` and
+  `record.density` hold `bins`, `binSize`, the ranges `x` and `y`, `scale`, `maxCount` and `outside`
+  (the record also `n`, `missing`, `nonFinite`). Linear axes only (`plot.density_log_axis`); one
+  density, heatmap or contour per panel (`plot.density_conflict`); no PGFPlots output
+  (`plot.density_pgfplots`).
 * Fit bands are pointwise, over the data range only. A `prediction` band needs an unweighted fit.
 * The CSV holds what was drawn: points, fitted curves with band limits, histogram bins, box
-  statistics and grid cells.
+  statistics and grid cells. For a density it holds the non-empty bins (`x`, `y` the centre, `xLow`,
+  `xHigh`, `yLow`, `yHigh`, `count`), not the points; the counts add up to `plotted`.
 * Labels are plain text; `$...$` holds mathematics from a fixed set of commands (`plot.math`).
 * `pgfplots` output is a `tikzpicture` for `\usepackage{pgfplots}` with `\pgfplotsset{compat=1.18}`
   (TikZ/PGF source; there is no separate binary PGF export). It is limited to 20,000 points. Its
@@ -372,7 +409,7 @@ Codes are stable; messages are for people and may change.
 | Pipeline | `pipeline.invalid`, `.column_exists`, `.missing_predicate`, `.type`, `.no_values`, `.zero_variance`, `.duplicate_x`, `.unknown_input`; `expression.invalid`, `.type`; `unit.unknown`, `.incompatible`, `.mismatch`, `.missing` |
 | Analysis | `analysis.no_data`, `.too_few_points`, `.rank_deficient`, `.zero_variance`, `.missing_values`, `.invalid_weights`; `values.name`, `.unknown_quantity`, `.duplicate_macro`, `.non_finite` |
 | Fitting and tests | `fit.not_converged`, `.unidentifiable`, `.invalid_start`, `.no_start`, `.domain`, `.failed`, `.unsupported_model`; `analysis.invalid_counts` |
-| Plots | `plot.invalid`, `.unit_mismatch`, `.non_positive_on_log`, `.no_data`, `.math`, `.font`, `.missing_glyphs`; `limit.plot` |
+| Plots | `plot.invalid`, `.unit_mismatch`, `.non_positive_on_log`, `.no_data`, `.math`, `.font`, `.missing_glyphs`, `.density_log_axis`, `.density_conflict`, `.density_pgfplots`; `limit.plot` |
 | Startup | `runtime.missing_dependency` |
 
 Warning codes (in issues, step reports and results) share the prefixes above and never fail a request.
@@ -405,8 +442,11 @@ python3.13 -m venv .venv
 ```
 
 Time for 1,000,000 rows x 8 numeric columns (56 MB CSV), on a 4-core Linux machine with other work on
-it (load about 4). The table and plot limits were raised for this measurement only: as shipped, the
-file is refused with `limit.table` (8,000,000 cells), and a figure stops at 200,000 points.
+it (load about 4). The file has 8,000,000 cells, so it opens only with `acceptCells`; the plot limit
+was raised for this measurement only (as shipped a figure stops at 200,000 points). 10 columns
+(10,000,000 cells, 69 MB): open 24 s and 1.2 GB, describe 9 s, regression with one predictor 6 s and
+2.0 GB. The cost limit of regressions (rows x parameters squared, 30,000,000) applies to large tables
+too: 1,000,000 rows allow four predictors with an intercept.
 
 | Request | Time | Peak memory |
 | --- | --- | --- |

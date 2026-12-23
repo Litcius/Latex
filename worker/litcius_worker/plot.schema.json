@@ -384,6 +384,110 @@
                 {
                   "additionalProperties": false,
                   "properties": {
+                    "bins": {
+                      "maximum": 500,
+                      "minimum": 10,
+                      "type": "integer"
+                    },
+                    "binsY": {
+                      "maximum": 500,
+                      "minimum": 10,
+                      "type": "integer"
+                    },
+                    "colormap": {
+                      "enum": [
+                        "viridis",
+                        "cividis"
+                      ]
+                    },
+                    "data": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "scale": {
+                      "enum": [
+                        "linear",
+                        "log"
+                      ]
+                    },
+                    "style": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "alpha": {
+                          "maximum": 1.0,
+                          "minimum": 0.0,
+                          "type": "number"
+                        },
+                        "color": {
+                          "maxLength": 7,
+                          "minLength": 7,
+                          "type": "string"
+                        },
+                        "lineStyle": {
+                          "enum": [
+                            "solid",
+                            "dashed",
+                            "dotted",
+                            "dashdot",
+                            "none"
+                          ]
+                        },
+                        "lineWidth": {
+                          "maximum": 20,
+                          "minimum": 0.1,
+                          "type": "number"
+                        },
+                        "marker": {
+                          "enum": [
+                            "circle",
+                            "square",
+                            "triangle",
+                            "diamond",
+                            "cross",
+                            "plus",
+                            "none"
+                          ]
+                        },
+                        "markerSize": {
+                          "maximum": 40,
+                          "minimum": 0.5,
+                          "type": "number"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "type": {
+                      "const": "density"
+                    },
+                    "x": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "y": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data",
+                    "x",
+                    "y"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
                     "data": {
                       "maxLength": 500,
                       "minLength": 1,

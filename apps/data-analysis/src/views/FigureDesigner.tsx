@@ -7,7 +7,7 @@ import { Button, IconButton } from '../../../../src/ui/controls';
 import { confirmAction } from '../../../../src/state/ui';
 import { msg, t } from '../i18n';
 import {
-  datasetsOf, droppedBy, fromConfig, lostPanels, newFigure, newSeries, REASONS, toConfig, withLayout,
+  datasetsOf, droppedBy, fromConfig, asDensity, lostPanels, newFigure, newSeries, REASONS, toConfig, withLayout,
   type Annotation, type Axis, type Columns, type Figure, type Panel, type Series, type SeriesReport, type SeriesType, type Style, type Weights,
 } from '../lib/figure';
 import { explain, warningText } from '../lib/messages';
@@ -24,7 +24,7 @@ import { useColumns } from './useColumns';
 const TYPES: [SeriesType, string][] = [
   ['scatter', msg('Points')], ['line', msg('Line')], ['errorbar', msg('Points with error bars')], ['fit', msg('Fitted curve')],
   ['residuals', msg('Residuals of a fit')], ['bar', msg('Bars')], ['histogram', msg('Histogram')], ['box', msg('Box plot')],
-  ['heatmap', msg('Heat map')], ['contour', msg('Contours')],
+  ['heatmap', msg('Heat map')], ['contour', msg('Contours')], ['density', msg('Density of points')],
 ];
 /** The worker's own palette (Okabe and Ito), safe for colour vision deficiencies. */
 const COLORS: [string, string][] = [
@@ -36,7 +36,7 @@ const FORMATS = ['svg', 'png', 'pgfplots'] as const;
 
 interface Preview { key: string; svg?: string; png?: string; series: SeriesReport[]; fits: Fit[]; warnings: unknown[] }
 interface Fit { panel: number; series: number; n: unknown; coefficients: { term?: string; name?: string; estimate: number; standardError?: number; unit?: string }[] }
-interface Problem { text: string; fonts: boolean }
+interface Problem { text: string; fonts: boolean; density?: { panel: number; series: number } }
 
 const number = (v: string) => (v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
 
@@ -111,7 +111,7 @@ function StyleFields({ series, onChange }: { series: Series; onChange: (s: Serie
   };
   const lines = series.type === 'line' || series.type === 'errorbar' || series.type === 'scatter' || series.type === 'fit' || series.type === 'contour';
   const markers = series.type === 'line' || series.type === 'errorbar' || series.type === 'scatter' || series.type === 'fit' || series.type === 'residuals';
-  if (series.type === 'heatmap') return null;
+  if (series.type === 'heatmap' || series.type === 'density') return null;
   return (
     <div className="field-row">
       {series.type !== 'contour' && <Select label={t('Color')} value={style.color ?? ''} options={optionsOf(COLORS)} onChange={(color) => set({ color })} />}
@@ -192,6 +192,14 @@ function SeriesFields({ series, index, datasets, columns, onChange, onRemove }: 
           {series.model !== 'linear' && series.model !== 'polynomial' && <Parameters text={starts} onChange={(parameters) => set({ parameters })} />}
         </div>
       )}
+      {series.type === 'density' && (
+        <div className="field-row">
+          <NumberField label={t('Bins along x (200 if empty)')} value={series.bins} onChange={(bins) => set({ bins })} />
+          <NumberField label={t('Bins along y (200 if empty)')} value={series.binsY} onChange={(binsY) => set({ binsY })} />
+          <Select label={t('Count scale')} value={series.scale ?? 'log'} options={[['log', t('Logarithmic')], ['linear', t('Linear')]]} onChange={(scale) => set({ scale: scale as Series['scale'] })} />
+          <Select label={t('Colour map')} value={series.colormap ?? 'viridis'} options={['viridis', 'cividis']} onChange={(colormap) => set({ colormap })} />
+        </div>
+      )}
       {(series.type === 'heatmap' || series.type === 'contour') && (
         <div className="field-row">
           <Select label={t('Colour map')} value={series.colormap ?? 'viridis'} options={['viridis', 'cividis', 'gray', 'coolwarm']} onChange={(colormap) => set({ colormap })} />
@@ -223,6 +231,7 @@ function Parameters({ text, onChange }: { text: string; onChange: (p: Series['pa
 
 function Counts({ series }: { series: SeriesReport[] }) {
   return (
+    <>
     <div className="table-scroll counts" tabIndex={0} role="group" aria-label={t('Points of each series')}>
       <table className="table">
         <thead>
@@ -239,6 +248,15 @@ function Counts({ series }: { series: SeriesReport[] }) {
         </tbody>
       </table>
     </div>
+    {series.map((s) => s.density && (
+      <p key={`${s.panel}-${s.series}`} className="hint">
+        {t('Density of series {series} in panel {panel}: {nx} × {ny} bins of {dx} × {dy}, at most {max} points in a bin, {outside} outside the bins.', {
+          series: s.series, panel: s.panel, nx: s.density.bins[0], ny: s.density.bins[1],
+          dx: show(s.density.binSize[0]), dy: show(s.density.binSize[1]), max: s.density.maxCount.toLocaleString(), outside: s.density.outside,
+        })}
+      </p>
+    ))}
+    </>
   );
 }
 
@@ -285,13 +303,19 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
         },
         (e: unknown) => {
           requestId = '';
-          if (live) setProblem({ text: explain(e), fonts: (toBackendError(e).detail as { workerCode?: string } | undefined)?.workerCode === 'plot.missing_glyphs' });
+          if (live) setProblem(refused(e));
         },
       );
     }, 500);
     // A preview that is no longer wanted is cancelled, so that the worker is free for the next one.
     return () => { live = false; clearTimeout(timer); if (requestId) void cancel(requestId); };
   }, [key, revision]);
+
+  const refused = (e: unknown): Problem => {
+    const d = toBackendError(e).detail as { workerCode?: string; suggest?: string; panel?: number; series?: number } | undefined;
+    const offer = d?.workerCode === 'limit.plot' && d.suggest === 'density' && d.panel !== undefined && d.series !== undefined;
+    return { text: explain(e), fonts: d?.workerCode === 'plot.missing_glyphs', ...(offer && { density: { panel: d.panel!, series: d.series! } }) };
+  };
 
   // Panels that no longer fit are only dropped with the user's consent.
   const changeLayout = async (value: string) => {
@@ -307,7 +331,7 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
     const label = t('Publish {name}', { name: outputId });
     const args = JSON.parse(key) as { datasets: Record<string, string>; config: Record<string, unknown> };
     try {
-      await tracked(label, 'analysisPublishFigure', { ...args, outputId, formats: formats as ('svg' | 'png' | 'pgfplots')[], overwrite });
+      await tracked(label, 'analysisPublishFigure', { ...args, outputId, formats: formats.filter((f) => offered.includes(f)) as ('svg' | 'png' | 'pgfplots')[], overwrite });
       setPublished(key);
       useApp.setState({ unsaved: false });
       await refresh();
@@ -327,6 +351,8 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
 
   // a figure with very many points comes as a picture, which the window can show without stalling
   const image = useMemo(() => (!preview ? null : preview.png ? `data:image/png;base64,${preview.png}` : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.svg ?? '')}`), [preview]);
+  // pgfplots cannot hold the bins of a density
+  const offered: string[] = FORMATS.filter((f) => f !== 'pgfplots' || !figure.panels.some((p) => p.series.some((s) => s.type === 'density')));
   const none: Columns = { all: [], numeric: [] };
   const first = datasets[0]?.artifactId;
   const taken = !artifact && artifacts.some((a) => a.artifactId === outputId);
@@ -392,6 +418,7 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
         {problem && (
           <Notice tone="error">
             <p>{problem.text}</p>
+            {problem.density && <Button onClick={() => { const { panel: p, series } = problem.density!; setFigure((f) => asDensity(f, p, series)); }}>{t('Show as point density')}</Button>}
             {problem.fonts && <p>{t('Install a TrueType font with these characters, such as NanumGothic, and draw again. Malgun Gothic comes with Windows and AppleGothic with macOS. Or write the labels in Latin letters.')}</p>}
           </Notice>
         )}
@@ -419,7 +446,7 @@ function Designer({ start, artifact }: { start: Figure; artifact?: Artifact }) {
           <legend>{t('Publish')}</legend>
           <div className="field-row">
             <Text label={t('Name of the figure (identifier)')} value={outputId} onChange={(v) => setOutputId(v)} error={!outputId || validId(outputId) ? null : t('Use lower-case letters, digits, dot, hyphen or underscore.')} />
-            <Checks label={t('Also write (besides PDF)')} all={[...FORMATS]} chosen={formats} onChange={setFormats} />
+            <Checks label={t('Also write (besides PDF)')} all={offered} chosen={formats} onChange={setFormats} />
             <Button tone="primary" icon="upload" disabled={!shown || busy || readOnly || !validId(outputId)} onClick={() => void publish()}>{t('Publish')}</Button>
           </div>
           {taken && <Notice tone="warning">{t('This name is in use already.')}</Notice>}

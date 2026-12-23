@@ -9,7 +9,7 @@ mod settings;
 mod tables;
 mod worker;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -25,7 +25,7 @@ pub use worker::Runtime;
 
 use error::{invalid, not_found};
 
-pub const OPERATIONS: [&str; 41] = [
+pub const OPERATIONS: [&str; 42] = [
     "analysisRuntime",
     "analysisSetPython",
     "analysisRecent",
@@ -37,6 +37,7 @@ pub const OPERATIONS: [&str; 41] = [
     "analysisRecover",
     "analysisImportPreview",
     "analysisImport",
+    "analysisAcceptLarge",
     "analysisPage",
     "analysisMetadata",
     "analysisSetMetadata",
@@ -126,6 +127,9 @@ pub struct Analysis {
     pub(crate) datasets: Mutex<datasets::Cache>,
     /// Where the chosen interpreter and the recent workspaces are kept.
     data_dir: Option<PathBuf>,
+    /// Large tables the user confirmed, by content hash. Never read from a
+    /// workspace.
+    confirmed: Mutex<BTreeMap<String, u64>>,
 }
 
 #[derive(Deserialize)]
@@ -150,6 +154,7 @@ impl Analysis {
             running: Mutex::default(),
             datasets: Mutex::default(),
             data_dir: None,
+            confirmed: Mutex::default(),
         }
     }
 
@@ -158,6 +163,7 @@ impl Analysis {
         let dir = dir.into();
         self.worker.runtime.cache_dir = Some(dir.join("cache"));
         self.worker.choose(settings::python(&dir));
+        self.confirmed = Mutex::new(settings::confirmed(&dir));
         self.data_dir = Some(dir);
         self
     }
@@ -241,6 +247,7 @@ impl Analysis {
                     "analysisStatus" => self.status(&ws),
                     "analysisRecover" => self.recover(&ws, value["force"] == json!(true)),
                     "analysisImport" => self.import(&ws, args(value)?, run),
+                    "analysisAcceptLarge" => self.accept_large(&ws, args(value)?),
                     "analysisPage" => self.page(&ws, args(value)?, run),
                     "analysisMetadata" => self.metadata(&ws, args(value)?, run),
                     "analysisSetMetadata" => self.set_metadata(&ws, args(value)?, run),
@@ -272,6 +279,20 @@ impl Analysis {
                 }
             }
             _ => Err(not_found(format!("unknown operation {name:?}"))),
+        }
+    }
+
+    fn confirmed_cells(&self, hash: &str) -> Option<u64> {
+        lock(&self.confirmed).get(hash).copied()
+    }
+
+    fn confirm(&self, hash: &str, cells: u64) -> Result<()> {
+        let mut tables = lock(&self.confirmed);
+        let known = tables.entry(hash.to_string()).or_default();
+        *known = (*known).max(cells);
+        match &self.data_dir {
+            Some(dir) => settings::save_confirmed(dir, &tables),
+            None => Ok(()),
         }
     }
 

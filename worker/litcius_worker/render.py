@@ -16,6 +16,7 @@ from matplotlib.ft2font import FT2Font
 
 from .texts import warning as text_warning
 from .errors import WorkerError
+from .plot import DENSITY_LABEL_SCALE
 from .text import for_matplotlib, for_tex
 
 DEFAULT_FONT = "DejaVu Sans"
@@ -143,6 +144,17 @@ def _draw(figure, axes, panel, size):
             mesh = axes.pcolormesh(item["xedges"], item["yedges"], item["z"], cmap=bar["map"], vmin=bar["low"],
                                    vmax=bar["high"], shading="flat")
             figure.colorbar(mesh, ax=axes, label=for_matplotlib(bar["label"]))
+        elif kind == "density":
+            bar = panel.colorbar
+            if item["log"]:
+                norm = matplotlib.colors.LogNorm(1, max(bar["high"], 10))
+            else:
+                norm = matplotlib.colors.Normalize(0, bar["high"])
+            # Edges in the face colour keep a bin with a single point visible.
+            mesh = axes.pcolormesh(item["xedges"], item["yedges"], item["z"], cmap=bar["map"], norm=norm,
+                                   shading="flat", edgecolors="face", linewidth=0.3)
+            figure.colorbar(mesh, ax=axes).set_label(
+                for_matplotlib(bar["label"]), size=matplotlib.rcParams["font.size"] * DENSITY_LABEL_SCALE)
         elif kind == "contour":
             bar = panel.colorbar
             norm = matplotlib.colors.Normalize(bar["low"], bar["high"])
@@ -239,6 +251,8 @@ def _polygon(points, options):
 
 def pgfplots(scene, ctx):
     """A tikzpicture for \\usepackage{pgfplots}; returns (bytes, warnings)."""
+    if scene.density:
+        raise WorkerError("plot.density_pgfplots", "Density plots cannot be written as PGFPlots; export PDF instead.")
     total = 0
     for panel in scene.panels:
         for item in panel.primitives:

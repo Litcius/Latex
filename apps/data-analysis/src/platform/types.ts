@@ -67,6 +67,23 @@ export interface Recovery {
   status: WorkspaceStatus;
 }
 
+/**
+ * `error.detail` when `workerCode` is `limit.table`. Only if `confirmable` is
+ * true, ask the user; then on import repeat the request with `acceptCells: cells`,
+ * otherwise call `analysisAcceptLarge` and repeat the request unchanged.
+ */
+export interface TableLimitDetail {
+  workerCode: 'limit.table';
+  /** the dataset to pass to `analysisAcceptLarge`; absent on import */
+  artifactId?: string;
+  confirmable?: boolean;
+  rows?: number; columns?: number; cells?: number;
+  maxCells: number; maxRows?: number; hardMaxCells?: number;
+  estimatedMemoryBytes?: number;
+  availableMemoryBytes?: number | null;
+  totalMemoryBytes?: number | null;
+}
+
 export interface ImportOptions {
   format?: 'delimited' | 'xlsx' | 'json';
   encoding?: string;
@@ -408,11 +425,13 @@ export interface Operations {
   analysisOpen: [Req<{ root: string }>, WorkspaceStatus];
   analysisStatus: [In, WorkspaceStatus];
   analysisRecover: [In<{ force?: boolean }>, Recovery];
-  analysisImportPreview: [Req<{ path: string; options?: ImportOptions; rows?: number }>, ImportPreview];
+  analysisImportPreview: [Req<{ path: string; options?: ImportOptions; rows?: number; acceptCells?: number }>, ImportPreview];
   analysisImport: [
     In<{
       path: string; artifactId: string; name?: string; options?: ImportOptions; metadata?: DatasetMetadata;
       acceptProposals?: boolean; mode?: 'copy' | 'register'; newVersion?: boolean;
+      /** The user has agreed to open a table of this many cells. */
+      acceptCells?: number;
     }>,
     { artifactId: string; path: string; rows: number; columns: Column[]; issues: Issue[] },
   ];
@@ -487,6 +506,7 @@ export interface Operations {
     },
   ];
   /** The job that published an artifact; null if this application did not. */
+  analysisAcceptLarge: [In<{ artifactId: string; acceptCells: number }>, Record<string, never>];
   analysisRecorded: [In<{ artifactId: string }>, { job: RecordedJob | null }];
   analysisImpact: [In<ImpactArgs>, ImpactReport];
   analysisClaims: [In<Buffers>, { claims: ClaimInfo[]; problems: { path: string; message: string }[] }];

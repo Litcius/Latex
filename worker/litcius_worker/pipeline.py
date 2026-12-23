@@ -592,7 +592,7 @@ def step_merge(table, step, report, ctx, inputs):
             unmatched.append(table.row_ids[i])
             if step.get("how") == "left":
                 pairs.append((i, None))
-        check_size(len(pairs), len(table.columns) + len(other.columns))
+        check_size(len(pairs), len(table.columns) + len(other.columns), ctx.accept_cells)
     if unmatched:
         if step.get("how") == "left":
             report.flagged["unmatched"] = unmatched
@@ -634,7 +634,7 @@ def step_resample(table, step, report, ctx, inputs):
         start, stop, count = Decimal(repr(grid["start"])), Decimal(repr(grid["stop"])), grid["count"]
         span = DEC.subtract(stop, start)
         at = [DEC.add(start, DEC.divide(DEC.multiply(span, k), count - 1)) for k in range(count)]
-    check_size(len(at), len(step["columns"]) + 1)
+    check_size(len(at), len(step["columns"]) + 1, ctx.accept_cells)
     columns = [Column.computed(x.name, "number", [float(v) for v in at], unit=x.unit,
                                description=x.description)]
     for name in step["columns"]:
@@ -718,7 +718,7 @@ def run(table, config, ctx, inputs=None):
             ctx.progress(f"step {index + 1}: {step['op']}", index, len(config["steps"]))
             try:
                 table = FUNCTIONS[step["op"]](table, step, report, ctx, inputs or {})
-                table.check_size()
+                table.check_size(ctx.accept_cells)
                 table = _drop_dangling_uncertainty(table, report)
             except WorkerError as error:
                 if error.code != "cancelled":

@@ -147,6 +147,16 @@ The types of every operation and event are in `apps/data-analysis/src/platform/t
 end-to-end tests, `litcius-devserver --analysis [--worker DIR]` serves the same operations over
 `POST /rpc/{name}` and `GET /events`; the interpreter comes from `LITCIUS_PYTHON`.
 
+## Large tables
+
+A table over 2,000,000 cells or 1,000,000 rows is refused by the worker with `limit.table` until the
+user confirms it; `detail` is forwarded to the UI. `analysisImportPreview` and `analysisImport` take
+`acceptCells`. A confirmation is kept in the application's data, keyed by the content hash of the data
+file, never in the workspace, so a workspace from elsewhere is asked about again: the failed operation
+names the dataset in `detail.artifactId`, the UI asks, calls `analysisAcceptLarge` and repeats it. A
+pipeline result no larger than a confirmed input is confirmed with it. Data files up to 256 MiB are
+read.
+
 ## Published models, tables and figures
 
 `analysisPublish` takes exactly one of `regression`, `fit` and `test` and writes

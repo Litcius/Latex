@@ -12,7 +12,7 @@ import traceback
 from . import PROTOCOL, __version__
 from .context import Context
 from .errors import WorkerError
-from .methods import METHODS, Session, libraries
+from .methods import METHODS, Session, libraries, run
 
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_QUEUED = 100
@@ -27,6 +27,12 @@ def encode_floats(value):
     if isinstance(value, (list, tuple)):
         return [encode_floats(v) for v in value]
     return value
+
+
+def encode(message):
+    line = json.dumps(encode_floats(message), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    # Lone surrogates from hostile input cannot be encoded; they are replaced, never fatal.
+    return line.encode("utf-8", "replace") + b"\n"
 
 
 def _reject(name):
@@ -44,9 +50,9 @@ class Server:
         self.ready = False
 
     def send(self, message):
-        line = json.dumps(encode_floats(message), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-        # Lone surrogates from hostile input cannot be encoded; they are replaced, never fatal.
-        data = line.encode("utf-8", "replace") + b"\n"
+        self.write(encode(message))
+
+    def write(self, data):
         with self.write_lock:
             try:
                 self.sink.write(data)
@@ -65,28 +71,37 @@ class Server:
             job = self.jobs.get()
             if job is None:
                 return
-            request_id, handler, params, ctx = job
-            # A request over a large table makes millions of objects and no reference cycles
-            # of its own; collecting while it runs only rescans them, and doubles the time.
-            gc.disable()
-            try:
-                ctx.check()
-                result = handler(self.session, params, ctx)
-                response = {"id": request_id, "result": result}
-                self.finish(request_id)
-                self.send(response)
-            except WorkerError as error:
-                self.finish(request_id)
-                self.error(request_id, error)
-            except MemoryError:
-                self.finish(request_id)
-                self.error(request_id, WorkerError("limit.memory", "Not enough memory for this request."))
-            except Exception as error:
-                traceback.print_exc(file=sys.stderr)
-                self.finish(request_id)
-                self.error(request_id, WorkerError("internal", f"Internal error: {type(error).__name__}."))
-            finally:
-                gc.enable()
+            self.run_job(*job)
+
+    def run_job(self, request_id, method, params, ctx):
+        short_of_memory = False
+        # A request over a large table makes millions of objects and no reference cycles
+        # of its own; collecting while it runs only rescans them, and doubles the time.
+        gc.disable()
+        try:
+            ctx.check()
+            # Encoding is part of the request: a reply that cannot be made undoes it.
+            data = run(self.session, method, params, ctx,
+                       lambda result: encode({"id": request_id, "result": result}))
+            self.finish(request_id)
+            self.write(data)
+        except WorkerError as error:
+            self.finish(request_id)
+            self.error(request_id, error)
+        except MemoryError:
+            short_of_memory = True
+        except Exception as error:
+            traceback.print_exc(file=sys.stderr)
+            self.finish(request_id)
+            self.error(request_id, WorkerError("internal", f"Internal error: {type(error).__name__}."))
+        finally:
+            gc.enable()
+        if short_of_memory:
+            # Outside the handler the traceback, and all it held, is gone.
+            gc.collect()
+            self.finish(request_id)
+            self.error(request_id, WorkerError(
+                "limit.memory", "Not enough memory for this request. Nothing of it was kept."))
 
     def finish(self, request_id):
         with self.state_lock:
@@ -169,7 +184,7 @@ class Server:
         if problem:
             self.error(request_id, problem)
         else:
-            self.jobs.put((request_id, METHODS[method], params, ctx))
+            self.jobs.put((request_id, method, params, ctx))
 
     def serve(self):
         self.worker = threading.Thread(target=self.work, daemon=True)

@@ -1,5 +1,6 @@
 """Request handlers. Datasets live in memory and are rebuilt by the host from configuration."""
 
+import contextlib
 import itertools
 import os
 import platform
@@ -14,10 +15,11 @@ from . import PROTOCOL, __version__, analysis, fit, hypothesis, pipeline, plot, 
 from .errors import WorkerError
 from .files import read_input, write_new
 from .importer import read_table
-from .table import csv_chunks, ranges, table_hash
+from .table import HARD_MAX_CELLS, is_large, csv_chunks, ranges, table_hash
 
 MAX_DATASETS = 64
 MAX_TOTAL_CELLS = 6_000_000
+MAX_TOTAL_CELLS_LARGE = 30_000_000
 MAX_PAGE_ROWS = 1_000
 MAX_PAGE_CELLS = 100_000
 MAX_PAGE_CHARS = 4_000_000
@@ -37,6 +39,26 @@ class Dataset:
     extra_metadata: dict = field(default_factory=dict)
     reports: list = field(default_factory=list)
     hashed: tuple = None  # (table, its hash)
+
+
+def run(session, name, params, ctx, reply=lambda result: result):
+    """One request as a unit: if it fails, also in reply, none of its datasets or files remain."""
+    known = set(session.datasets)
+    try:
+        return reply(METHODS[name](session, params, ctx))
+    except BaseException:
+        for dataset_id in set(session.datasets) - known:
+            del session.datasets[dataset_id]
+        for path in ctx.outputs:
+            with contextlib.suppress(OSError):
+                os.remove(path)
+        raise
+
+
+def _write(ctx, path, chunks):
+    written = write_new(path, chunks)
+    ctx.outputs.append(path)
+    return written
 
 
 def _param(params, key, kind, required=True):
@@ -67,9 +89,11 @@ class Session:
         return self.datasets[dataset_id]
 
     def add(self, dataset):
-        cells = sum(d.table.rows * len(d.table.columns) for d in self.datasets.values())
-        cells += dataset.table.rows * len(dataset.table.columns)
-        if len(self.datasets) >= MAX_DATASETS or cells > MAX_TOTAL_CELLS:
+        tables = [d.table for d in (*self.datasets.values(), dataset)]
+        cells = sum(t.rows * len(t.columns) for t in tables)
+        # Beside a large table the user accepted, its results must still fit.
+        limit = MAX_TOTAL_CELLS_LARGE if any(is_large(t.rows, len(t.columns)) for t in tables) else MAX_TOTAL_CELLS
+        if len(self.datasets) >= MAX_DATASETS or cells > limit:
             raise WorkerError("limit.datasets", "Too many datasets are open; close some.")
         dataset_id = f"d{next(self.ids)}"
         self.datasets[dataset_id] = dataset
@@ -195,6 +219,7 @@ def _summary_report(report):
 
 
 def import_preview(session, params, ctx):
+    ctx.accept_cells = _param(params, "acceptCells", int, False) or 0
     path = _param(params, "path", str)
     data, digest = read_input(path)
     table, options, issues, extra = read_table(path, data, _param(params, "options", dict, False) or {}, ctx)
@@ -207,6 +232,7 @@ def import_preview(session, params, ctx):
 
 
 def dataset_open(session, params, ctx):
+    ctx.accept_cells = _param(params, "acceptCells", int, False) or 0
     path = _param(params, "path", str)
     given = _param(params, "options", dict, False) or {}
     data, digest = read_input(path, _param(params, "expectedHash", str, False))
@@ -275,7 +301,7 @@ def dataset_report_rows(session, params, ctx):
 
 def dataset_write(session, params, ctx):
     dataset = session.get(_param(params, "datasetId", str))
-    digest, size = write_new(_param(params, "path", str), csv_chunks(dataset.table, ctx))
+    digest, size = _write(ctx, _param(params, "path", str), csv_chunks(dataset.table, ctx))
     return {"sha256": digest, "size": size, "rows": dataset.table.rows, "format": "csv"}
 
 
@@ -300,6 +326,8 @@ def pipeline_run(session, params, ctx):
     config = _param(params, "pipeline", dict)
     named = _param(params, "inputs", dict, False) or {}
     others = {name: session.get(value) for name, value in named.items()}
+    if any(is_large(d.table.rows, len(d.table.columns)) for d in (source, *others.values())):
+        ctx.accept_cells = HARD_MAX_CELLS
     table, reports, sensitive = pipeline.run(source.table, config, ctx, {n: d.table for n, d in others.items()})
     lineage = {"source": source.lineage["source"], "pipelines": source.lineage["pipelines"] + [config]}
     if others:
@@ -308,7 +336,7 @@ def pipeline_run(session, params, ctx):
     output_hash = _hash(result, ctx)
     written = None
     if params.get("outputPath") is not None:
-        digest, size = write_new(_param(params, "outputPath", str), csv_chunks(table, ctx))
+        digest, size = _write(ctx, _param(params, "outputPath", str), csv_chunks(table, ctx))
         written = {"sha256": digest, "size": size}
     inputs = [_input(source, "data", ctx)] + [_input(d, name, ctx) for name, d in others.items()]
     new_id = session.add(result)
@@ -398,12 +426,16 @@ def plot_render(session, params, ctx):
     ctx.check()
     written = []
     for output in outputs:
-        digest, size = write_new(output["path"], [files[output["format"]]])
+        digest, size = _write(ctx, output["path"], [files[output["format"]]])
         written.append({"format": output["format"], "path": output["path"], "sha256": digest, "size": size})
     inputs = [_input(d, name, ctx) for name, d in datasets.items()]
     units = [{"dataset": n, **u} for n, d in datasets.items() for u in _units(d.table)]
+    record = _record("plot", config, inputs, units, {"fonts": fonts})
+    if scene.density:
+        # The bins as used, defaults included.
+        record["density"] = record["generation"]["configuration"]["density"] = scene.density
     return {"files": written, "series": scene.report, "fits": scene.fits, "warnings": warnings, "fonts": fonts,
-            "record": _record("plot", config, inputs, units, {"fonts": fonts})}
+            "record": record}
 
 
 def _finish_model(session, dataset, params, result, residuals, method, configuration, ctx):
@@ -414,8 +446,8 @@ def _finish_model(session, dataset, params, result, residuals, method, configura
     if params.get("valuesPath") is not None:
         if "valuesDocument" not in result:
             raise WorkerError("request.invalid_params", "'valuesPath' needs 'values'.")
-        digest, size = write_new(_param(params, "valuesPath", str),
-                                 [values.canonical_json(result["valuesDocument"])])
+        digest, size = _write(ctx, _param(params, "valuesPath", str),
+                              [values.canonical_json(result["valuesDocument"])])
         result["written"] = {"sha256": digest, "size": size}
     residual_set = Dataset(residuals, {**dataset.lineage, method: configuration})
     result["residualsDatasetId"] = session.add(residual_set)

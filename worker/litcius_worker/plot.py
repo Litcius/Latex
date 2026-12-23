@@ -5,6 +5,7 @@ Both renderers (Matplotlib and PGFPlots) draw the same primitives, so their numb
 
 import math
 import re
+import textwrap
 from decimal import Decimal
 
 import numpy
@@ -19,6 +20,10 @@ SCHEMA_VERSION = "1.0"
 MAX_POINTS = 200_000
 PALETTE = ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#000000", "#f0e442"]
 COLORMAPS = ["viridis", "cividis", "gray", "coolwarm"]
+# A density's empty bins are blank, so every colour of its map must show on white.
+DENSITY_COLORMAPS = ["viridis", "cividis"]
+DEFAULT_BINS = 200
+DENSITY_LABEL_SCALE = 0.8  # of the figure font size
 FIT_MODELS = ["linear", "polynomial", "exponential", "logarithmic", "power", "custom"]
 
 _s = {"type": "string", "minLength": 1, "maxLength": 500}
@@ -62,6 +67,8 @@ FIT = {**XY, "model": _e(*FIT_MODELS), "degree": _int(1, 20), "expression": _s,
 SERIES = {
     "line": (["x", "y"], XY), "scatter": (["x", "y"], XY),
     "errorbar": (["x", "y"], {**XY, "xError": _s, "yError": _s}),
+    "density": (["x", "y"], {**XY, "bins": _int(10, 500), "binsY": _int(10, 500), "scale": _e("linear", "log"),
+                             "colormap": _e(*DENSITY_COLORMAPS)}),
     "bar": (["x", "y"], {**XY, "yError": _s}),
     "histogram": (["column"], {"column": _s, "bins": _int(1, 10000), "density": _b}),
     "box": ([], {"columns": _a(_s, 1, 100), "column": _s, "group": _s}),
@@ -229,6 +236,7 @@ class Scene:
         self.config, self.tables, self.ctx = config, tables, ctx
         self.panels, self.report, self.rows, self.warnings, self.fits = [], [], [], [], []
         self.points = 0
+        self.density = []  # how each density series was binned
 
     def warn(self, code, **fields):
         self.warnings.append(texts.warning(code, **fields))
@@ -237,12 +245,19 @@ class Scene:
         """One line of the plotted-data CSV."""
         self.points += 1
         if self.points > MAX_POINTS:
-            raise WorkerError("limit.plot", "The figure has too many points.", {"maxPoints": MAX_POINTS})
+            details = {"maxPoints": MAX_POINTS}
+            axes = self.config["panels"][p]
+            if kind in ("scatter", "line") and not any(axes.get(a, {}).get("scale") == "log" for a in "xy"):
+                # Offered to the user, never chosen for them.
+                details.update(suggest="density", panel=p, series=s)
+            raise WorkerError("limit.plot", "The figure has too many points.", details)
         self.ctx.tick("data", self.points)
         self.rows.append({"panel": p + 1, "series": s + 1, "type": kind, "element": element, "row": row, **values})
 
     def csv(self):
         keys = ["panel", "series", "type", "element", "row", "x", "y", "xError", "yError", "lower", "upper", "z"]
+        if self.density:
+            keys += ["xLow", "xHigh", "yLow", "yHigh", "count"]
         yield (",".join(keys) + "\n").encode()
         for entry in self.rows:
             cells = [entry.get(k) for k in keys]
@@ -433,6 +448,97 @@ class Scene:
         entry["boxDefinition"] = "quartiles of type 7; whiskers to the last point within 1.5 IQR"
         panel.add("boxes", boxes=boxes, style=style, label=series.get("label"))
 
+    def _density(self, panel, table, series, style, entry, p, s):
+        """Counts per bin over all rows. Every row is binned or reported; none is sampled."""
+        if panel.log["x"] or panel.log["y"]:
+            raise WorkerError("plot.density_log_axis", "A density series needs linear axes.")
+        if panel.colorbar is not None:
+            raise WorkerError("plot.density_conflict", "A panel has one heatmap, contour or density series.")
+        columns = [table.column(series[a]) for a in "xy"]
+        for column in columns:
+            analysis._column_values(column)
+        x, y = (numpy.array(c.values, dtype=float) for c in columns)  # None becomes NaN
+        self.ctx.check()
+        missing = numpy.isnan(x) | numpy.isnan(y)
+        infinite = ~missing & (numpy.isinf(x) | numpy.isinf(y))
+        finite = ~missing & ~infinite
+        row_ids = numpy.asarray(table.row_ids)
+        for reason, mask in (("missing", missing), ("nonFinite", infinite)):
+            if mask.any():
+                entry["dropped"][reason] = {"count": int(mask.sum()),
+                                            "ranges": ranges(row_ids[mask].tolist())[:1000]}
+        if not finite.any():
+            raise WorkerError("plot.no_data", "There is no row with both values.")
+        edges, inside = [], finite.copy()
+        for axis, values in (("x", x), ("y", y)):
+            spec = panel.spec.get(axis, {})
+            # The bins span the axis limits where given, else the data.
+            low = float(spec["min"] if "min" in spec else values[finite].min())
+            high = float(spec["max"] if "max" in spec else values[finite].max())
+            if low == high and "min" not in spec and "max" not in spec:
+                low, high = low - 0.5, high + 0.5
+            count = series.get("bins", DEFAULT_BINS)
+            count = series.get("binsY", count) if axis == "y" else count
+            with numpy.errstate(all="ignore"):
+                cuts = low + (high - low) * (numpy.arange(count + 1) / count)
+            cuts[-1] = high
+            if not (numpy.isfinite(cuts).all() and (numpy.diff(cuts) > 0).all()):
+                raise invalid(f"The {axis} range cannot be divided into {count} bins; set other limits.")
+            edges.append(cuts)
+            inside &= (values >= low) & (values <= high)
+        outside = finite & ~inside
+        if outside.any():
+            entry["outOfRange"] = {"count": int(outside.sum()),
+                                   "ranges": ranges(row_ids[outside].tolist())[:1000]}
+            self.warn("plot.out_of_range", count=int(outside.sum()), series=s + 1, panel=p + 1)
+        drawn = int(inside.sum())
+        if not drawn:
+            raise WorkerError("plot.no_data", "No row lies within the axis limits.")
+        # A bin holds low <= value < high; the last one also its upper edge.
+        index = [numpy.minimum(numpy.searchsorted(cuts, values[inside], side="right") - 1, len(cuts) - 2)
+                 for cuts, values in zip(edges, (x, y), strict=True)]
+        nx, ny = len(edges[0]) - 1, len(edges[1]) - 1
+        counts = numpy.bincount(index[1] * nx + index[0], minlength=nx * ny).reshape(ny, nx)
+        xs, ys = (cuts.tolist() for cuts in edges)
+        for j, i in zip(*(k.tolist() for k in numpy.nonzero(counts)), strict=True):
+            self.ctx.tick("data", len(self.rows))
+            # Bins are not points: they do not count against the point limit.
+            self.rows.append({"panel": p + 1, "series": s + 1, "type": "density", "element": "bin",
+                              "x": (xs[i] + xs[i + 1]) / 2, "y": (ys[j] + ys[j + 1]) / 2,
+                              "xLow": xs[i], "xHigh": xs[i + 1], "yLow": ys[j], "yHigh": ys[j + 1],
+                              "count": int(counts[j, i])})
+        panel.use("x", columns[0])
+        panel.use("y", columns[1])
+        scale = series.get("scale", "log")
+        size = [(xs[-1] - xs[0]) / nx, (ys[-1] - ys[0]) / ny]
+        high = int(counts.max())
+        entry["plotted"] = drawn
+        entry["density"] = {"bins": [nx, ny], "binSize": size, "x": [xs[0], xs[-1]], "y": [ys[0], ys[-1]],
+                            "scale": scale, "maxCount": high, "outside": int(outside.sum())}
+        self.density.append({"panel": p + 1, "series": s + 1, "n": drawn, **entry["density"],
+                             "missing": int(missing.sum()), "nonFinite": int(infinite.sum())})
+        # The figure itself says what its colours are.
+        widths = " \u00d7 ".join(
+            f"{v:,.4g}" + (f" {unit_text(c.unit)}" if c.unit and c.unit != "1" else "")
+            for v, c in zip(size, columns, strict=True))
+        title = panel.spec.get("colorbarLabel", "density: points per bin")
+        facts = [f"{scale} scale, n = {drawn:,}", f"bin {widths}"]
+        absent = [f"{n:,} {what}" for n, what in (
+            (int(missing.sum()), "missing"), (int(infinite.sum()), "not finite"),
+            (int(outside.sum()), "outside axes")) if n]
+        if absent:
+            facts.append("not shown: " + ", ".join(absent))
+        # The label runs along the colour bar, so its lines must be shorter than the panel is high.
+        height = self.config.get("size", {}).get("height", 90) * panel.spec.get("rowSpan", 1) \
+            / self.config.get("layout", {}).get("rows", 1)
+        letter = self.config.get("font", {}).get("size", 9) * DENSITY_LABEL_SCALE * 0.21  # mm per character
+        width = max(12, int(height * 0.7 / letter))
+        label = "\n".join(line if "$" in line else textwrap.fill(line, width, break_long_words=False)
+                          for line in (title, *facts))
+        panel.colorbar = {"map": series.get("colormap", "viridis"), "low": 0, "high": high, "label": label}
+        panel.add("density", xedges=xs, yedges=ys, log=scale == "log",
+                  z=numpy.where(counts == 0, numpy.nan, counts))
+
     def _grid(self, panel, table, series, entry, p, s):
         names = [series["x"], series["y"], series["z"]]
         data = SeriesData(panel, table, names, ["x", "y", "z"])
@@ -457,7 +563,8 @@ class Scene:
         for row, a, b, c in zip(data.rows, x, y, z, strict=True):
             self.record(p, s, series["type"], "cell", row, x=a, y=b, z=c)
         if panel.colorbar is not None:
-            raise invalid("A panel has one heatmap or contour series.")
+            code = "plot.density_conflict" if any(q["kind"] == "density" for q in panel.primitives) else "plot.invalid"
+            raise WorkerError(code, "A panel has one heatmap, contour or density series.")
         column = data.columns[2]
         label = panel.spec.get("colorbarLabel", column.name)
         if column.unit and column.unit != "1":
@@ -604,7 +711,7 @@ class Scene:
         for entry in (e for e in self.report if e["panel"] == p + 1):
             outside = []
             for row in self.rows:
-                if row["panel"] != p + 1 or row["series"] != entry["series"] or row["element"] == "curve":
+                if row["panel"] != p + 1 or row["series"] != entry["series"] or row["element"] in ("curve", "bin"):
                     continue
                 for axis, (low, high) in limits.items():
                     value = row.get(axis)
@@ -615,7 +722,7 @@ class Scene:
                     if low is not None and value < low or high is not None and value > high:
                         outside.append(row["row"])
                         break
-            if outside:
+            if outside and "density" not in entry:  # a density reports its own
                 entry["outOfRange"] = {"count": len(outside),
                                        "ranges": ranges(r for r in outside if r is not None)[:1000]}
                 self.warn("plot.out_of_range", count=len(outside), series=entry["series"], panel=p + 1)

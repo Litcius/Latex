@@ -852,6 +852,19 @@ impl Analysis {
                     .flatten()
                     .map(|c| json!({ "name": c["name"], "type": c["type"] }))
                     .collect();
+                // A result no larger than a confirmed input needs no second
+                // question on this machine.
+                let mut confirmed = 0;
+                for id in std::iter::once(dataset).chain(inputs.iter().map(|i| &i.artifact)) {
+                    let hash = workspace.hash_file(&manifest(catalog, id)?.path)?;
+                    let cells = hash.and_then(|h| self.confirmed_cells(&h));
+                    confirmed = confirmed.max(cells.unwrap_or(0));
+                }
+                let cells = out["rows"].as_u64().unwrap_or(0) * columns.len() as u64;
+                if confirmed > 0 && cells <= confirmed {
+                    let written = std::fs::read(publication.staged_path(&outputs[0])?)?;
+                    self.confirm(&ws::hash_bytes(&written), cells)?;
+                }
                 configuration.insert("columns".into(), columns.into());
                 configuration.insert("units".into(), out["record"]["units"].clone());
                 configuration.insert("libraries".into(), out["record"]["libraries"].clone());

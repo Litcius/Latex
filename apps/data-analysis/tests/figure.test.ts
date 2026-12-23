@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useSettings } from '../../../src/state/settings';
-import { droppedBy, fromConfig, newFigure, newSeries, toConfig, withLayout } from '../src/lib/figure';
+import { asDensity, droppedBy, fromConfig, newFigure, newSeries, toConfig, withLayout } from '../src/lib/figure';
 import { say, warningText } from '../src/lib/messages';
 import { TEXT_KO } from '../src/lib/texts.ko';
 import { parseParameters, testSpec } from '../src/views/Inference';
@@ -73,5 +73,13 @@ describe('worker text codes', () => {
       expect(TEXT_KO[code], code).toBeTruthy();
       expect(parameters(TEXT_KO[code]!), code).toEqual(parameters(english));
     }
+  });
+});
+
+describe('turning a refused series into a density', () => {
+  it('counts panels as they were sent, without the empty ones', () => {
+    const figure = withLayout(newFigure(), 1, 2);
+    figure.panels[1] = { series: [{ type: 'scatter', data: 'd', x: 'a', y: 'b', style: { marker: 'o' } }] };
+    expect(asDensity(figure, 0, 0).panels[1]!.series[0]).toEqual({ type: 'density', data: 'd', x: 'a', y: 'b' });
   });
 });

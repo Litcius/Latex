@@ -8,6 +8,8 @@ class Context:
     """Cancellation flag and progress sink of one request."""
 
     def __init__(self, emit=None):
+        self.accept_cells = 0  # cells of a large table the user agreed to open
+        self.outputs = []  # files this request has created
         self.cancelled = threading.Event()
         self._emit = emit
         self._last = 0.0

@@ -484,7 +484,8 @@ impl Session<'_> {
                 .with(json!({ "reason": "workerTimeout", "worker": worker })),
             Lost::Exited => Error::new(
                 Code::Io,
-                "the computation worker stopped unexpectedly; it is started again for the next request",
+                "the computation worker stopped unexpectedly, possibly because the computer ran out of \
+                 memory; nothing was published, and it is started again for the next request",
             )
             .with(json!({ "reason": "workerCrashed", "worker": worker })),
         })

@@ -1,5 +1,5 @@
 /** The figure configuration of the worker (plot.schema.json), as far as the designer edits it. */
-export type SeriesType = 'scatter' | 'line' | 'errorbar' | 'bar' | 'histogram' | 'box' | 'heatmap' | 'contour' | 'fit' | 'residuals';
+export type SeriesType = 'scatter' | 'line' | 'errorbar' | 'bar' | 'histogram' | 'box' | 'heatmap' | 'contour' | 'fit' | 'residuals' | 'density';
 export interface Style { color?: string; lineStyle?: string; lineWidth?: number; marker?: string; markerSize?: number; alpha?: number }
 export interface Weights { kind?: 'sigma' | 'weight'; column?: string; constant?: string; fromUncertainty?: boolean; sigma?: 'absolute' | 'relative' }
 export interface Annotation { x: number; y: number; text: string }
@@ -7,7 +7,9 @@ export interface Series {
   type: SeriesType; data: string; label?: string; style?: Style;
   colormap?: string; levelCount?: number; levels?: number[]; weights?: Weights;
   x?: string; y?: string; z?: string; xError?: string; yError?: string; column?: string; columns?: string[]; group?: string;
-  bins?: number; model?: string; degree?: number; expression?: string; parameters?: { name: string; start?: number; min?: number; max?: number }[];
+  /** `binsY` and `scale` belong to a density of points. */
+  bins?: number; binsY?: number; scale?: 'linear' | 'log';
+  model?: string; degree?: number; expression?: string; parameters?: { name: string; start?: number; min?: number; max?: number }[];
   band?: 'none' | 'confidence' | 'prediction'; level?: number; missing?: 'error' | 'exclude';
 }
 export interface Axis { label?: string; unit?: string; scale?: 'linear' | 'log'; min?: number; max?: number }
@@ -30,6 +32,8 @@ export function newSeries(type: SeriesType, data: string, columns: Columns, old?
   const y = old?.y && columns.all.includes(old.y) ? old.y : second;
   const base: Series = { type, data, ...(old?.label && { label: old.label }), ...(old?.style && { style: old.style }) };
   switch (type) {
+    // coloured by count: point and line styles do not apply
+    case 'density': return { type, data, ...(old?.label && { label: old.label }), x, y };
     case 'histogram': return { ...base, column: x };
     case 'box': return { ...base, columns: columns.numeric.slice(0, 1) };
     case 'heatmap':
@@ -76,7 +80,18 @@ export const datasetsOf = (figure: Figure): Record<string, string> =>
   Object.fromEntries(figure.panels.flatMap((p) => p.series.map((s) => [s.data, s.data])));
 
 export interface Count { count: number; rows?: [number, number][]; ranges?: [number, number][] }
-export interface SeriesReport { panel: number; series: number; type: string; plotted: number; dropped: Record<string, Count>; outOfRange?: Count }
+export interface Density { bins: [number, number]; binSize: [number, number]; scale: 'linear' | 'log'; maxCount: number; outside: number }
+export interface SeriesReport { panel: number; series: number; type: string; plotted: number; dropped: Record<string, Count>; outOfRange?: Count; density?: Density }
+
+/**
+ * The figure with one refused series turned into a density of its points, at the user's request.
+ * The panel is counted as in what was sent, which has no empty panels.
+ */
+export function asDensity(figure: Figure, sentPanel: number, series: number): Figure {
+  const at = figure.panels.flatMap((p, i) => (p.series.length ? [i] : []))[sentPanel];
+  const density = (s: Series) => newSeries('density', s.data, { all: [s.x!, s.y!], numeric: [s.x!, s.y!] }, s);
+  return { ...figure, panels: figure.panels.map((p, i) => (i !== at ? p : { ...p, series: p.series.map((s, j) => (j === series ? density(s) : s)) })) };
+}
 
 export const REASONS = ['missing', 'nonFinite', 'nonPositiveOnLog'] as const;
 

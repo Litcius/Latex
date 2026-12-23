@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import type { RecentWorkspace, RuntimeInfo, StepReport, Status } from '../model';
 import type { OpArgs, OpName, OpResult } from '../platform/types';
 import { platform, type Progress, toBackendError } from '../platform/backend';
-import { explain } from '../lib/messages';
+import { explain, largeTable, largeText, type LargeTable } from '../lib/messages';
 
 export interface LogEntry { id: number; time: number; level: 'info' | 'error'; text: string }
 export interface Operation { requestId: string; label: string; progress?: Progress; cancelling?: boolean }
@@ -56,9 +56,50 @@ export function report(label: string, e: unknown): void {
 /** The arguments of an operation without what `call` adds. */
 export type Args<N extends OpName> = Omit<OpArgs<N>, 'workspaceId' | 'requestId'>;
 
-export function call<N extends OpName>(name: N, args: Args<N>, requestId?: string): Promise<OpResult<N>> {
+const send = <N extends OpName>(name: N, args: Args<N>, requestId?: string): Promise<OpResult<N>> => {
   const workspaceId = useApp.getState().status?.workspaceId;
   return platform().backend.call(name, { ...(workspaceId && { workspaceId }), ...(requestId && { requestId }), ...args } as unknown as OpArgs<N>);
+};
+
+/** Tables the user said no to; asked again after they next choose something in the explorer. */
+const declined = new Set<string>();
+const asking = new Map<string, Promise<boolean>>();
+
+/** Asks once before a large table is loaded on this computer, and records a yes. */
+export function consentTo(table: LargeTable & { artifactId: string }): Promise<boolean> {
+  const key = `${table.artifactId}:${table.cells}`;
+  if (declined.has(key)) return Promise.resolve(false);
+  let answer = asking.get(key);
+  if (!answer) {
+    answer = (async () => {
+      const yes = await confirmAction(t('Open the large table?'), `${table.artifactId}. ${largeText(table)}`, t('Open the large table'), false);
+      if (yes) await send('analysisAcceptLarge', { artifactId: table.artifactId, acceptCells: table.cells });
+      else declined.add(key);
+      return yes;
+    })().finally(() => asking.delete(key));
+    asking.set(key, answer);
+  }
+  return answer;
+}
+
+/** The refusal of a dataset's table that the user may allow; an import asks in its own window. */
+const askable = (e: unknown) => {
+  const table = largeTable(e);
+  return table?.confirmable && table.artifactId ? table as LargeTable & { artifactId: string } : null;
+};
+
+export async function call<N extends OpName>(name: N, args: Args<N>, requestId?: string): Promise<OpResult<N>> {
+  // an operation with two large inputs asks twice; a table already allowed is not asked about again
+  const allowed = new Set<string>();
+  for (;;) {
+    try {
+      return await send(name, args, requestId);
+    } catch (e) {
+      const table = askable(e);
+      if (!table || allowed.has(table.artifactId) || !(await consentTo(table))) throw e;
+      allowed.add(table.artifactId);
+    }
+  }
 }
 
 /** A call that shows in the status bar with its progress and can be cancelled. */
@@ -160,6 +201,7 @@ export async function refresh(): Promise<void> {
 }
 
 export async function select(selected: string | null): Promise<void> {
+  declined.clear();
   if (selected !== useApp.getState().selected && (await mayLeave())) useApp.setState({ selected, reopen: null });
 }
 
@@ -201,7 +243,22 @@ export async function regenerate(artifactId?: string): Promise<void> {
   const label = artifactId ? t('Regenerate {name}', { name: artifactId }) : t('Regenerate all');
   useApp.setState({ regenerated: null });
   try {
-    const result = await tracked(label, 'analysisRegenerate', artifactId ? { artifactId } : {});
+    let result = await tracked(label, 'analysisRegenerate', artifactId ? { artifactId } : {});
+    // tables refused one by one: ask about each, then run what failed again
+    const refused = new Set<string>();
+    for (;;) {
+      let again = false;
+      for (const f of result.failed) {
+        const table = askable(f.error);
+        if (table && !refused.has(table.artifactId)) {
+          refused.add(table.artifactId);
+          if (await consentTo(table)) again = true;
+        }
+      }
+      if (!again) break;
+      const next = await tracked(label, 'analysisRegenerate', artifactId ? { artifactId } : {});
+      result = { ...next, regenerated: [...new Set([...result.regenerated, ...next.regenerated])] };
+    }
     for (const f of result.failed) log(t('{label} failed: {error}', { label: f.artifactId, error: explain(f.error) }), 'error');
     for (const s of result.skipped) log(t('{name} was skipped: {reason}', { name: s.artifactId, reason: s.reason }));
     useApp.setState({ regenerated: result });

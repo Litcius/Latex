@@ -13,7 +13,9 @@ use crate::error::{conflict, invalid, not_found, Code, Error, Result};
 use crate::worker::Session;
 use crate::{lock, Analysis, Run};
 
-const MAX_DATA: u64 = 64 << 20;
+const MAX_DATA: u64 = 256 << 20;
+/// The most cells a user can confirm (docs/architecture/worker-protocol.md).
+const HARD_MAX_CELLS: u64 = 10_000_000;
 const MAX_JSON: u64 = 4 << 20;
 /// Datasets kept open in the worker between requests.
 const KEPT: usize = 4;
@@ -257,6 +259,13 @@ fn metadata_document(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct Accept {
+    artifact_id: String,
+    accept_cells: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Import {
     path: PathBuf,
     artifact_id: String,
@@ -268,6 +277,9 @@ pub(crate) struct Import {
     metadata: Option<Value>,
     #[serde(default)]
     accept_proposals: bool,
+    /// The cell count of a large table, as the user was shown it.
+    #[serde(default)]
+    accept_cells: Option<u64>,
     /// `copy` (default) into the raw data folder, or `register` in place.
     #[serde(default)]
     mode: Option<String>,
@@ -353,7 +365,7 @@ fn canonical_options(manifest: &ws::Manifest) -> Value {
 impl Analysis {
     pub(crate) fn import_preview(&self, value: Value, run: &Run) -> Result<Value> {
         let mut params = Map::new();
-        for key in ["path", "options", "rows"] {
+        for key in ["path", "options", "rows", "acceptCells"] {
             if !value[key].is_null() {
                 params.insert(key.into(), value[key].clone());
             }
@@ -401,6 +413,9 @@ impl Analysis {
         if let Some(metadata) = metadata {
             params["metadata"] = metadata;
         }
+        if let Some(cells) = a.accept_cells {
+            params["acceptCells"] = cells.into();
+        }
         let mut session = self.worker.session(&run.cancel, &*run.progress)?;
         let opened = session.call("dataset.open", params)?;
         session.call("dataset.close", json!({ "datasetId": opened["datasetId"] }))?;
@@ -443,6 +458,9 @@ impl Analysis {
         publication.stage(&ids[0], &bytes)?;
         publication.stage(&ids[1], &document)?;
         publication.commit()?;
+        if let (Some(cells), Some(hash)) = (a.accept_cells, opened["sha256"].as_str()) {
+            self.confirm(hash, cells)?;
+        }
         Ok(json!({
             "artifactId": a.artifact_id, "path": rel, "rows": opened["rows"],
             "columns": opened["columns"], "issues": opened["issues"],
@@ -502,7 +520,18 @@ impl Analysis {
         if let Some(metadata) = metadata {
             params["metadata"] = metadata;
         }
-        let info = session.call("dataset.open", params)?;
+        if let Some(cells) = self.confirmed_cells(&hash) {
+            params["acceptCells"] = cells.into();
+        }
+        let info = session.call("dataset.open", params).map_err(|mut e| {
+            // Says which table to ask about.
+            if let Some(detail) = e.detail.as_mut() {
+                if detail["workerCode"] == "limit.table" {
+                    detail["artifactId"] = id.into();
+                }
+            }
+            e
+        })?;
         let dataset = info["datasetId"].as_str().unwrap_or_default().to_string();
         lock(&self.datasets).0.push(Open {
             key,
@@ -523,6 +552,19 @@ impl Analysis {
         for id in old {
             let _ = session.call("dataset.close", json!({ "datasetId": id }));
         }
+    }
+
+    /// Records that the user of this machine agreed to open a large dataset.
+    pub(crate) fn accept_large(&self, workspace: &ws::Workspace, a: Accept) -> Result<Value> {
+        if a.accept_cells > HARD_MAX_CELLS {
+            return Err(invalid("the table is over the limit that can be confirmed"));
+        }
+        let catalog = workspace.load()?;
+        let hash = workspace
+            .hash_file(&manifest(&catalog, &a.artifact_id)?.path)?
+            .ok_or_else(|| not_found(format!("the file of {} is missing", a.artifact_id)))?;
+        self.confirm(&hash, a.accept_cells)?;
+        Ok(json!({}))
     }
 
     pub(crate) fn page(&self, workspace: &ws::Workspace, a: Page, run: &Run) -> Result<Value> {

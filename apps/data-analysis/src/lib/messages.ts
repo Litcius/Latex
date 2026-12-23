@@ -7,6 +7,7 @@
 import { language } from '../../../../src/i18n';
 import { t } from '../i18n';
 import { errorMessage, toBackendError } from '../platform/backend';
+import type { TableLimitDetail } from '../platform/types';
 import { TEXT_KO } from './texts.ko';
 
 type Entry = [RegExp | null, string];
@@ -52,6 +53,9 @@ export const KO: Record<string, Entry[]> = {
     [/; (?<name>\S+) is a guess/, '바이트 순서 표시가 없어 {name}(으)로 추정했습니다.'],
   ],
   'import.unknown_sheet': from(/no sheet '(?<sheet>.*)'\.$/, "'{sheet}' 시트가 없습니다."),
+  'plot.density_log_axis': one('점 밀도는 선형 축에서만 그릴 수 있습니다.'),
+  'plot.density_conflict': one('한 패널에는 열지도, 등고선, 점 밀도 중 하나만 그릴 수 있습니다.'),
+  'plot.density_pgfplots': one('점 밀도 그림은 pgfplots로 저장할 수 없습니다.'),
   'limit.plot': [
     [/too many points/, '그림의 점이 너무 많습니다(최대 {maxPoints}개). 파이프라인에서 집계하거나 다시 표본화하거나 히스토그램을 사용하세요.'],
     [/raster/, '래스터 이미지가 너무 큽니다. DPI나 크기를 줄이세요.'],
@@ -129,11 +133,31 @@ export function warningText(w: unknown, code?: string): string {
   return coded(warning.messageCode ?? warning.code, say(warning.code, warning.message, warning), warning);
 }
 
+export type LargeTable = TableLimitDetail & { confirmable: boolean; rows: number; columns: number; cells: number; estimatedMemoryBytes: number };
+
+/** The worker's refusal of a table over the usual size; other table limits only show their message. */
+export function largeTable(e: unknown): LargeTable | null {
+  const d = toBackendError(e).detail as Partial<TableLimitDetail> | undefined;
+  return d?.workerCode === 'limit.table' && typeof d.confirmable === 'boolean' ? d as LargeTable : null;
+}
+
+const size = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.ceil(bytes / 1e6)} MB`);
+
+/** What the user is told before a large table is loaded. */
+export const largeText = (table: LargeTable): string => [
+  t('This is a large table: {cells} cells ({rows} rows × {columns} columns).', { cells: table.cells.toLocaleString(), rows: table.rows.toLocaleString(), columns: table.columns }),
+  t('Estimated memory: {size}.', { size: size(table.estimatedMemoryBytes) }),
+  table.availableMemoryBytes != null ? t('Available now: {size}.', { size: size(table.availableMemoryBytes) })
+    : table.totalMemoryBytes != null ? t('This computer has {size}.', { size: size(table.totalMemoryBytes) }) : '',
+  t('Analyses may be slow and can run out of memory. All of the table is read; nothing is left out.'),
+].filter(Boolean).join(' ');
+
 /** A failure for the reader: translated if it is the worker's, with the file lines it names. */
 export function explain(e: unknown): string {
   const error = toBackendError(e);
-  const d = error.detail as { workerCode?: string; reasonCode?: string; lines?: number[]; issues?: { lines?: number[] }[]; rows?: { line?: number }[] } | undefined;
+  const d = error.detail as { reason?: string; workerCode?: string; reasonCode?: string; lines?: number[]; issues?: { lines?: number[] }[]; rows?: { line?: number }[] } | undefined;
   let text = d?.workerCode ? say(d.workerCode, error.message, d) : errorMessage(error);
+  if (d?.reason === 'workerCrashed') text = t('The calculation program stopped unexpectedly, possibly because the computer ran out of memory. Nothing was published; it starts again with the next request.');
   // why a fit did not converge has its own code
   if (d?.reasonCode && language() === 'ko') text = t('The fit did not converge, so there is no result: {reason}', { reason: coded(d.reasonCode, error.message) });
   const lines = d?.lines ?? d?.issues?.flatMap((i) => i.lines ?? []) ?? (Array.isArray(d?.rows) ? d.rows.flatMap((r) => (r.line ? [r.line] : [])) : []);

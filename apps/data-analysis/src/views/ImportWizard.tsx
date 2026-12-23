@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import { idFrom, validId } from '../lib/values';
 import type { ColumnType, ImportOptions, ImportPreview, Uncertainty } from '../model';
 import { platform } from '../platform/backend';
-import { explain, listed, warningText } from '../lib/messages';
+import { explain, largeTable, largeText, listed, warningText, type LargeTable } from '../lib/messages';
 import { call, refresh, report, select, showImpact, tracked, useApp } from '../state/app';
 import { Notice, Select, Text } from './shared';
 
@@ -30,6 +30,14 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
   const [meta, setMeta] = useState<Record<string, ColumnMeta>>({});
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
+  const [large, setLarge] = useState<LargeTable | null>(null);
+  const [acceptCells, setAcceptCells] = useState<number>();
+  const consent = acceptCells === undefined ? {} : { acceptCells };
+  const failed = (e: unknown) => {
+    const table = largeTable(e);
+    setLarge(table);
+    setProblem(table ? null : explain(e));
+  };
 
   // Typed paths and options are read after a short pause.
   useEffect(() => {
@@ -37,22 +45,23 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
     if (!path.trim()) return;
     setReading(true);
     const timer = setTimeout(() => {
-      call('analysisImportPreview', { path: path.trim(), options: chosen, rows: 20 }).then(
+      call('analysisImportPreview', { path: path.trim(), options: chosen, rows: 20, ...(acceptCells !== undefined && { acceptCells }) }).then(
         (next) => {
           if (current !== sequence.current) return;
           setPreview(next);
           setProblem(null);
+          setLarge(null);
           setReading(false);
         },
         (e: unknown) => {
           if (current !== sequence.current) return;
-          setProblem(explain(e));
+          failed(e);
           setReading(false);
         },
       );
     }, 300);
     return () => clearTimeout(timer);
-  }, [path, chosen]);
+  }, [path, chosen, acceptCells]);
 
   const setFile = (file: string) => {
     setPath(file);
@@ -61,6 +70,8 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
     setProblem(null);
     setMeta({});
     setAccept(false);
+    setLarge(null);
+    setAcceptCells(undefined);
     if (!update) setId(idFrom(file.replace(/\\/g, '/').split('/').pop() ?? ''));
   };
   const set = <K extends keyof ImportOptions>(key: K, value: ImportOptions[K] | '') => {
@@ -80,7 +91,7 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
 
   const taken = !!artifacts?.some((a) => a.artifactId === id);
   const idProblem = !validId(id) ? t('Use lower-case letters, digits, dot, hyphen or underscore.') : taken && !update ? t('This name is already used.') : null;
-  const ready = !!preview && !problem && !reading && !idProblem && !(preview.needsDecision && !accept) && !busy;
+  const ready = !!preview && !problem && !large && !reading && !idProblem && !(preview.needsDecision && !accept) && !busy;
 
   const submit = async () => {
     if (!ready) return;
@@ -97,14 +108,14 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
     try {
       // With nothing entered here, a new version keeps the metadata of the one before.
       const metadata = Object.keys(described).length ? { metadata: { schemaVersion: '1.0', columns: described } } : {};
-      await tracked(label, 'analysisImport', { path: path.trim(), artifactId: id, options: chosen, acceptProposals: accept, newVersion: !!update, ...(register && { mode: 'register' }), ...metadata });
+      await tracked(label, 'analysisImport', { path: path.trim(), artifactId: id, options: chosen, acceptProposals: accept, newVersion: !!update, ...consent, ...(register && { mode: 'register' }), ...metadata });
       await refresh();
       await select(id);
       if (update) await showImpact([id]);
       onClose();
     } catch (e) {
-      report(label, e);
-      setProblem(explain(e));
+      if (!largeTable(e)) report(label, e);
+      failed(e);
       setBusy(false);
     }
   };
@@ -141,6 +152,16 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
       {register && <p className="hint">{t('Workspace folder: {path}. Changing the file later makes what was computed from it stale.', { path: root })}</p>}
       {problem && <Notice tone="error">{problem}</Notice>}
       {reading && !preview && <p role="status" className="hint">{t('Reading the file…')}</p>}
+      {large && !reading && (large.confirmable ? (
+        <div className="notice notice-warning" role="alert">
+          <div>
+          <p>{largeText(large)}</p>
+          <Button onClick={() => { setLarge(null); setAcceptCells(large.cells); }}>{t('Open the large table')}</Button>
+          </div>
+        </div>
+      ) : (
+        <Notice tone="error">{t('This table of {cells} cells ({rows} rows × {columns} columns) is too large to be opened.', { cells: large.cells.toLocaleString(), rows: large.rows.toLocaleString(), columns: large.columns })}</Notice>
+      ))}
       {(preview || problem) && (
         <fieldset className="options">
           <legend>{t('How the file is read')}</legend>
@@ -157,7 +178,7 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
           <Select label={t('Values that do not fit the column type')} value={value('badValues') || 'error'} options={[['error', t('Stop')], ['missing', t('Read as missing and list them')]]} onChange={(v) => set('badValues', v === 'missing' ? v : '')} />
         </fieldset>
       )}
-      {preview && !problem && (
+      {preview && !problem && !large && (
         <>
           {preview.issues.length > 0 && (
             <section aria-label={t('What was noticed in the file')}>

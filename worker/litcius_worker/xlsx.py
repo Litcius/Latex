@@ -6,10 +6,10 @@ import zipfile
 
 from .errors import WorkerError
 from .importer import DEFAULT_MISSING, MAX_CELL_CHARS, build_table, issue, regular_rows
-from .table import MAX_CELLS, MAX_COLUMNS, MAX_ROWS
+from .table import HARD_MAX_CELLS, MAX_COLUMNS, check_size, fits
 
 MAX_ENTRIES = 2_000
-MAX_UNPACKED = 256 * 1024 * 1024
+MAX_UNPACKED = 1024 * 1024 * 1024
 MAX_RATIO = 200
 
 
@@ -39,7 +39,7 @@ def inspect_zip(data, ctx):
                     if b"<!DOCTYPE" in window or b"<!ENTITY" in window:
                         raise WorkerError("import.unsafe_xml", "The workbook declares XML entities.")
                     tail = chunk[-16:]
-    except WorkerError:
+    except (WorkerError, MemoryError):
         raise
     except Exception:
         raise WorkerError("import.malformed", "The file is not a readable XLSX workbook.") from None
@@ -78,8 +78,9 @@ def _sheet_rows(data, sheet, formulas, ctx):
         for number, row in enumerate(ws.iter_rows(), 1):
             ctx.tick("read", number, every=256)
             cells += len(row) + 1
-            if number > MAX_ROWS + 10 or len(row) > MAX_COLUMNS or cells > 2 * MAX_CELLS:
-                raise WorkerError("limit.table", "The sheet is too large.", {"maxCells": MAX_CELLS})
+            # A sheet may hold far more empty cells than data; this only bounds the work.
+            if number > HARD_MAX_CELLS or len(row) > MAX_COLUMNS or cells > 2 * HARD_MAX_CELLS:
+                raise WorkerError("limit.table", "The sheet is too large.", {"hardMaxCells": HARD_MAX_CELLS})
             yield names, name, number, row
     finally:
         book.close()
@@ -90,6 +91,7 @@ def read_xlsx(data, options, ctx):
     skip = options.get("skipLines", 0)
     issues, rows, errors, sheets, name = [], [], [], [], None
     chosen = "sheet" in options
+    filled, width, first, kept = 0, 0, None, True
     try:
         for sheets, name, number, row in _sheet_rows(data, options.get("sheet"), False, ctx):
             if number <= skip:
@@ -100,7 +102,21 @@ def read_xlsx(data, options, ctx):
                     errors.append([number, j + 1])
             while values and values[-1] is None:
                 values.pop()
-            rows.append((number, values))
+            filled, width = filled + bool(values), max(width, len(values))
+            if first is None and values:
+                first = values
+            # One row may be the header.
+            kept = kept and fits(filled - 1, width, ctx.accept_cells)
+            if kept:
+                rows.append((number, values))
+            else:
+                rows.clear()
+        if not kept:
+            header = options.get("header")
+            if header is None:
+                header = _is_header(first)
+            check_size(filled - bool(header), width, ctx.accept_cells, confirmable=True)
+            raise WorkerError("limit.table", "The sheet is too large.", {"hardMaxCells": HARD_MAX_CELLS})
         missing_cache = []
         for _, _, number, row in _sheet_rows(data, name, True, ctx):
             for j, cell in enumerate(row):
@@ -108,7 +124,7 @@ def read_xlsx(data, options, ctx):
                     values = rows[number - skip - 1][1]
                     if j >= len(values) or values[j] is None:
                         missing_cache.append([number, j + 1])
-    except WorkerError:
+    except (WorkerError, MemoryError):
         raise
     except Exception as error:
         raise WorkerError("import.malformed", f"The workbook cannot be read: {type(error).__name__}.") from None
@@ -122,8 +138,7 @@ def read_xlsx(data, options, ctx):
         raise WorkerError("import.empty", "The sheet is empty.")
     header = options.get("header")
     if header is None:
-        first = next((r for r in rows if r[1]), (0, []))[1]
-        header = all(isinstance(t, str) and _not_number(t) for t in first if t is not None)
+        header = _is_header(next((r for r in rows if r[1]), (0, []))[1])
     options = {**options, "header": header, "sheet": name, "decimal": options.get("decimal", ".")}
     options.setdefault("unitsRow", False)
     options.setdefault("missingValues", DEFAULT_MISSING)
@@ -145,6 +160,10 @@ def read_xlsx(data, options, ctx):
     units = None if units is None else [u or "" for u in units]
     table, suggested = build_table(names, body, options, issues, ctx, units)
     return table, options, issues, {"suggestedUnits": suggested, "sheets": sheets}
+
+
+def _is_header(first):
+    return all(isinstance(t, str) and _not_number(t) for t in first or [] if t is not None)
 
 
 def _not_number(text):

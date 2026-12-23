@@ -5,7 +5,7 @@ import uuid
 
 from .errors import WorkerError
 
-MAX_FILE_BYTES = 64 * 1024 * 1024
+MAX_FILE_BYTES = 256 * 1024 * 1024
 
 
 def read_input(path, expected_hash=None, limit=MAX_FILE_BYTES):

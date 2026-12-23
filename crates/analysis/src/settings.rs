@@ -1,4 +1,5 @@
-//! The application's own data: the chosen interpreter and recent workspaces.
+//! The application's own data: the chosen interpreter, recent workspaces and
+//! the large tables the user of this machine confirmed.
 //! Never stored in a workspace.
 
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ use crate::error::{invalid, Result};
 const RECENT: &str = "recent.json";
 const SETTINGS: &str = "settings.json";
 const KEPT: usize = 20;
+const LARGE: &str = "large-tables.json";
 
 fn read(path: &Path) -> Value {
     std::fs::metadata(path)
@@ -45,6 +47,18 @@ pub(crate) fn interpreter(path: &str) -> Result<PathBuf> {
 
 pub(crate) fn python(dir: &Path) -> Option<PathBuf> {
     interpreter(read(&dir.join(SETTINGS))["python"].as_str()?).ok()
+}
+
+/// Confirmed cell counts by the SHA-256 of the data file.
+pub(crate) fn confirmed(dir: &Path) -> std::collections::BTreeMap<String, u64> {
+    serde_json::from_value(read(&dir.join(LARGE))).unwrap_or_default()
+}
+
+pub(crate) fn save_confirmed(
+    dir: &Path,
+    tables: &std::collections::BTreeMap<String, u64>,
+) -> Result<()> {
+    write(dir, LARGE, &json!(tables))
 }
 
 pub(crate) fn save_python(dir: &Path, python: Option<&Path>) -> Result<()> {
