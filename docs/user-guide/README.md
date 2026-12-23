@@ -111,11 +111,13 @@ settings** only if you trust its authors.
 On Windows, with MiKTeX and with TeX Live 2026 or later, TeX cannot stop a
 document from reading files outside its folder: a document you trust can read
 other files on this computer while compiling. A bibliography built with Biber
-(biblatex) can also run code. In these cases an untrusted project is not
+(biblatex) can also run code, so a trusted document that uses it can run any
+program on this computer. In these cases an untrusted project is not
 compiled; you are told why and asked whether to trust it.
 
 Projects you created in Litcius on this computer need no trust as long as
 Litcius wrote every file in them. Adding or importing files, syncing changes
-from another computer or editing them in another program ends this.
+from another computer, editing them in another program or linking files from a
+research workspace (which copies them in) ends this.
 
 Trust is not a sandbox. See [SECURITY.md](../../SECURITY.md).

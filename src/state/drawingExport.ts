@@ -9,7 +9,7 @@ export async function reportPdfExport(run: () => Promise<string>, retry: () => v
     useUi.getState().notify(t('Saved {path}', { path: await run() }));
   } catch (e) {
     if (isTrustRefusal(e)) {
-      if (await offerTrust()) retry();
+      if (await offerTrust(e)) retry();
       return;
     }
     useUi.getState().notify(t('Could not export: {error}', { error: compileErrorOf(e) ?? errorMessage(e) }), 'error');

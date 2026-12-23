@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BackendError, isTrustRefusal } from '../../src/platform/backend';
+import { useResearch } from '../../src/state/research';
 import { offerTrust } from '../../src/state/trust';
 import { QuestionHost } from '../../src/ui/Overlays';
 
@@ -19,12 +20,28 @@ describe('trust refusal', () => {
     render(<QuestionHost />);
     let answer: Promise<boolean> | undefined;
     act(() => {
-      answer = offerTrust();
+      answer = offerTrust(new BackendError('notTrusted', 'no', { reason: 'unconfined' }));
     });
     expect(screen.getByRole('dialog').textContent).toContain('can read other files on this computer');
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     expect(document.activeElement).toBe(cancel);
     act(() => cancel.click());
+    expect(await answer).toBe(false);
+  });
+
+  it('says that biber can run programs, and names the files that came from elsewhere', async () => {
+    useResearch.setState({ status: { workspace: null, artifacts: [], publicationPending: false, problems: [], links: [{ path: 'linked/table.tex', artifactId: 't', state: 'current' }] } });
+    render(<QuestionHost />);
+    let answer: Promise<boolean> | undefined;
+    act(() => {
+      answer = offerTrust(new BackendError('notTrusted', 'no', { reason: 'biber', changed: ['refs.bib', 'linked/table.tex'] }));
+    });
+    const text = screen.getByRole('dialog').textContent!;
+    expect(text).toContain('can run any program on this computer, not only read files');
+    expect(text).toContain('did not come from Litcius TeX');
+    expect(text).toContain('refs.bib');
+    expect(text).toContain('your own research workspace');
+    act(() => screen.getByRole('button', { name: 'Cancel' }).click());
     expect(await answer).toBe(false);
   });
 });

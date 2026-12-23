@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compile, createProject, expect, goToLine, ROOT, test } from './fixtures';
+import type { Page } from '@playwright/test';
+import { compile, createProject, expect, goToLine, ROOT, type Server, test } from './fixtures';
 
-test('imports a multi-file Overleaf ZIP and compiles it', async ({ page, app }) => {
-  const zip = join(app.workspace, 'overleaf.zip');
+async function importZip(page: Page, app: Server, source: string, name: string): Promise<void> {
+  const zip = join(app.workspace, `${name}.zip`);
   execFileSync('python3', ['-I', '-c', `
 import os, sys, zipfile
 src, out = sys.argv[1], sys.argv[2]
@@ -12,16 +14,48 @@ with zipfile.ZipFile(out, 'w') as z:
         for name in names:
             path = os.path.join(base, name)
             z.write(path, os.path.relpath(path, src))
-`, join(ROOT, 'tests/fixtures/projects/overleaf'), zip]);
+`, source, zip]);
   await page.getByRole('button', { name: /Import Overleaf ZIP/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Import Overleaf ZIP' });
   await dialog.getByLabel('ZIP file').fill(zip);
   await dialog.getByLabel('Create inside folder').fill(app.workspace);
-  await dialog.getByLabel('Project name').fill('imported');
+  await dialog.getByLabel('Project name').fill(name);
   await dialog.getByRole('button', { name: 'Import' }).click();
+  await expect(page.locator('.monaco-editor .view-lines').first()).toBeVisible();
+}
+
+test('imports a multi-file Overleaf ZIP and compiles it once trusted, as it uses biber', async ({ page, app }) => {
+  await importZip(page, app, join(ROOT, 'tests/fixtures/projects/overleaf'), 'imported');
   await expect(page.getByRole('treeitem', { name: /chapters/ })).toBeVisible();
+
+  const compileButton = page.getByRole('button', { name: 'Compile', exact: true }).first();
+  const question = page.getByRole('dialog', { name: 'Compiling this project needs your trust' });
+  await compileButton.click();
+  await expect(question).toContainText('can run any program on this computer, not only read files', { timeout: 90_000 });
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(page.getByTestId('build-status')).toContainText('needs your trust');
+  await expect(page.locator('.pdf-page canvas')).toHaveCount(0);
+  const trusted = async () => (await app.rpc<{ trusted: boolean }>('projectOpen', { root: join(app.workspace, 'imported') })).trusted;
+  expect(await trusted()).toBe(false);
+
+  await compileButton.click();
+  await question.getByRole('button', { name: 'Trust this project' }).click();
+  await expect(page.getByTestId('build-status')).toContainText('Build success', { timeout: 90_000 });
+  await expect(page.locator('.pdf-page canvas').first()).toBeVisible();
+  expect(await trusted()).toBe(true);
+});
+
+test('compiles an imported ZIP without biber untrusted, where TeX confines reads', async ({ page, app }) => {
+  const source = join(app.workspace, 'plain-source');
+  mkdirSync(source);
+  writeFileSync(join(source, 'main.tex'), '\\documentclass{article}\n\\begin{document}\nImported.\n\\end{document}\n');
+  await importZip(page, app, source, 'plain');
   await compile(page);
   await expect(page.locator('.pdf-page canvas').first()).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect((await app.rpc<{ trusted: boolean }>('projectOpen', { root: join(app.workspace, 'plain') })).trusted).toBe(false);
 });
 
 test.describe('after an unexpected termination', () => {

@@ -97,7 +97,7 @@ export async function compile(): Promise<BuildResult | null> {
     if (isTrustRefusal(e)) {
       fail(t('Compiling this project needs your trust'));
       // not awaited: this run is over, and agreeing starts a new one
-      void offerTrust().then((trusted) => (trusted ? compile() : null));
+      void offerTrust(e).then((trusted) => (trusted ? compile() : null));
       return null;
     }
     if (code === 'notTrusted') ui.openDialog('buildConfig');

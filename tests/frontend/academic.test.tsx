@@ -14,7 +14,7 @@ import { loadSymbols, saveSymbols } from '../../src/features/symbols/store';
 import { quantity, unitCommands } from '../../src/features/symbols/units';
 import type { MemoryBackend } from '../../src/platform/memory';
 import { findDoc, getBuffer } from '../../src/state/documents';
-import { loadSync, startSyncSession } from '../../src/state/sync';
+import { loadSync, resolveSyncConflicts, startSyncSession } from '../../src/state/sync';
 import { setupProject } from './helpers';
 
 const BIB = `% my library
@@ -221,5 +221,30 @@ describe('external changes and sync', () => {
     backend.emit('syncChanged', { ...backend.github.status, state: 'idle' });
     await vi.advanceTimersByTimeAsync(1500);
     expect(count()).toBe(2);
+  });
+
+  it('does not compare files with the last commit while a conflict is being resolved', async () => {
+    const backend = await setupProject({ 'main.tex': 'theirs, written by the merge' });
+    backend.github.status = { ...backend.github.status, state: 'conflict' };
+    backend.github.commits = [{ id: 'head', shortId: 'head', message: 'm', author: 'a', time: '2026-01-01T00:00:00Z' }];
+    backend.github.oldFiles.set('head:main.tex', 'mine');
+    vi.useFakeTimers();
+    stop = startSyncSession();
+    await loadSync();
+    let finish = () => {};
+    const call = backend.call.bind(backend);
+    vi.spyOn(backend, 'call').mockImplementation(((name, args) => (name === 'syncConflictResolve'
+      ? new Promise((done) => { finish = () => done(backend.github.status as never); })
+      : call(name, args))) as typeof backend.call);
+    const resolved = resolveSyncConflicts([]);
+    await vi.advanceTimersByTimeAsync(0);
+    backend.emit('fsChanged', { projectId: 'mem', paths: ['main.tex'] });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(backend.calls.filter((c) => c.name === 'syncNotifySaved')).toEqual([]);
+    backend.github.oldFiles.set('head:main.tex', 'theirs, written by the merge'); // the branch moved
+    finish();
+    await resolved;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(backend.calls.filter((c) => c.name === 'syncNotifySaved')).toEqual([]);
   });
 });

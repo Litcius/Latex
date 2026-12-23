@@ -21,7 +21,7 @@ function QuestionDialog({ question }: { question: Question }) {
         </Button>
       ))}
     >
-      {question.message && <p>{question.message}</p>}
+      {question.message && <p className="question-message">{question.message}</p>}
       {question.input && (
         <form
           onSubmit={(e) => {

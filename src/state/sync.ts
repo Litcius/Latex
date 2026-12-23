@@ -93,7 +93,11 @@ export async function setSyncConfig(patch: Partial<SyncConfig>): Promise<void> {
   }
 }
 
+/** While a merge is being written, files and the last commit disagree for a moment. */
+let resolving = false;
+
 export async function resolveSyncConflicts(resolutions: Resolution[]): Promise<boolean> {
+  resolving = true;
   try {
     if (!(await flushAll())) return false;
     applyStatus(await backend().call('syncConflictResolve', { projectId: projectId(), resolutions }));
@@ -101,6 +105,8 @@ export async function resolveSyncConflicts(resolutions: Resolution[]): Promise<b
   } catch (e) {
     notify(t('Cannot resolve the conflict'), e);
     return false;
+  } finally {
+    resolving = false;
   }
 }
 
@@ -176,7 +182,7 @@ function observeExternalChanges(): () => void {
   const check = async () => {
     if (project !== projectId()) return;
     // A running sync may still be writing and has not committed yet: look afterwards.
-    if (useSync.getState().status?.state === 'syncing') return schedule();
+    if (resolving || useSync.getState().status?.state === 'syncing') return schedule();
     const paths = everything ? [] : [...changed];
     changed = new Set();
     everything = false;

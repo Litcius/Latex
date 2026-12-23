@@ -180,3 +180,6 @@ ins { color: var(--ok); text-decoration: none; margin-left: 2px; }
   body > #print-root { display: block !important; }
   #print-root img { display: block; width: 100%; break-after: page; }
 }
+
+/* messages may hold paragraphs and lists of paths */
+.question-message { white-space: pre-line; overflow-wrap: anywhere; }
