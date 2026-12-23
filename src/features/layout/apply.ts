@@ -12,6 +12,7 @@ import { type Change, loadLayout, type Offer, selectElement, useLayout } from '.
 import { projectId } from '../../state/project';
 import { projectIndex, sourceTexts } from '../../state/sources';
 import { useUi } from '../../state/ui';
+import { setPartLabel } from './advanced';
 import { positions, readsBefore } from './anchors';
 import { type Edits, renameReferences, resize, setLabel, setPlacement } from './edit';
 import { type FigureElement, sourceFigures } from './model';
@@ -246,15 +247,16 @@ export function strengthen(element: FigureElement, offer: Offer): Promise<void> 
 }
 
 /** Renames the figure's label and every reference to it in the project. */
-export function renameLabel(element: FigureElement, label: string): Promise<void> {
+export function renameLabel(element: FigureElement, label: string, part?: { old: string | null; at: number }): Promise<void> {
   return exclusive(async () => {
-    const old = element.label;
+    const old = part ? part.old : element.label;
     const { files } = await projectIndex();
     const all = files.flatMap((f) => f.labels.map((l) => l.name));
     if (label === old) return;
     if (all.includes(label)) return say(t('The label {label} is already used.', { label }));
     if (old && all.filter((l) => l === old).length > 1) return say(t('The label {label} is defined more than once; change it in the source.', { label: old }));
-    const plan = new Map<string, (text: string) => Edits>([[element.file, (text) => setLabel(text, element.range!, label)]]);
+    const plan = new Map<string, (text: string) => Edits>([[element.file, (text) => (part
+      ? setPartLabel(text, element.range!, part.at, label) : setLabel(text, element.range!, label))]]);
     let count = 0;
     for (const file of old ? files : []) {
       const uses = file.refs.filter((r) => r.name === old).length;
@@ -268,7 +270,7 @@ export function renameLabel(element: FigureElement, label: string): Promise<void
       });
     }
     await change(plan, {
-      ...expectation(element), id: `figure:label:${label}`,
+      ...expectation(element), ...(!part && { id: `figure:label:${label}` }),
       ...(count && { note: t('{count} references were updated.', { count }) }),
     });
   });

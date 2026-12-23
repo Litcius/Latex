@@ -288,20 +288,23 @@ impl SyncTex {
                     }
                 }
             }
-            // headers and footers hang higher in the page than the text does,
-            // and are tagged with whatever line was being read at the time
-            let depth = |mut i: usize| {
-                let mut vboxes = 0;
+            // the text of a page is in the tallest box of its third level; headers
+            // and footers are not, and are tagged with whatever was being read
+            let level = |mut i: usize| {
+                let mut vboxes = Vec::new();
                 while let Some(p) = page.nodes[i].parent {
-                    vboxes += usize::from(page.nodes[p].kind == Kind::VBox);
+                    if page.nodes[p].kind == Kind::VBox {
+                        vboxes.push(p);
+                    }
                     i = p;
                 }
                 vboxes
             };
-            let mut depths: Vec<usize> = boxes.keys().map(|&i| depth(i)).collect();
-            depths.sort_unstable();
-            let body = depths.get(depths.len() / 2).copied().unwrap_or(0);
-            boxes.retain(|&i, _| depth(i) >= body);
+            let third = |i: usize| level(i).into_iter().rev().nth(2);
+            let body = (0..page.nodes.len())
+                .filter(|&i| page.nodes[i].kind == Kind::VBox && level(i).len() == 2)
+                .max_by_key(|&i| page.nodes[i].height + page.nodes[i].depth);
+            boxes.retain(|&i, _| body.is_some() && third(i) == body);
             rects.extend(
                 boxes
                     .into_iter()

@@ -48,6 +48,8 @@ export interface LayoutGraphic {
 export interface LayoutFloat {
   id: number; env: 'figure' | 'figure*'; file: string; beginLine: number; endLine: number;
   boxes: SyncRect[]; graphics: LayoutGraphic[]; captions: SyncRect[]; rotated: boolean;
+  /** the page has columns that a figure* spans */
+  twoColumns?: boolean;
 }
 export interface LayoutMap { reason: LayoutReason | null; pdfRev: Rev | null; files: Record<string, Rev>; floats: LayoutFloat[] }
 

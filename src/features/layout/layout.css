@@ -31,3 +31,6 @@
 .layout-drop.is-over { border-top: 4px solid #1d5fd0; }
 .layout-drop.is-refused { border-color: #a4243b; }
 .layout-drop span { position: absolute; bottom: 4px; left: 0; padding: 0 0.3rem; font-size: 0.75rem; white-space: nowrap; background: #fff; color: #1a1a1a; }
+.layout-guide { position: absolute; z-index: 4; width: 0; pointer-events: none; border-left: 1px dashed #b86e00; }
+.layout-edit.is-picked { border-color: #1d5fd0; border-width: 2px; }
+.layout-conflicts { margin: 0.5rem 0 0; padding-left: 1.2rem; }

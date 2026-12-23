@@ -7,6 +7,7 @@ Second prerelease, for private testing. The new features were tested on Linux on
 ### Added
 
 - Move figures within a file by dragging in the PDF.
+- Two-column documents: change a figure between one and two columns; edit subfigures.
 - Supporting Information written from recorded facts, with what is missing listed.
 - Publication snapshots, comparing them, and a check before submitting.
 - Data Analysis: re-run a snapshot's analyses and compare the results.

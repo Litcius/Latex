@@ -6,11 +6,12 @@
 import { index, parse, type SyntaxNode, type TextEdit, walk } from '@litcius/latex-model';
 import { msg } from '../../i18n';
 import type { SourceGraphic, Widths } from './model';
+import type { SpanRefusal } from './advanced';
 import type { MoveRefusal } from './move';
 
 type Range = { from: number; to: number };
 
-export type Edits = TextEdit[] | Refusal | MoveRefusal;
+export type Edits = TextEdit[] | Refusal | MoveRefusal | SpanRefusal;
 export type Refusal = typeof REFUSALS[keyof typeof REFUSALS];
 export const REFUSALS = {
   computed: msg('The size is written as an expression; edit it in the source.'),

@@ -44,6 +44,8 @@ pub struct Float {
     pub captions: Vec<PdfRect>,
     /// Set in a landscape page, where the positions cannot be used.
     pub rotated: bool,
+    /// The page has columns that a `figure*` spans.
+    pub two_columns: bool,
 }
 
 struct Mark {
@@ -146,8 +148,13 @@ pub fn parse(root: &Path, text: &str) -> Vec<Float> {
         };
         let tail = &fields[6..];
         match (kind, tail) {
-            ("f", [width, height, depth, flag]) => {
+            ("f", [width, height, depth, flag, column, text]) => {
                 float.rotated |= *flag == "rotated";
+                // read outside any box, where they are the page's own
+                float.two_columns = matches!(
+                    (number(column), number(text)),
+                    (Some(c), Some(t)) if c > 0 && t > c + c / 2
+                );
                 let size = (number(width), number(height), number(depth));
                 if let (Some(w), Some(h), Some(d)) = size {
                     float

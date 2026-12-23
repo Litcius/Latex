@@ -15,6 +15,7 @@ export interface FigureElement {
   line: number;
   env: 'figure' | 'figure*';
   endLine: number;
+  twoColumns: boolean;
   /** the environment in the compiled source; null when it is not written there */
   range: { from: number; to: number } | null;
   label: string | null;
@@ -155,7 +156,7 @@ export function figureElements(floats: LayoutFloat[], texts: Map<string, string>
     else if (records.some((r) => r.boxes.length && r.graphics.some((g) => !r.boxes.some((b) => inside(g.rect, b))))) reason = 'mismatch';
 
     const shared = {
-      file: first.file, line: first.beginLine, endLine: first.endLine, env: first.env, reason,
+      file: first.file, line: first.beginLine, endLine: first.endLine, env: first.env, reason, twoColumns: records.some((r) => !!r.twoColumns),
       range: source && { from: source.from, to: source.to },
       label: source?.label ?? null, caption: source?.caption ?? null, placement: source?.placement ?? null,
     };

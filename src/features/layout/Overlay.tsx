@@ -41,7 +41,15 @@ export function PageOverlay({ page, scale }: { page: number; scale: number }) {
           {...(active && move.handlers)}
           onClick={(e) => {
             e.stopPropagation();
-            if (!move.dragged()) selectElement(element.id);
+            if (move.dragged()) return;
+            // a click on a picture of the selected figure picks that part
+            const sheet = e.currentTarget.getBoundingClientRect();
+            const x = box.x + (e.clientX - sheet.left) / scale;
+            const y = box.y + (e.clientY - sheet.top) / scale;
+            const picture = element.graphics.findIndex((g) => g.boxes.some((b) => b.page === page
+              && x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height));
+            useLayout.setState({ picture: active && picture >= 0 ? picture : null });
+            selectElement(element.id);
           }}
           onDoubleClick={(e) => {
             e.stopPropagation();
@@ -54,7 +62,7 @@ export function PageOverlay({ page, scale }: { page: number; scale: number }) {
           .filter((b) => b.page === page)
           .map((b, j) => <span key={j} className="layout-part" style={style(b)} />)}
         {active && !state && element.graphics.map((g, index) => g.widths && g.boxes[0]?.page === page && (
-          <Handle key={index} element={element} index={index} box={g.boxes[0]} scale={scale} />
+          <Handle key={index} element={element} index={index} box={g.boxes[0]} column={box} scale={scale} />
         ))}
       </span>
     );
@@ -128,12 +136,15 @@ const useStale = (revs: Record<string, string>) =>
   useDocuments((s) => s.docs.filter((d) => isStale(d, revs)).map((d) => d.path).join('\n'));
 
 const MIN_POINTS = 8;
+const SHARES = [0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1];
 
 /**
  * The corner handle of one picture: a preview while dragging or stepping with the arrow keys, one
  * edit on release or Enter, nothing on Escape.
  */
-function Handle({ element, index, box, scale }: { element: FigureElement; index: number; box: SyncRect; scale: number }) {
+function Handle({ element, index, box, column, scale }: {
+  element: FigureElement; index: number; box: SyncRect; column: SyncRect; scale: number;
+}) {
   const [preview, setPreview] = useState<{ x: number; y: number } | null>(null);
   const applying = useLayout((s) => s.busy);
   const busy = useBuild((s) => s.running) || applying;
@@ -151,11 +162,16 @@ function Handle({ element, index, box, scale }: { element: FigureElement; index:
     return () => window.removeEventListener('keydown', escape);
   }, [preview]);
 
+  /** a width within a few points of a simple share of the line becomes that share */
+  const snapped = (f: number) => {
+    const share = SHARES.find((k) => Math.abs(box.width * f - k * widths.line) < 3);
+    return share ? (share * widths.line) / box.width : f;
+  };
   /** factors limited to the width of the line, with the ratio kept unless `free` */
   const limited = (x: number, y: number, free: boolean) => {
     const clamp = (f: number) => Math.min(Math.max(widths.line, box.width) / box.width, Math.max(MIN_POINTS / box.width, f));
     if (free) return { x: clamp(x), y: Math.max(MIN_POINTS / box.height, y) };
-    const f = clamp(Math.abs(x - 1) >= Math.abs(y - 1) ? x : y);
+    const f = snapped(clamp(Math.abs(x - 1) >= Math.abs(y - 1) ? x : y));
     return { x: f, y: f };
   };
   const commit = (size: { x: number; y: number } | null) => {
@@ -166,6 +182,10 @@ function Handle({ element, index, box, scale }: { element: FigureElement; index:
   const path = element.graphics[index]!.path;
   return (
     <>
+      {/* the edges and middle of the line the figure stands in */}
+      {preview && [0, 0.5, 1].map((k) => (
+        <span key={k} className="layout-guide" style={{ left: (column.x + column.width * k) * scale, top: column.y * scale, height: column.height * scale }} />
+      ))}
       {preview && (
         <span className="layout-preview" style={{ left: box.x * scale, top: box.y * scale, width: box.width * preview.x * scale, height: box.height * preview.y * scale }}>
           <span role="status">

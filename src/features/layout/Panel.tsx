@@ -10,6 +10,7 @@ import { projectId } from '../../state/project';
 import { granted, showFound, useResearch } from '../../state/research';
 import { Button } from '../../ui/controls';
 import { msg, t } from '../../i18n';
+import { conflicts, crowdedRows, parts, type Separator, separatorOf, setPartCaption, setPartWidth, setSeparator, setSpan, swapParts } from './advanced';
 import { moveTargets } from './anchors';
 import { editFigure, moveFigure, redoLayout, renameLabel, resizeFigure, strengthen, undoLayout } from './apply';
 import { type Alignment, alignmentOf, type Edits, resetSize, setAlignment, setCaption, setPlacement, setWidth } from './edit';
@@ -98,6 +99,106 @@ function Field({ label, value, multiline, onApply }: { label: string; value: str
 const PLACEMENTS = ['', 'htbp', 't', 'b', 'p', 'ht', '!ht', '!htbp'];
 const ALIGN = { left: msg('Left'), center: msg('Center'), right: msg('Right') } as const;
 
+const ROWS = { spread: msg('Side by side, spread apart'), gap: msg('Side by side, small gap'), row: msg('Next part on a new row') } as const;
+
+/** Width of column or page, and the boxes of a compound figure. */
+function Compound({ element, text }: { element: FigureElement; text: string }) {
+  const picture = useLayout((s) => s.picture);
+  const source = element.range!;
+  const full = element.env === 'figure*';
+  const change = (make: (now: string) => Edits, note?: string) => void editFigure(element, make, { placement: !!note, note });
+  const boxes = parts(text, source);
+  // the part that holds the picture pointed at
+  const chosen = picture === null ? null : boxes.findIndex((p) => {
+    const at = element.graphics[picture]?.from;
+    return at !== undefined && at >= p.from && at < p.to;
+  });
+  return (
+    <>
+      <label className="layout-field">
+        <input
+          type="checkbox" checked={full} disabled={!full && !element.twoColumns}
+          onChange={() => change((now) => setSpan(now, source, !full),
+            full ? undefined : t('LaTeX puts a full-width figure at the top of a page, at the earliest the page after the one it is written on.'))}
+        />
+        {t('Across both columns (figure*)')}
+      </label>
+      {!full && !element.twoColumns && <p className="layout-hint">{t('This document has one column, so there is nothing to span.')}</p>}
+      {boxes.map((part, i) => {
+        const n = i + 1;
+        const next = i + 1 < boxes.length ? separatorOf(text, source, i) : undefined;
+        return (
+          <fieldset key={`${i}:${part.from}`} className={`layout-edit ${chosen === i ? 'is-picked' : ''}`}>
+            <legend>{t('Part {number}', { number: n })}</legend>
+            {part.width && (
+              <Field label={t('Width of part {number}', { number: n })} value={text.slice(part.width.from, part.width.to)}
+                onApply={(v) => change((now) => setPartWidth(now, source, i, v))} />
+            )}
+            <Field label={t('Caption of part {number}', { number: n })} value={part.caption ? text.slice(part.caption.from, part.caption.to) : ''}
+              onApply={(v) => change((now) => setPartCaption(now, source, i, v))} />
+            <Field label={t('Label of part {number}', { number: n })} value={part.label?.name ?? ''}
+              onApply={(v) => void renameLabel(element, v.trim(), { old: part.label?.name ?? null, at: i })} />
+            {next !== undefined && (
+              <div className="layout-field">
+                <Button onClick={() => change((now) => swapParts(now, source, i))}>{t('Swap parts {first} and {second}', { first: n, second: n + 1 })}</Button>
+                {next === null ? <span className="layout-hint">{t('What stands between these parts is edited in the source.')}</span> : (
+                  <label>
+                    {t('After part {number}', { number: n })}
+                    <select
+                      value={next}
+                      onChange={(e) => {
+                        const value = e.target.value as Separator;
+                        change((now) => setSeparator(now, source, i, value));
+                      }}
+                    >
+                      {next === 'none' && <option value="none">{t('Not set')}</option>}
+                      {(Object.keys(ROWS) as Separator[]).map((k) => <option key={k} value={k}>{t(ROWS[k])}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
+          </fieldset>
+        );
+      })}
+    </>
+  );
+}
+
+/** What is wrong with the figure as it is on the page. */
+function Conflicts({ element }: { element: FigureElement }) {
+  const elements = useLayout((s) => s.elements);
+  const diagnostics = useBuild((s) => s.diagnostics);
+  const applying = useLayout((s) => s.busy);
+  const busy = useBuild((s) => s.running) || applying;
+  const [text, setText] = useState('');
+  useEffect(() => {
+    const doc = findDoc(element.file);
+    const open = doc && getBuffer(doc.id)?.getText();
+    if (open !== undefined) setText(open);
+    else void backend().call('fsReadText', { projectId: projectId(), path: element.file }).then((r) => setText(r.text), () => {});
+  }, [element]);
+  const found = conflicts(element, elements, diagnostics);
+  // the text may not be this element's yet
+  const crowded = element.range && text.startsWith('\\begin{figure', element.range.from) ? crowdedRows(text, element.range) : 0;
+  if (crowded) found.push({ message: t('A row of parts is wider than the line, so LaTeX wraps it.') });
+  if (!found.length) return null;
+  return (
+    <ul className="layout-conflicts">
+      {found.map((c) => (
+        <li key={c.message}>
+          {c.message}
+          {c.fit !== undefined && (
+            <Button disabled={busy} onClick={() => void editFigure(element, (now) => setWidth(now, element.graphics[c.fit!]!, '\\linewidth'))}>
+              {t('Fit to the line')}
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The changes offered for a figure that was matched with certainty. */
 function Editor({ element }: { element: FigureElement }) {
   const applying = useLayout((s) => s.busy);
@@ -163,6 +264,7 @@ function Editor({ element }: { element: FigureElement }) {
           {(Object.keys(ALIGN) as Alignment[]).map((a) => <option key={a} value={a}>{t(ALIGN[a])}</option>)}
         </select>
       </label>
+      {text !== null && text.startsWith('\\begin{figure', source.from) && <Compound element={element} text={text} />}
       <Field label={t('Caption')} value={element.caption ?? ''} multiline onApply={(v) => change((now) => setCaption(now, source, v))} />
       <Field label={t('Label')} value={element.label ?? ''} onApply={(v) => void renameLabel(element, v.trim())} />
     </fieldset>
@@ -251,6 +353,7 @@ function Details({ element, stale }: { element: FigureElement; stale: boolean })
         <dd>{t('Page {pages}', { pages })}, {element.env === 'figure*' ? t('Page width') : t('Column width|span')}</dd>
         {!element.reason && !stale && <Artifacts element={element} />}
       </dl>
+      {!element.reason && !stale && <Conflicts element={element} />}
       {!element.reason && !stale && <Editor key={element.id} element={element} />}
       {!element.reason && !stale && <Mover key={`move:${element.id}`} element={element} />}
     </>

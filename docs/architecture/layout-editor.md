@@ -117,3 +117,21 @@ block's output (`layoutLines`). Headers, footers and column boxes are left out; 
 such a line is not offered. After compiling, the figure is compared with its new neighbours in
 reading order. Where LaTeX put it elsewhere, `[h!]`, `[H]` or `\FloatBarrier` are offered, each one
 undoable edit, the last two adding their package.
+
+## Columns and compound figures (L3)
+
+Code: `src/features/layout/advanced.ts`.
+
+- `figure` and `figure*`: the inspector renames the environment. Offered only when the layout pass saw
+  columns. Refused with `[H]`, inside another environment, and for `figure` inside `multicols`. Going back
+  to `figure`, `\textwidth` in picture and subfigure widths becomes `\linewidth`.
+- Parts (`subfigure`, `\subfloat`): width, caption, label (references are renamed), exchanging neighbours,
+  and the spacing between them where only a recognised spacing command stands there. Parts cannot be
+  dragged, and have no artifact links of their own.
+- While a picture is resized, guides show the line's edges and middle, and the width snaps to a quarter,
+  third, half, two thirds, three quarters or the whole line when within 3 pt.
+- Reported: a picture wider than its line, figures overlapping on a page, overfull or too-large warnings
+  inside the figure's lines, and a row of relative subfigure widths over 1. Nothing else is detected.
+- No journal class is installed where this was built (IEEEtran, elsarticle, revtex, acmart, llncs), so
+  none is tested. Two columns were tested with `article` and `twocolumn` only.
+

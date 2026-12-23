@@ -36,6 +36,8 @@ interface LayoutState {
   drag: { dx: number; dy: number; gap: number | null } | null;
   /** stronger placements offered after LaTeX put a moved figure elsewhere */
   offers: Offer[];
+  /** the picture of the selected figure last pointed at */
+  picture: number | null;
 }
 
 export type Offer = 'h!' | 'H' | 'barrier';
@@ -46,7 +48,7 @@ export type Change = { path: string; before: string; after: string }[];
 const empty: LayoutState = {
   project: '', mode: 'view', loading: false, reason: null, error: null, elements: [], revs: {}, selected: null, reveal: null,
   busy: false, keepRatio: true, notice: [], failed: false, past: [], future: [],
-  moves: null, drag: null, offers: [],
+  moves: null, drag: null, offers: [], picture: null,
 };
 
 export const useLayout = create<LayoutState>()(() => ({ ...empty }));

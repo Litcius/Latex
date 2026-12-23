@@ -55,7 +55,11 @@
         \hbox_set:Nn \l__litc_box
           {
             \exp_args:Nx \__litc_mark:nn { f | \l__litc_id_tl }
-              { \__litc_dims:N \@currbox | \l__litc_flag_tl }
+              {
+                \__litc_dims:N \@currbox | \l__litc_flag_tl
+                | \dim_to_decimal_in_sp:n { \columnwidth }
+                | \dim_to_decimal_in_sp:n { \textwidth }
+              }
             \box \@currbox
           }
         \tex_global:D \tex_setbox:D \@currbox \tex_box:D \l__litc_box

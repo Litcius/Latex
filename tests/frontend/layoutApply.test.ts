@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { editFigure, renameLabel, resizeFigure, undoLayout } from '../../src/features/layout/apply';
+import { editFigure, renameLabel, resizeFigure, strengthen, undoLayout } from '../../src/features/layout/apply';
 import { setCaption } from '../../src/features/layout/edit';
 import { type MemoryBackend, memoryRev } from '../../src/platform/memory';
 import type { LayoutMap, SyncRect } from '../../src/platform/types';
-import { getBuffer, openDocument } from '../../src/state/documents';
+import { getBuffer, openDocument, saveAll } from '../../src/state/documents';
 import { loadLayout, setLayoutMode, useLayout } from '../../src/state/layout';
 import { useUi } from '../../src/state/ui';
 import { setupProject } from './helpers';
@@ -104,5 +104,28 @@ describe('writing a layout edit', () => {
     await undoLayout();
     expect(toasts()).toContain('was changed after this edit');
     expect(getBuffer((await openDocument('other.tex'))!.id)!.getText()).toContain('fig:pair');
+  });
+
+  it('insists on a place with [h!], [H] or a barrier, adding the package each needs', async () => {
+    const whole = `\\documentclass{article}\n\\begin{document}\n${MAIN}After.\n\\end{document}\n`;
+    backend.files.set('main.tex', whole);
+    getBuffer(docId)!.replaceAll(whole);
+    await saveAll();
+    backend.layout = mapOf({ 'main.tex': whole, 'other.tex': OTHER });
+    backend.layout.floats[0]!.beginLine = 3;
+    backend.layout.floats[0]!.endLine = 7;
+    backend.layout.floats[0]!.graphics.forEach((g) => (g.line += 2));
+    await loadLayout();
+    for (const [offer, expected] of [
+      ['h!', ['\\begin{figure}[h!]']],
+      ['H', ['\\usepackage{float}', '\\begin{figure}[H]']],
+      ['barrier', ['\\usepackage{placeins}', '\\end{figure}\n\\FloatBarrier\n']],
+    ] as const) {
+      await strengthen(element(), offer);
+      for (const part of expected) expect(backend.files.get('main.tex')).toContain(part);
+      await undoLayout();
+      expect(backend.files.get('main.tex')).toBe(whole);
+      await loadLayout();
+    }
   });
 });
