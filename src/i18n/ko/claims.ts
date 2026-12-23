@@ -71,6 +71,13 @@ export const claims = {
   'Cannot remove the link': '연결을 제거할 수 없습니다',
   'The text or the evidence changed since it was shown. Look again before marking it.': '화면에 보인 뒤 글이나 근거가 바뀌었습니다. 다시 확인한 뒤 표시하세요.',
   'Cannot mark as reviewed': '검토함으로 표시할 수 없습니다',
+  'A comment or claim marker stands in the text you changed, and there is no sure place for it. Use "Edit source" for this block.': '바꾼 글 안에 주석이나 주장 표시가 있어 둘 자리를 확정할 수 없습니다. 이 블록은 "원본 편집"을 사용하세요.',
+  'Only the record of the link is removed. The text is not changed.': '연결 기록만 제거합니다. 글은 바꾸지 않습니다.',
+  'This link was undone. Its record is still saved, because undo only reaches the text.': '이 연결은 실행 취소했습니다. 실행 취소는 글에만 미치므로 기록은 아직 저장되어 있습니다.',
+  'Both markers are gone and the claim was never reviewed. This is what an undone link leaves behind.': '표시 두 개가 모두 없고 검토한 적이 없는 주장입니다. 연결을 실행 취소하면 이렇게 남습니다.',
+  'Remove the leftover record': '남은 기록 제거',
+  'If you meant to keep the link, redo, or restore it below.': '연결을 유지하려면 다시 실행하거나 아래에서 되살리세요.',
+  'Left by an undone link? Open to remove it.': '실행 취소한 연결의 흔적인가요? 열어서 제거하세요.',
   'No text is linked at the cursor.': '커서 위치에 연결한 글이 없습니다.',
 };
 

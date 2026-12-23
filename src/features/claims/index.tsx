@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { t, tMessage } from '../../i18n';
 import type { ClaimInfo } from '../../platform/types';
-import { loadClaims, startLink, useClaims } from '../../state/claims';
+import { isLeftover, loadClaims, startLink, useClaims } from '../../state/claims';
 import { useResearch } from '../../state/research';
 import { Button } from '../../ui/controls';
 import { Icon } from '../../ui/icons';
@@ -17,6 +17,7 @@ function Row({ claim }: { claim: ClaimInfo }) {
     <li>
       <button type="button" className="claim-row" data-testid="claim-row" onClick={() => useClaims.setState({ selected: claim.claimId })}>
         <span className="claim-quote">{claim.anchor.quote}</span>
+        {isLeftover(claim) && <span className="claim-leftover">{t('Left by an undone link? Open to remove it.')}</span>}
         <span className="hint">{claim.evidence.map((e) => e.valueName ?? e.artifactId).join(', ')}</span>
       </button>
     </li>

@@ -1,6 +1,7 @@
 .claim-list, .claim-choices { list-style: none; margin: 0; padding: 0; }
 .claim-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; text-align: left; background: none; border: 1px solid var(--border); border-radius: 4px; margin-bottom: 4px; cursor: pointer; color: inherit; }
 .claim-row:hover { background: var(--panel); }
+.claim-leftover { font-weight: 600; }
 .claim-quote { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .claim-detail blockquote, .claim-draft { margin: 8px 0; padding: 4px 10px; border-left: 3px solid var(--info); white-space: pre-wrap; max-height: 30vh; overflow: auto; }
 .claim-place { background: none; border: 0; padding: 0; color: var(--info); text-align: left; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }

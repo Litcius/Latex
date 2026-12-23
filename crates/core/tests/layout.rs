@@ -707,19 +707,19 @@ fn a_source_changed_during_the_pass_is_stale() {
         return;
     }
     let env = env();
-    // the pass alone waits long enough for the edit
-    let slow = "\\ExplSyntaxOn\\cs_if_exist:cT{g__litc_out}{\\int_step_inline:nn{3000000}{}}\\ExplSyntaxOff";
+    // the pass alone says it has read the source, then waits for go.flag: no timing
+    let slow = "\\ifcsname g__litc_out\\endcsname\\newwrite\\s\\immediate\\openout\\s=started.flag \\immediate\\closeout\\s\\newread\\w\\loop\\openin\\w=go.flag \\ifeof\\w\\repeat\\closein\\w\\fi";
     let p = project(&env, "p", &simple(slow));
     env.core.build_run(&p.id).unwrap();
     let (core, id) = (env.core.clone(), p.id.clone());
     let pass = std::thread::spawn(move || core.layout_map(&id).unwrap());
     let started = std::time::Instant::now();
-    while !env.root.join("p/.litcius/layout").exists() {
+    while !env.root.join("p/.litcius/layout/started.flag").exists() {
         assert!(started.elapsed().as_secs() < 30);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    std::thread::sleep(std::time::Duration::from_millis(100));
     env.edit(&p.id, "main.tex", &simple("edited"));
+    std::fs::write(env.root.join("p/go.flag"), "").unwrap();
     assert_eq!(pass.join().unwrap().reason.as_deref(), Some("stale"));
     env.edit(&p.id, "main.tex", &simple(slow));
     assert_eq!(env.core.layout_map(&p.id).unwrap().reason, None);

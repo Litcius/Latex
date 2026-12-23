@@ -87,6 +87,44 @@ describe('writing inline changes', () => {
     expect(change(source, lazy, 4, [])).toBe(source.replace('\\emph{lazy} ', ''));
   });
 
+  const words = (s: string) => s.replace(/\\[a-z]+\{|\}/g, '');
+
+  it('never moves a comment when formatting changes around it', () => {
+    const between = 'alpha % one\n  beta gamma delta';
+    const at = shown(tokens(between)).indexOf('alpha beta');
+    // bold across the comment: it stays between the same two words, with its indentation
+    expect(change(between, at, 10, typed('alpha beta', ['bold']))).toBe('\\textbf{alpha % one\n  beta} gamma delta');
+    expect(change('\\emph{alpha % one\n  beta} gamma', 0, 10, typed('alpha beta'))).toBe('alpha % one\n  beta gamma');
+    const ends = 'first line % one\nsecond line% two\nthird';
+    const all = tokens(ends);
+    const bold = change(ends, 0, all.length, all.map((t) => ({ ...t, marks: ['bold' as const] })))!;
+    expect(words(bold)).toBe(ends);
+  });
+
+  it('keeps the markers of a claim around part of a paragraph where they are', () => {
+    const source = 'Intro words here.\n%litcius:begin:c1\nThe slope is high. %litcius:end:c1\nAnd more follows.';
+    const bold = (from: string, length = from.length) => change(source, shown(tokens(source)).indexOf(from), length, typed(from, ['bold']))!;
+    for (const chosen of ['here. The', 'high. And', 'words here. The slope', 'slope']) {
+      const out = bold(chosen);
+      expect(words(out), chosen).toBe(source);
+    }
+    // typing at the edges and inside leaves both markers on their own places
+    const typedAt = (word: string, text: string) => change(source, shown(tokens(source)).indexOf(word), 0, typed(text))!;
+    expect(typedAt('slope', 'steep ')).toBe(source.replace('slope', 'steep slope'));
+    expect(typedAt('And', 'So. ')).toBe(source.replace('And', 'So. And'));
+    // at the start edge as well, what is typed stays outside the claim
+    expect(typedAt('The', 'So. ')).toBe(source.replace('here.\n', 'here.\nSo. '));
+  });
+
+  it('refuses when a comment has no sure place', () => {
+    const source = 'the old % note\nwords stay';
+    // both neighbours of the comment are replaced
+    expect(change(source, 4, 9, typed('new terms'))).toBeNull();
+    // one neighbour is enough to know where it belongs
+    expect(change(source, 4, 3, typed('red'))).toBe('the red % note\nwords stay');
+    expect(change(source, 8, 5, typed('terms'))).toBe('the old % note\nterms stay');
+  });
+
   it('adds and removes formatting around a selection', () => {
     expect(change('one two three', 4, 3, typed('two', ['bold']))).toBe('one \\textbf{two} three');
     expect(change('one \\textbf{two} three', 4, 3, typed('two'))).toBe('one two three');
@@ -139,6 +177,14 @@ function randomEdit(source: string, r: ReturnType<typeof random>): 'written' | '
   // a comment inside an atom goes with it
   const inAtoms = inline.units.filter((u) => u.atom).reduce((sum, u) => sum + comments(source.slice(u.from, u.to)), 0);
   if (comments(next) < comments(source) - inAtoms) throw new Error(`comment lost: ${JSON.stringify([source.slice(Math.max(0, edits[0]!.from - 80), edits[0]!.from + 80), edits])}`);
+  // formatting alone never moves a comment away from the words around it
+  if (kind === 3) {
+    const plain = (s: string) => {
+      const read = parseInline(s, 0, s.length)!;
+      return [...s.matchAll(/(?<!\\)%[^\n]*/g)].map((m) => [m[0].replace(/\}+$/, ''), read.units.filter((u) => u.from < m.index && (u.atom || u.text !== ' ')).length]);
+    };
+    if (!inAtoms) expect(plain(next), JSON.stringify([source, next])).toEqual(plain(source));
+  }
   return 'written';
 }
 

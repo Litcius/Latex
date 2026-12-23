@@ -60,6 +60,13 @@ for (const theme of ['light', 'dark'] as const) {
       await page.locator('.monaco-editor .view-lines').first().click();
       await page.keyboard.press('Control+Z');
       await expect.poll(saved).toBe(MANUSCRIPT);
+      // the record that undo cannot reach says where it came from, and offers removal first
+      await panel.getByRole('region', { name: 'Marker needs recovery first' }).getByTestId('claim-row').click();
+      await expect(panel).toContainText('This link was undone.');
+      await expect(panel.getByRole('button', { name: 'Remove the leftover record' })).toBeVisible();
+      await audit(page, 'undone link');
+      await panel.getByRole('button', { name: 'Back to all claims' }).click();
+      await page.locator('.monaco-editor .view-lines').first().click();
       await page.keyboard.press('Control+Y');
       await expect.poll(saved).toBe(marked);
 

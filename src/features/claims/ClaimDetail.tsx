@@ -1,7 +1,7 @@
 /** One claim: the passage and its evidence side by side, and what the user may do about it. */
 import { t, tMessage } from '../../i18n';
 import type { ClaimInfo, FilePlace } from '../../platform/types';
-import { markReviewed, relinkAt, removeClaim, startLink, useClaims } from '../../state/claims';
+import { isLeftover, markReviewed, relinkAt, removeClaim, startLink, useClaims } from '../../state/claims';
 import { revealSource } from '../../state/editor';
 import { inspect } from '../../state/research';
 import { Button } from '../../ui/controls';
@@ -45,6 +45,21 @@ function Places({ claim }: { claim: ClaimInfo }) {
   );
 }
 
+function Leftover({ claim }: { claim: ClaimInfo }) {
+  const undone = useClaims((s) => s.made.includes(claim.claimId));
+  return (
+    <div className="banner banner-warning" role="status">
+      <p>
+        {undone
+          ? t('This link was undone. Its record is still saved, because undo only reaches the text.')
+          : t('Both markers are gone and the claim was never reviewed. This is what an undone link leaves behind.')}
+      </p>
+      <Button tone="primary" onClick={() => void removeClaim(claim)}>{t('Remove the leftover record')}</Button>
+      <p className="hint">{t('If you meant to keep the link, redo, or restore it below.')}</p>
+    </div>
+  );
+}
+
 export function ClaimDetail({ claim }: { claim: ClaimInfo }) {
   const { anchor } = claim;
   const resolved = anchor.status === 'resolved';
@@ -60,6 +75,7 @@ export function ClaimDetail({ claim }: { claim: ClaimInfo }) {
           {t('Show in manuscript: {place}', { place: `${anchor.path}:${anchor.line}` })}
         </button>
       )}
+      {isLeftover(claim) && <Leftover claim={claim} />}
       {!resolved && <Places claim={claim} />}
       {/* the lost link is explained above */}
       {claim.reasons.length > 0 && <ul className="artifact-reasons">{claim.reasons.filter((r) => !r.startsWith('the link to the text is ')).map((r) => <li key={r}>{tMessage(r)}</li>)}</ul>}
@@ -83,7 +99,7 @@ export function ClaimDetail({ claim }: { claim: ClaimInfo }) {
       )}
       <div className="row-actions">
         {reviewable && <Button tone="primary" onClick={() => void markReviewed(claim)}>{t('Mark as reviewed')}</Button>}
-        <Button tone="quiet" onClick={() => void removeClaim(claim)}>{t('Remove link')}</Button>
+        {!isLeftover(claim) && <Button tone="quiet" onClick={() => void removeClaim(claim)}>{t('Remove link')}</Button>}
       </div>
     </section>
   );

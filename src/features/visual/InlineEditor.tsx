@@ -159,7 +159,11 @@ export function InlineEditor(props: InlineEditorProps) {
     const inline = parseInline(source, from, from + text.length);
     const edits = inline && writeInline(source, inline, tokens);
     if (!edits) {
-      useUi.getState().notify(t('That change cannot be written to the source safely. Use "Edit source" for this block.'), 'error');
+      // most often a comment, such as the marker of a linked claim, stands among the changed words
+      const commented = /(?<!\\)(?:\\\\)*%/.test(text);
+      useUi.getState().notify(commented
+        ? t('A comment or claim marker stands in the text you changed, and there is no sure place for it. Use "Edit source" for this block.')
+        : t('That change cannot be written to the source safely. Use "Edit source" for this block.'), 'error');
       load(v, from, from + text.length);
       return;
     }

@@ -79,6 +79,54 @@ lookup sends the DOI to doi.org / Crossref, only when you ask.
 it into the document. **References and problems check** finds missing labels,
 citations and files without compiling.
 
+## Research results, provenance and claims
+
+This continues the water-cooling experiment of the
+[Data Analysis guide](data-analysis.md): the workspace holds the data and the
+published results, and your manuscript is in its folder `paper`.
+
+### The research panel
+
+Open `paper` with **Open folder** and choose the **Research artifacts** tab. The
+workspace is one folder up, so choose **Review access…** and allow it: nothing
+there is read before that. Each published result is listed with its state.
+**Insert** on `cooling-s-fit-macros` asks which value you want (choose
+`\coolingRate`); **Insert** on `cooling-curve` writes a figure environment. The
+files are copied into `paper/linked/` and the copies are updated before a build.
+A result whose file was edited by hand is shown as *Conflicting*.
+
+### Where a number or figure comes from
+
+Put the cursor on the line that includes the figure and press **Ctrl+Alt+P**
+(macOS: Cmd+Alt+P), or use **Show provenance** on a Visual block or in the PDF's
+context menu. You see the data, the processing and the software recorded for it,
+and whether each input is unchanged since. What was not recorded is shown as *not
+recorded*.
+
+### Linking a sentence to its evidence
+
+The application cannot know which sentences depend on a result, so you say it.
+Put the cursor in the paragraph that states the cooling coefficient (or select
+part of it), press **Ctrl+Alt+K**, tick the result and the value, and choose
+**Link**. Two comment lines, `%litcius:begin:…` and `%litcius:end:…`, mark the
+passage in the file; they do not print. The record is kept in the workspace.
+
+### When the data change
+
+Import the new version and choose **Regenerate all** in Data Analysis, then open
+the **Impact and claims** tab in Litcius TeX. It lists what changed, with the
+previous and current value when the previous one was kept, and the passages to
+look at, such as *Review required*. Read the sentence, correct it if the
+conclusion changed, choose **Mark as reviewed**, and compile. Reviewing records
+that you looked; it does not check that the sentence is right. A passage whose
+evidence is in conflict cannot be marked until the result is published again.
+
+In Visual mode the markers are hidden. A change that would move a comment or a
+marker away from the words around it is refused: use **Edit source** for that
+block. If a marker is deleted, the claim asks you to restore it; nothing is moved
+by itself. Undoing a new link removes the markers but not the record, which the
+list then shows with **Remove the leftover record**.
+
 ## GitHub sync and conflicts
 
 Optional. Sign in under **Settings** with the code shown, or with a personal access

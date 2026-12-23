@@ -238,6 +238,12 @@ function spliced(source: string, inline: Inline, next: InlineToken[], p: number,
     else if (after && after.marks.join() === marks) at = after.from;
     else if (!marks) at = before ? (before.within.length ? wrappers[before.within[0]!]!.to : before.to) : inline.from;
     else return null;
+    // typed at the edge of a linked claim, text stays outside it
+    if (!removed.length && before && after && !before.marks.length && !after.marks.length && !marks) {
+      const between = source.slice(before.to, after.from);
+      if (/%litcius:end:/.test(between)) at = after.from;
+      else if (/%litcius:begin:/.test(between)) at = before.to;
+    }
     let text = '';
     for (const t of added) text = append(text, written(t));
     if (/(?:^|[^\\])(?:\\\\)*\\[a-zA-Z]+$/.test(source.slice(Math.max(inline.from, at - 40), at)) && /^[a-zA-Z]/.test(text)) text = ` ${text}`;
@@ -246,8 +252,75 @@ function spliced(source: string, inline: Inline, next: InlineToken[], p: number,
   return merged(edits);
 }
 
+/* ---------- comments stay between the same words ---------- */
+
+/*
+ * A comment may mean something where it stands: the markers of a linked claim are comments. Its
+ * place is told by the words around it, so it is counted in units other than spaces.
+ */
+interface Note {
+  /** the comment with its line end and the indentation after it, as written */
+  piece: string;
+  from: number;
+  /** words and atoms before it */
+  words: number;
+  /** a space stands between the word before it and the comment */
+  spaced: boolean;
+}
+
+const isWord = (t: InlineToken) => t.atom || t.text !== ' ';
+
+/** The comments of a stretch, except those inside atoms, which go with their atom. */
+function notes(source: string, inline: Inline): Note[] {
+  const text = source.slice(inline.from, inline.to);
+  const found: SyntaxNode[] = flatten(parse(text).root).filter((n) => n.type === 'comment').sort((a, b) => a.from - b.from);
+  return found.flatMap((node) => {
+    const from = inline.from + node.from;
+    if (inline.units.some((u) => u.atom && u.from <= from && from < u.to)) return [];
+    const before = inline.units.filter((u) => u.from < from);
+    const last = before[before.length - 1];
+    const piece = /^[^\r\n]*(?:\r?\n[ \t]*)?/.exec(text.slice(node.from))![0];
+    return [{ piece, from, words: before.filter(isWord).length, spaced: !!last && !isWord(last) }];
+  });
+}
+
+/**
+ * For each comment, the numbers of words that may precede it once the units read `next`. Empty for
+ * a comment whose neighbours on both sides are replaced: there is no place that is surely right.
+ */
+function allowed(inline: Inline, next: InlineToken[], comments: Note[]): number[][] {
+  const text = (t: InlineToken) => `${t.atom ? 'A' : 'C'}${t.atom ? t.text.trim() : t.text}`;
+  const old = inline.units.filter(isWord).map(text);
+  const now = next.filter(isWord).map(text);
+  const limit = Math.min(old.length, now.length);
+  let p = 0;
+  while (p < limit && old[p] === now[p]) p++;
+  let s = 0;
+  while (s < limit && old[old.length - 1 - s] === now[now.length - 1 - s]) s++;
+  // words only removed: whatever stood among them now stands where they were
+  const removedOnly = p + s >= now.length;
+  return comments.map((c) => [...new Set([
+    ...(removedOnly && c.words > p && c.words < old.length - s ? [p] : []),
+    ...(c.words <= p ? [c.words] : []),
+    ...(c.words >= old.length - s ? [c.words + now.length - old.length] : []),
+  ])]);
+}
+
+/** Whether every comment is still there, in order, between the same words. */
+function placed(source: string, inline: Inline, edits: TextEdit[], next: InlineToken[]): boolean {
+  const before = notes(source, inline);
+  if (!before.length) return true;
+  const out = applyEdits(source, edits);
+  const parsed = parseInline(out, inline.from, inline.to + out.length - source.length);
+  if (!parsed) return false;
+  const after = notes(out, parsed);
+  const places = allowed(inline, next, before);
+  return after.length === before.length
+    && after.every((c, i) => c.piece.trimEnd() === before[i]!.piece.trimEnd() && places[i]!.includes(c.words));
+}
+
 /** Writes the changed stretch anew, widened to whole formatting commands. */
-function rewritten(source: string, inline: Inline, next: InlineToken[], p: number, s: number): TextEdit[] {
+function rewritten(source: string, inline: Inline, next: InlineToken[], p: number, s: number): TextEdit[] | null {
   const { units, wrappers } = inline;
   const outer = (u: InlineUnit | undefined) => u?.within[0];
   let i = p;
@@ -263,31 +336,53 @@ function rewritten(source: string, inline: Inline, next: InlineToken[], p: numbe
   const to = j > i ? end(j - 1) : from;
 
   const tail = next.length - units.length;
+  const eol = source.includes('\r\n') ? '\r\n' : '\n';
+  // where in `next` each comment of the stretch belongs
+  const inside = notes(source, inline);
+  const places = allowed(inline, next, inside);
+  const words = next.flatMap((t, k) => (isWord(t) ? [k] : []));
+  const due = new Map<number, string>();
+  for (let n = 0; n < inside.length; n++) {
+    const note = inside[n]!;
+    if (note.from < from || note.from >= to) continue;
+    const count = places[n]![0];
+    if (count === undefined) return null;
+    const at = note.spaced ? words[count] ?? next.length : count ? words[count - 1]! + 1 : 0;
+    if (at < i || at > j + tail) return null;
+    due.set(at, (due.get(at) ?? '') + note.piece);
+  }
   let out = '';
   const open: MarkType[] = [];
+  const comment = (k: number) => {
+    const piece = due.get(k);
+    if (piece) out += piece;
+    return piece;
+  };
   for (let k = i; k < j + tail; k++) {
     const t = next[k]!;
-    const old = k < p ? units[k] : k >= next.length - s ? units[k - tail] : undefined;
+    // where only the formatting differs, the characters keep their own spelling and line breaks
+    const same = !tail && units[k] && units[k]!.atom === t.atom && units[k]!.text === t.text ? units[k] : undefined;
+    const old = k < p ? units[k] : k >= next.length - s ? units[k - tail] : same;
     let keep = 0;
     while (keep < open.length && t.marks.includes(open[keep]!)) keep++;
     out += '}'.repeat(open.length - keep);
     open.length = keep;
+    const noted = comment(k);
     for (const mark of t.marks) {
       if (open.includes(mark)) continue;
       const command = old?.within.map((w) => wrappers[w]!).find((w) => w.mark === mark)?.command ?? COMMAND_FOR[mark];
       out += `\\${command}{`;
       open.push(mark);
     }
-    out = append(out, old ? source.slice(old.from, old.to) : written(t));
+    // after a comment nothing can run into a control word before it
+    const piece = old ? source.slice(old.from, old.to) : written(t);
+    out = noted && !t.marks.length ? out + piece : append(out, piece);
   }
   out += '}'.repeat(open.length);
-  // comments are never lost
-  const comments: string[] = [];
-  for (const node of flatten(parse(source.slice(from, to)).root)) {
-    if (node.type === 'comment') comments.push(source.slice(from + node.from, from + node.to).replace(/[\r\n]+[ \t]*$/, ''));
-  }
-  const eol = source.includes('\r\n') ? '\r\n' : '\n';
-  for (const c of comments) out += `${c}${eol}`;
+  comment(j + tail);
+  // a comment that ends the stretch must not take the text after it into itself
+  const tailing = due.get(j + tail);
+  if (tailing && !/\n[ \t]*$/.test(tailing) && !/^\r?\n/.test(source.slice(to))) out += eol;
   return [{ from, to, insert: out }];
 }
 
@@ -327,7 +422,7 @@ export function writeInline(source: string, inline: Inline, tokens: readonly Inl
   if (p === units.length && p === next.length) return [];
   for (const strategy of [spliced, rewritten]) {
     const edits = strategy(source, inline, next, p, s)?.map((e) => narrowed(source, e)).filter((e) => e.from !== e.to || e.insert);
-    if (edits && reads(source, inline, edits, next)) return edits;
+    if (edits && reads(source, inline, edits, next) && placed(source, inline, edits, next)) return edits;
   }
   return null;
 }

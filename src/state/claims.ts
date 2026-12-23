@@ -26,9 +26,11 @@ interface ClaimsState {
   selected: string | null;
   /** the text being linked to evidence; non-null shows the dialog */
   draft: Draft | null;
+  /** links made since the project was opened; one whose markers vanish was most likely undone */
+  made: string[];
 }
 
-const empty: ClaimsState = { claims: [], problems: [], impact: null, error: null, selected: null, draft: null };
+const empty: ClaimsState = { claims: [], problems: [], impact: null, error: null, selected: null, draft: null, made: [] };
 
 export const useClaims = create<ClaimsState>()(() => empty);
 
@@ -137,6 +139,7 @@ export async function saveLink(evidence: ClaimEvidence[], note: string): Promise
       : await backend().call('researchClaimCreate', { ...args, evidence, ...(note && { note }) });
     useClaims.setState({ draft: null });
     await apply(made.edits, seen);
+    if (!draft.claimId) useClaims.setState((s) => ({ made: [...s.made, made.claimId] }));
     await loadClaims();
   } catch (e) {
     // the dialog stays, so that the choice of evidence is not lost
@@ -156,10 +159,18 @@ export async function relinkAt(claim: ClaimInfo, projectPath: string, line: numb
   startLink(at, claim.claimId);
 }
 
+/**
+ * A record without its markers that was never reviewed: what undoing a new link leaves, as the
+ * record is saved when the link is made and undo only reaches the text.
+ */
+export const isLeftover = (claim: ClaimInfo): boolean => claim.anchor.reason === 'missing' && claim.reviewedAt === null;
+
 export async function removeClaim(claim: ClaimInfo): Promise<void> {
   const agreed = await confirmAction(
     t('Remove this link?'),
-    t('The record of the link and its two comment lines are removed. The text stays as it is.'),
+    claim.anchor.reason === 'missing'
+      ? t('Only the record of the link is removed. The text is not changed.')
+      : t('The record of the link and its two comment lines are removed. The text stays as it is.'),
     t('Remove link'), true,
   );
   if (!agreed) return;

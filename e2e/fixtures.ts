@@ -8,6 +8,8 @@ import { expect, type Page, test as base } from '@playwright/test';
 export const ROOT = resolve(import.meta.dirname, '..');
 export const E2E_DIST = process.env.LITCIUS_E2E_DIST ?? join(ROOT, 'node_modules/.cache/litcius-e2e-dist');
 
+export const ANALYSIS_DIST = process.env.LITCIUS_E2E_ANALYSIS_DIST ?? join(ROOT, 'node_modules/.cache/litcius-analysis-e2e-dist');
+
 export interface Server {
   url: string;
   appUrl: string;
@@ -18,14 +20,14 @@ export interface Server {
 }
 
 /** A devserver of its own per test: separate port, data directory and workspace. */
-async function startServer(flags: string[]): Promise<{ server: Server; stop: () => void }> {
+export async function startServer(flags: string[], dist = E2E_DIST): Promise<{ server: Server; stop: () => void }> {
   const dir = mkdtempSync(join(tmpdir(), 'litcius-e2e-'));
   const workspace = join(dir, 'projects');
   mkdirSync(workspace);
   const token = randomUUID();
   const child: ChildProcess = spawn(
     join(process.env.CARGO_TARGET_DIR ?? join(ROOT, 'target'), 'debug/litcius-devserver'),
-    ['--port', '0', '--token', token, '--static', E2E_DIST, '--data-dir', join(dir, 'data'), ...flags],
+    ['--port', '0', '--token', token, '--static', dist, '--data-dir', join(dir, 'data'), ...flags],
     { env: { ...process.env, LITCIUS_NO_OS_TRASH: '1' }, stdio: ['ignore', 'pipe', 'inherit'] },
   );
   const url = await new Promise<string>((done, fail) => {
