@@ -1,0 +1,57 @@
+# Install
+
+[한국어](install.ko.md) · [Litcius TeX guide](README.md) · [Data Analysis guide](data-analysis.md)
+
+There are two applications and **they install separately**. Take only the one you
+need. Installers are on the
+[Releases page](https://github.com/litcius/latex/releases). Written for
+0.2.0-beta.1.
+
+| System | Litcius TeX | Litcius Data Analysis |
+| --- | --- | --- |
+| Windows | `Litcius.TeX…-setup.exe` | `Litcius.Data.Analysis_…-setup.exe` |
+| Linux | `.deb` or `.AppImage` | `.deb` or `.AppImage` |
+| macOS (Apple silicon) | None in 0.2.0. Use the `.dmg` of [0.1.0-beta.1](https://github.com/litcius/latex/releases/tag/v0.1.0-beta.1). | The same |
+| Also needed | A TeX distribution (below) | Nothing: Python and the libraries are included. |
+
+`SHA256SUMS` lets you check that a download is complete. 0.1.0-beta.1 does not have
+the newer features of 0.2.0, such as Zotero.
+
+## TeX (Litcius TeX only)
+
+Litcius TeX makes PDFs with the TeX installed on your computer. Install it first.
+
+- **Windows**: [TeX Live](https://tug.org/texlive/) or
+  [MiKTeX](https://miktex.org/download). latexmk also needs Perl, for example
+  [Strawberry Perl](https://strawberryperl.com/).
+- **Linux**: `sudo apt install texlive-full latexmk`, or your distribution's TeX
+  Live.
+- **macOS**: MacTeX, or `brew install --cask mactex-no-gui`.
+
+If TeX is not found, the start screen says so. Install it and choose **Check
+again**; restart only if you installed it in an unusual folder. **Check TeX
+installation** shows what was found.
+
+## The warning for unsigned installers
+
+The installers are **unsigned**, so your system warns you. Do this only for a file
+you took from the project.
+
+- **Windows**: in "Windows protected your PC", choose **More info**, then **Run
+  anyway**.
+- **macOS** (0.1.0-beta.1): if the first start is refused, choose **Open Anyway**
+  under **System Settings > Privacy & Security**.
+
+The 0.2.0 Windows installer was built on Linux and has not been run on Windows. The
+new features were tested on Linux only. If it fails, go back to 0.1.0-beta.1.
+
+## Updating
+
+There is no automatic update. Close the application and run the new installer.
+Project and workspace folders are not touched.
+
+The interfaces are in English or Korean.
+
+## Build it yourself
+
+See [Build from source](../../README.md#build-from-source).

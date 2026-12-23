@@ -1,26 +1,26 @@
 # Litcius
 
+[한국어](README.ko.md)
+
 Two offline-first desktop applications for writing research. Your work stays in
 ordinary files on your computer; no account is needed. Early version: expect
 faults and keep copies of your originals.
 
 | Application | What it does | You also need |
 | --- | --- | --- |
-| **Litcius TeX** | Write LaTeX in source or visual mode, build tables, equations, figures, plots and diagrams, compile, resize and move figures in the PDF, save to GitHub | TeX Live or MiKTeX (on Windows, latexmk also needs Perl) |
-| **Litcius Data Analysis** | Import data, process it, run statistics, fits and tests, make plots, publish figures, tables and values your manuscript includes | Nothing: it brings its own Python |
+| **Litcius TeX** | Write LaTeX in source or visual mode, build tables, equations, figures, plots and diagrams, move figures in the PDF, cite from Zotero, save to GitHub | TeX Live or MiKTeX |
+| **Litcius Data Analysis** | Import data, run statistics and fits, make plots, publish figures, tables and values your manuscript includes | Nothing: it brings its own Python |
 
 The interfaces are in English or Korean.
 
-## Install
+| | English | 한국어 |
+| --- | --- | --- |
+| Install | [install.md](docs/user-guide/install.md) | [install.ko.md](docs/user-guide/install.ko.md) |
+| Litcius TeX manual | [Manual](docs/user-guide/README.md) | [사용 설명서](docs/user-guide/README.ko.md) |
+| Data Analysis manual | [Manual](docs/user-guide/data-analysis.md) | [사용 설명서](docs/user-guide/data-analysis.ko.md) |
+| Beta testers | [Guide](docs/user-guide/beta.md) | [안내](docs/user-guide/beta.ko.md) |
 
-Installers are **unsigned**, so your system warns you. They are on the project's
-*Releases* page; if a release has no files attached yet, ask whoever invited you,
-or build from source. Windows: `-setup.exe`. macOS (Apple silicon): `.dmg`.
-Linux: `.deb` or `.AppImage`.
-
-Guides: [Litcius TeX](docs/user-guide/README.md) ([한국어](docs/user-guide/README.ko.md)),
-[Data Analysis](docs/user-guide/data-analysis.md) ([한국어](docs/user-guide/data-analysis.ko.md)),
-[beta testers](docs/user-guide/beta.md).
+Downloads are on the [Releases page](https://github.com/litcius/latex/releases).
 
 ## Build from source
 
@@ -42,11 +42,12 @@ Installers appear in `target/release/bundle/`. To work on the code, see
 
 ## Not tested yet
 
+- A real Zotero (tests use a stand-in).
 - Signing in to and saving to the real GitHub (tests use a mock).
+- Running the Windows installers of 0.2.0.
 - The system keyring on Windows and macOS.
 - macOS installers have never been opened by a person.
 - Journal document classes (IEEEtran, elsarticle, REVTeX, acmart) with layout editing.
-- Anything added after commit `72f4419`, on Windows and macOS.
 
 A project can contain code that acts on your computer. Read
 [SECURITY.md](SECURITY.md) before trusting one.
