@@ -36,6 +36,7 @@ class Dataset:
     description: str = None
     extra_metadata: dict = field(default_factory=dict)
     reports: list = field(default_factory=list)
+    hashed: tuple = None  # (table, its hash)
 
 
 def _param(params, key, kind, required=True):
@@ -168,8 +169,15 @@ def _record(method, configuration, inputs, units, extra=None):
     return record
 
 
+def _hash(dataset, ctx):
+    """table_hash of a dataset, computed once: a table is replaced, never changed."""
+    if dataset.hashed is None or dataset.hashed[0] is not dataset.table:
+        dataset.hashed = (dataset.table, table_hash(dataset.table, ctx))
+    return dataset.hashed[1]
+
+
 def _input(dataset, role, ctx):
-    return {"role": role, "tableHash": table_hash(dataset.table, ctx), "lineage": dataset.lineage}
+    return {"role": role, "tableHash": _hash(dataset, ctx), "lineage": dataset.lineage}
 
 
 def _summary_report(report):
@@ -297,7 +305,7 @@ def pipeline_run(session, params, ctx):
     if others:
         lineage["inputs"] = {n: d.lineage for n, d in others.items()}
     result = Dataset(table, lineage, source.description, dict(source.extra_metadata), reports)
-    output_hash = table_hash(table, ctx)
+    output_hash = _hash(result, ctx)
     written = None
     if params.get("outputPath") is not None:
         digest, size = write_new(_param(params, "outputPath", str), csv_chunks(table, ctx))

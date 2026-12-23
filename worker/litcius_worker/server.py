@@ -1,5 +1,6 @@
 """Line-delimited JSON over stdio. See docs/architecture/worker-protocol.md."""
 
+import gc
 import json
 import math
 import os
@@ -65,6 +66,9 @@ class Server:
             if job is None:
                 return
             request_id, handler, params, ctx = job
+            # A request over a large table makes millions of objects and no reference cycles
+            # of its own; collecting while it runs only rescans them, and doubles the time.
+            gc.disable()
             try:
                 ctx.check()
                 result = handler(self.session, params, ctx)
@@ -81,6 +85,8 @@ class Server:
                 traceback.print_exc(file=sys.stderr)
                 self.finish(request_id)
                 self.error(request_id, WorkerError("internal", f"Internal error: {type(error).__name__}."))
+            finally:
+                gc.enable()
 
     def finish(self, request_id):
         with self.state_lock:

@@ -2,7 +2,7 @@
 
 import json
 import math
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 from . import units, texts
 from .errors import WorkerError
@@ -184,20 +184,25 @@ def _decimals(column, indices=None):
     return out
 
 
+# The sums below run inside the built-in sum under DEC's precision: the same
+# additions in the same order as a loop over DEC.add, several times faster.
 def mean(values):
-    total = Decimal(0)
-    for v in values:
-        total = DEC.add(total, v)
-    return DEC.divide(total, len(values))
+    with localcontext(DEC):
+        return sum(values, Decimal(0)) / len(values)
+
+
+def sum_squares(values, center):
+    """Sum of the squared deviations from center."""
+    def square(v):
+        d = v - center
+        return d * d
+
+    with localcontext(DEC):
+        return sum(map(square, values), Decimal(0))
 
 
 def variance(values, ddof):
-    center = mean(values)
-    total = Decimal(0)
-    for v in values:
-        d = DEC.subtract(v, center)
-        total = DEC.add(total, DEC.multiply(d, d))
-    return DEC.divide(total, len(values) - ddof)
+    return DEC.divide(sum_squares(values, mean(values)), len(values) - ddof)
 
 
 def quantile(ordered, q):

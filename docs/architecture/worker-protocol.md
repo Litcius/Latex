@@ -404,6 +404,20 @@ python3.13 -m venv .venv
 .venv/bin/python -m pytest -q worker/tests
 ```
 
+Time for 1,000,000 rows x 8 numeric columns (56 MB CSV), on a 4-core Linux machine with other work on
+it (load about 4). The table and plot limits were raised for this measurement only: as shipped, the
+file is refused with `limit.table` (8,000,000 cells), and a figure stops at 200,000 points.
+
+| Request | Time | Peak memory |
+| --- | --- | --- |
+| `dataset.open` | 15 s | 1.0 GB |
+| `analysis.describe`, 8 columns | 12 s | 1.2 GB |
+| `analysis.regression`, 4 predictors | 11 s | 2.2 GB |
+| `plot.render`, scatter of all rows, PNG / PDF (15 MB file) | 4 s / 12 s | 1.6 GB |
+
+The server pauses Python's cycle collector while a request runs (it doubled the time of large
+requests), and a dataset's `tableHash` is computed once.
+
 ## 14. Text codes
 
 Every sentence in a result has a stable code beside it, so that a host can translate it. The English

@@ -11,7 +11,7 @@ from . import texts
 from .errors import WorkerError
 from .units import TABLE as UNITS
 from .table import (INFINITY_RE, INTEGER_RE, MAX_CELLS, MAX_COLUMNS, MAX_ROWS, NUMBER_RE, TYPES,
-                    Column, Table, check_size, has_leading_zero, parse_cell)
+                    Column, Table, check_size, has_leading_zero, is_number, parse_cell)
 
 DEFAULT_MISSING = ["", "NA", "N/A", "NaN", "nan", "NULL", "null"]
 SENTINELS = {"-", "--", "?", "-999", "-9999", "#N/A", "n/a", "none", "None", "."}
@@ -254,11 +254,11 @@ def infer_type(tokens, decimal):
     if all(t.strip().lower() in ("true", "false") for t in tokens):
         return "boolean", None
     stripped = [t.strip() for t in tokens]
-    if any(has_leading_zero(t) for t in stripped if is_numberish(t, decimal)):
+    if any(has_leading_zero(t) and is_numberish(t, decimal) for t in stripped):
         return "text", "import.leading_zero"
     if all(INTEGER_RE.fullmatch(t) for t in stripped):
         return "integer", None
-    good = sum(parse_cell(t, "number", decimal) is not None for t in stripped)
+    good = sum(is_number(t, decimal) for t in stripped)
     if good == len(stripped):
         return "number", None
     if good >= 0.8 * len(stripped):

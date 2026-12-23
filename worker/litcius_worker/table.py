@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Context as DecimalContext
 from decimal import Decimal
+from itertools import repeat
 
 from .errors import WorkerError
 
@@ -71,14 +72,33 @@ def parse_cell(token, kind, decimal="."):
     value = float(text)
     if math.isinf(value):
         return None
+    # Most tokens are already canonical; keep one string rather than two.
+    if text[0] != "." and text[-1] != "." and not text.startswith("-.") and ".e" not in text:
+        return value, token if text == token else text
     sign = "-" if text.startswith("-") else ""
     body = text[len(sign):]
     if body.startswith("."):
         body = "0" + body
     mantissa, e, exponent = body.partition("e")
     out = sign + mantissa.rstrip(".") + e + exponent
-    # Most tokens are already canonical; keep one string rather than two.
-    return value, token if out == token else out
+    return value, out
+
+
+def is_number(token, decimal="."):
+    """Whether parse_cell would read a non-missing token as a number, without building its text."""
+    stripped = token.strip()
+    if len(stripped) > 100:
+        return False
+    if decimal == ",":
+        if "." in stripped:
+            return False
+        stripped = stripped.replace(",", ".")
+    if not NUMBER_RE.fullmatch(stripped):
+        return INFINITY_RE.fullmatch(stripped) is not None
+    # At most 100 digits: only an exponent can overflow.
+    if "e" in stripped or "E" in stripped or "d" in stripped or "D" in stripped:
+        return not math.isinf(float(stripped.replace("D", "e").replace("d", "e")))
+    return True
 
 
 def to_decimal(value, text=None):
@@ -167,7 +187,8 @@ def check_size(rows, columns):
 def _quote(text):
     if text is None:
         return ""
-    if text == "" or text != text.strip() or any(ch in text for ch in ',"\r\n'):
+    # Plain `in` tests: this runs for every cell that is written or hashed.
+    if text == "" or text != text.strip() or "," in text or '"' in text or "\r" in text or "\n" in text:
         return '"' + text.replace('"', '""') + '"'
     return text
 
@@ -177,8 +198,10 @@ def csv_chunks(table, ctx):
     single = len(table.columns) == 1
     yield (",".join(_quote(c.name) for c in table.columns) + "\n").encode()
     lines = []
-    for i in range(table.rows):
-        line = ",".join(_quote(c.texts[i]) for c in table.columns)
+    rows = zip(*[map(_quote, c.texts) for c in table.columns], strict=True) if table.columns \
+        else repeat((), table.rows)
+    for i, row in enumerate(rows):
+        line = ",".join(row)
         lines.append('""' if single and line == "" and table.columns[0].type == "text" else line)
         if len(lines) == 4096:
             ctx.progress("serialise", i, table.rows)

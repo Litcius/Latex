@@ -6,18 +6,35 @@ SciPy supplies only the reference distributions.
 """
 
 import math
-from decimal import Decimal
+from decimal import Decimal, localcontext
+from itertools import islice, repeat
 
 import numpy
 from scipy import stats
 
 from . import texts, units
 from .errors import WorkerError
-from .pipeline import mean, quantile, variance
+from .pipeline import mean, quantile, sum_squares
 from .table import DEC, Column, Table, ranges
 
 MAX_PARAMETERS = 50
 MAX_DESIGN_COST = 30_000_000
+
+
+def _total(terms, ctx):
+    """The sum of decimals under DEC, stopping if the request is cancelled."""
+    total = Decimal(0)
+    terms = iter(terms)
+    with localcontext(DEC):
+        while chunk := list(islice(terms, 65_536)):
+            ctx.check()
+            total = sum(chunk, total)
+    return total
+
+
+def _product(u, v):
+    """u[i] * v[i] under DEC, one at a time."""
+    return map(DEC.multiply, u, v)
 
 
 def _f(value):
@@ -35,7 +52,12 @@ def _column_values(column):
     """(decimals with None, missing count, non-finite count)."""
     column.require_numeric()
     out, missing, infinite = [], 0, 0
-    for i, value in enumerate(column.values):
+    create = DEC.create_decimal
+    for i, (value, text) in enumerate(zip(column.values, column.texts, strict=True)):
+        # The common case of Column.decimal, inlined: a finite number with its source text.
+        if type(value) is float and text is not None and text[-1:].isdigit():
+            out.append(create(text))
+            continue
         d = column.decimal(i)
         if value is None:
             missing += 1
@@ -64,12 +86,13 @@ def describe(table, params, ctx):
         values, missing, infinite = _column_values(column)
         present = sorted(v for v in values if v is not None)
         n = len(present)
+        center = mean(present) if n else None
+        squares = sum_squares(present, center) if n > min(ddof, 1) else None
         entry = {"column": name, "n": n, "missing": missing, "nonFiniteExcluded": infinite, "ddof": ddof,
                  "warnings": [], "warningCodes": []}
         if column.unit is not None:
             entry["unit"] = column.unit
         if n:
-            center = mean(present)
             entry.update(mean=_f(center), median=_f(quantile(present, "0.5")), min=_f(present[0]),
                          max=_f(present[-1]),
                          quantiles=[{"probability": q, "value": _f(quantile(present, str(q)))}
@@ -77,10 +100,11 @@ def describe(table, params, ctx):
         else:
             _note(entry, "describe.no_finite_values")
         if n > ddof:
-            entry["variance"] = _f(variance(present, ddof))
-            entry["std"] = _f(DEC.sqrt(variance(present, ddof)))
+            spread = DEC.divide(squares, n - ddof)
+            entry["variance"] = _f(spread)
+            entry["std"] = _f(DEC.sqrt(spread))
         if n > 1:
-            sem = DEC.sqrt(DEC.divide(variance(present, 1), n))
+            sem = DEC.sqrt(DEC.divide(DEC.divide(squares, n - 1), n))
             entry["standardError"] = _f(sem)
             half = stats.t.ppf(0.5 + level / 2, n - 1) * float(sem)
             entry["meanConfidenceInterval"] = {
@@ -122,10 +146,7 @@ def correlation(table, params, ctx):
         centered.append(diff)
 
     def dot(a, b):
-        total = Decimal(0)
-        for x, y in zip(a, b):
-            total = DEC.add(total, DEC.multiply(x, y))
-        return total
+        return _total(_product(a, b), ctx)
 
     norms = [DEC.sqrt(dot(c, c)) for c in centered]
     matrix = []
@@ -295,15 +316,9 @@ def regression(table, params, ctx):
     b = [Decimal(0)] * p
     for r in range(p):
         for c in range(r + 1):
-            total = Decimal(0)
-            for i, (u, v) in enumerate(zip(weighted[r], design[c])):
-                ctx.tick("normal equations", i, n, 4096)
-                total = DEC.add(total, DEC.multiply(u, v))
-            a[r][c] = a[c][r] = total
-        total = Decimal(0)
-        for u, v in zip(weighted[r], y):
-            total = DEC.add(total, DEC.multiply(u, v))
-        b[r] = total
+            ctx.progress("normal equations", r * (r + 1) // 2 + c, p * (p + 1) // 2)
+            a[r][c] = a[c][r] = _total(_product(weighted[r], design[c]), ctx)
+        b[r] = _total(_product(weighted[r], y), ctx)
     ctx.check()
     low, dependent = _cholesky(a)
     if low is None:
@@ -318,36 +333,24 @@ def regression(table, params, ctx):
             total = DEC.add(total, DEC.multiply(inverse[r][c], b[c]))
         beta.append(total)
 
-    fitted, residuals, rss = [], [], Decimal(0)
-    for i in range(n):
-        ctx.tick("residuals", i, n)
-        value = Decimal(0)
-        for c in range(p):
-            value = DEC.add(value, DEC.multiply(beta[c], design[c][i]))
-        residual = DEC.subtract(y[i], value)
-        fitted.append(value)
-        residuals.append(residual)
-        rss = DEC.add(rss, DEC.multiply(w[i], DEC.multiply(residual, residual)))
+    # Column by column: each row still adds its terms in the order of the coefficients.
+    fitted = [Decimal(0)] * n
+    for c in range(p):
+        ctx.progress("residuals", c, p)
+        fitted = list(map(DEC.add, fitted, map(DEC.multiply, repeat(beta[c]), design[c])))
+    ctx.check()
+    residuals = list(map(DEC.subtract, y, fitted))
 
-    weight_sum = Decimal(0)
-    for v in w:
-        weight_sum = DEC.add(weight_sum, v)
-    if intercept:
-        total = Decimal(0)
-        for wi, yi in zip(w, y):
-            total = DEC.add(total, DEC.multiply(wi, yi))
-        center = DEC.divide(total, weight_sum)
-    else:
-        center = Decimal(0)
-    tss = Decimal(0)
-    for wi, yi in zip(w, y):
-        d = DEC.subtract(yi, center)
-        tss = DEC.add(tss, DEC.multiply(wi, DEC.multiply(d, d)))
+    def weighted_squares(values):
+        return _total(_product(w, map(lambda v: DEC.multiply(v, v), values)), ctx)
+
+    rss = weighted_squares(residuals)
+    weight_sum = _total(w, ctx)
+    center = DEC.divide(_total(_product(w, y), ctx), weight_sum) if intercept else Decimal(0)
+    tss = weighted_squares(DEC.subtract(yi, center) for yi in y)
 
     # Residuals at the level of the decimal rounding mean the model reproduces the data exactly.
-    energy = Decimal(0)
-    for wi, yi in zip(w, y):
-        energy = DEC.add(energy, DEC.multiply(wi, DEC.multiply(yi, yi)))
+    energy = weighted_squares(y)
     negligible = DEC.multiply(energy, Decimal("1e-50"))
     if rss <= negligible:
         rss, residuals = Decimal(0), [Decimal(0)] * n
