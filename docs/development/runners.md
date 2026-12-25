@@ -58,6 +58,8 @@ Actions runner, Git, and Docker usable by the runner's account.
   host folder and no Docker socket, and as a user other than root;
 - keeps downloads and build output in the volume `litcius-ci-cache`, which is
   emptied when it passes 15 GB;
+- gives way to the machine's other services for CPU and memory, and refuses to
+  start with less than 15 GB free, after emptying its own cache;
 - lets one job run at a time and removes the container afterwards, so nothing
   root-owned is left in the runner's workspace.
 

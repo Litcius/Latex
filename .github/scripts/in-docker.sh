@@ -24,9 +24,18 @@ fi
 name="litcius-ci-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
+# The machine also serves production: a full disk would stop its database. The
+# cache is only downloads and build output.
+room() { df --output=avail -BG "$(docker info -f '{{.DockerRootDir}}')" | tail -1 | tr -dc 0-9; }
+if [ "$(room)" -lt 15 ]; then docker volume rm -f litcius-ci-cache >/dev/null || true; fi
+if [ "$(room)" -lt 15 ]; then echo "only $(room) GB free for Docker"; exit 1; fi
+
+# The other services come first for the CPU, and the job is the first to go when
+# memory runs out.
 cpus=$(($(nproc) / 2)); if [ "$cpus" -lt 3 ]; then cpus=3; fi
 docker run -d --name "$name" --label litcius-ci --init \
-  --cpus "$cpus" --env CARGO_BUILD_JOBS="$cpus" --memory 12g --memory-swap 12g --pids-limit 4096 --shm-size 1g \
+  --cpus "$cpus" --env CARGO_BUILD_JOBS="$cpus" --memory 12g --memory-swap 12g \
+  --cpu-shares 128 --oom-score-adj 800 --pids-limit 4096 --shm-size 1g \
   --mount type=volume,source=litcius-ci-cache,target=/cache \
   "$image" sleep 6h >/dev/null
 git archive HEAD | docker exec -i "$name" tar -x
