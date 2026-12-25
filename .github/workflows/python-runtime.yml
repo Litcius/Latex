@@ -14,7 +14,7 @@ permissions:
 jobs:
   linux:
     if: inputs.systems == 'linux' || inputs.systems == 'all'
-    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

@@ -23,7 +23,7 @@ jobs:
   frontend:
     # never a fork's code on our machine
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +41,7 @@ jobs:
   rust:
     # never a fork's code on our machine
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +57,7 @@ jobs:
   e2e:
     # never a fork's code on our machine
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -76,7 +76,7 @@ jobs:
   desktop:
     # never a fork's code on our machine
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4

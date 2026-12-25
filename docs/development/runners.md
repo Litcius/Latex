@@ -1,6 +1,8 @@
 # CI runners
 
-Linux jobs run on the organization's self-hosted runner, inside a container.
+Linux jobs run on the organization's self-hosted runner `server-a`, chosen by its
+label, inside a container. If it is off they wait: they do not move to another
+machine. To use another one, set `RUNNER_LINUX`.
 There is no self-hosted Windows or macOS machine yet, so those jobs run on
 GitHub-hosted ones, **only when started by hand**, because they are billed.
 
@@ -35,7 +37,7 @@ Set under Settings, Secrets and variables, Actions, Variables. The value is
 
 | Variable         | Unset                                             |
 | ---------------- | ------------------------------------------------- |
-| `RUNNER_LINUX`   | `["self-hosted","Linux"]`                         |
+| `RUNNER_LINUX`   | `["self-hosted","Linux","server-a"]`              |
 | `RUNNER_WINDOWS` | hosted `windows-latest`, and only by hand         |
 | `RUNNER_MACOS`   | hosted `macos-latest`, and only by hand           |
 
@@ -51,11 +53,11 @@ Actions runner, Git, and Docker usable by the runner's account.
 
 - builds `.github/ci/Dockerfile` once and keeps it in the local Docker cache (it
   is built again when the file changes and once a month; it needs 25 GB free);
-- runs the job on a copy of the checked-out commit in a new container with 3 CPUs
-  and 10 GB of memory, not privileged, with no host folder and no Docker socket,
+- runs the job on a copy of the checked-out commit in a new container with half
+  of the machine's CPUs (at least 3) and 12 GB of memory, not privileged, with no host folder and no Docker socket,
   and as a user other than root;
 - keeps downloads and build output in the volume `litcius-ci-cache`, which is
-  emptied when it passes 20 GB;
+  emptied when it passes 15 GB;
 - lets one job run at a time and removes the container afterwards, so nothing
   root-owned is left in the runner's workspace.
 

@@ -24,8 +24,9 @@ fi
 name="litcius-ci-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
+cpus=$(($(nproc) / 2)); if [ "$cpus" -lt 3 ]; then cpus=3; fi
 docker run -d --name "$name" --label litcius-ci --init \
-  --cpus 3 --memory 10g --memory-swap 10g --pids-limit 4096 --shm-size 1g \
+  --cpus "$cpus" --env CARGO_BUILD_JOBS="$cpus" --memory 12g --memory-swap 12g --pids-limit 4096 --shm-size 1g \
   --mount type=volume,source=litcius-ci-cache,target=/cache \
   "$image" sleep 6h >/dev/null
 git archive HEAD | docker exec -i "$name" tar -x
@@ -33,8 +34,8 @@ git archive HEAD | docker exec -i "$name" tar -x
 {
   cat <<'PRELUDE'
 set -euo pipefail
-# The caches are kept below 20 GB.
-if [ "$(du -sm /cache | cut -f1)" -gt 20000 ]; then rm -rf /cache/*; fi
+# The caches are kept below 15 GB.
+if [ "$(du -sm /cache | cut -f1)" -gt 15000 ]; then rm -rf /cache/*; fi
 mkdir -p /cache/target && ln -s /cache/target target
 rm -rf target/release/bundle
 PRELUDE

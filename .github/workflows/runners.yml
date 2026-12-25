@@ -5,7 +5,7 @@ on:
     inputs:
       labels:
         description: Labels that must all match, as JSON
-        default: '["self-hosted","Linux"]'
+        default: '["self-hosted","Linux","server-a"]'
 permissions:
   contents: read
 jobs:

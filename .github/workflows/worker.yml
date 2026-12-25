@@ -21,7 +21,7 @@ jobs:
   test:
     # never a fork's code on our machine
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

@@ -25,7 +25,7 @@ permissions:
 jobs:
   tex-linux:
     if: inputs.systems == 'linux' || inputs.systems == 'self-hosted' || inputs.systems == 'all'
-    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +59,7 @@ jobs:
           path: ${{ runner.temp }}/out/
   data-analysis-linux:
     if: inputs.systems == 'linux' || inputs.systems == 'self-hosted' || inputs.systems == 'all'
-    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -96,7 +96,7 @@ jobs:
   # spent. Nothing here runs them: see docs/development/runners.md.
   windows-cross:
     if: inputs.systems == 'self-hosted'
-    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
