@@ -1,15 +1,16 @@
 # What the organization's own runners have installed. Started by hand; reads only.
 name: Runner check
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      labels:
+        description: Labels that must all match, as JSON
+        default: '["self-hosted","Linux"]'
 permissions:
   contents: read
 jobs:
   check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [Linux, Windows, macOS]
-    runs-on: [self-hosted, "${{ matrix.os }}"]
+    runs-on: ${{ fromJSON(inputs.labels) }}
     timeout-minutes: 5
     steps:
       - if: runner.os != 'Windows'
