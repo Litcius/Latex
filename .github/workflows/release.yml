@@ -17,7 +17,7 @@ env:
   TAG: ${{ github.event.release.tag_name || inputs.tag }}
 jobs:
   attach:
-    runs-on: [self-hosted, Linux, server-a]
+    runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 20
     steps:
       - id: find

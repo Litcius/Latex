@@ -54,8 +54,8 @@ Actions runner, Git, and Docker usable by the runner's account.
 - builds `.github/ci/Dockerfile` once and keeps it in the local Docker cache (it
   is built again when the file changes and once a month; it needs 25 GB free);
 - runs the job on a copy of the checked-out commit in a new container with half
-  of the machine's CPUs (at least 3) and 12 GB of memory, not privileged, with no host folder and no Docker socket,
-  and as a user other than root;
+  of the machine's CPUs (at least 3) and 12 GB of memory, not privileged, with no
+  host folder and no Docker socket, and as a user other than root;
 - keeps downloads and build output in the volume `litcius-ci-cache`, which is
   emptied when it passes 15 GB;
 - lets one job run at a time and removes the container afterwards, so nothing
