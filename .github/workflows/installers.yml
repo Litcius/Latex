@@ -119,11 +119,17 @@ jobs:
           # Beside the repository, where tauri.runtime.conf.json expects it.
           python packaging/python/build.py --target x86_64-pc-windows-msvc --out ../litcius-runtime --cache /cache/python-runtime
           npm ci
+          # From 1.101 Rust uses native thread-local storage here, which the linker
+          # of Ubuntu 24.04 (needs binutils 2.44) gets wrong: the programs crash at
+          # start on Windows. Raise this only together with the linker.
+          export RUSTUP_HOME=/cache/rustup RUSTUP_TOOLCHAIN=1.100.1
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update -t x86_64-pc-windows-gnu
           bundle=target/x86_64-pc-windows-gnu/release/bundle
           rm -rf "$bundle"
           # Never add test features here (mock-github, webview-console).
           (cd src-tauri && npx tauri build --ci --target x86_64-pc-windows-gnu --bundles nsis)
           (cd apps/data-analysis/src-tauri && npx tauri build --ci --target x86_64-pc-windows-gnu --config tauri.runtime.conf.json --bundles nsis)
+          python .github/scripts/check-windows-exe.py "$bundle"/../litcius-tex.exe "$bundle"/../litcius-data-analysis.exe
           mkdir /out/tex /out/data-analysis
           cp "$bundle/nsis/Litcius TeX_"*-setup.exe /out/tex/
           cp "$bundle/nsis/Litcius Data Analysis_"*-setup.exe /out/data-analysis/

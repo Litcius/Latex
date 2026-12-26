@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2-beta.1
+
+### Fixed
+
+- Windows: both applications of 0.2.1-beta.1 closed at once when started. The
+  compiler had moved to Rust 1.101, whose thread-local storage the linker used
+  here gets wrong. Windows is built with Rust 1.100.1 again, and a build with this
+  fault now fails.
+
 ## 0.2.1-beta.1
 
 Third prerelease, for private testing.
