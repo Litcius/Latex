@@ -92,6 +92,8 @@ export class MemoryBackend implements Backend {
 
   /** what the research operations report; no workspace unless a test sets one */
   research: MemoryResearch = {};
+  /** what `fsExtractZip` finds in a ZIP, by its path */
+  zips = new Map<string, Record<string, string>>();
   impact: MemoryImpact = {};
   zotero: MemoryZotero = {};
 
@@ -130,6 +132,13 @@ export class MemoryBackend implements Backend {
       const text = new TextDecoder().decode(base64ToBytes(base64));
       this.put(path, text);
       return { rev: memoryRev(text) };
+    },
+    fsExtractZip: ({ path, dir }) => {
+      const found = Object.entries(this.zips.get(path) ?? {});
+      if (!found.length) throw new BackendError('invalidInput', 'the archive holds no files');
+      const folder = joinPath(dir, basename(path).replace(/\.zip$/i, ''));
+      const paths = found.map(([name, text]) => (this.put(joinPath(folder, name), text), joinPath(folder, name)));
+      return { paths, main: paths.find((p) => p.endsWith('.tex')) ?? null };
     },
     fsCreateDir: ({ path }) => (this.dirs.add(path), null),
     fsDelete: ({ path }) => {

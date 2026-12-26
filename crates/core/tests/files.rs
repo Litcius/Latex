@@ -23,9 +23,10 @@ fn path_escapes_are_rejected_through_dispatch() {
             "fsDelete",
             "fsCreateDir",
             "fsDuplicate",
+            "fsExtractZip",
         ] {
             let err = e
-                .call(op, json!({ "projectId": p.id, "path": path }))
+                .call(op, json!({ "projectId": p.id, "path": path, "dir": "" }))
                 .unwrap_err();
             assert_eq!(err.code, Code::InvalidPath, "{op} {path}");
         }

@@ -55,6 +55,9 @@ Other ways to start:
 - **Open folder**: any folder with `.tex` files.
 - **Import Overleaf ZIP**: a ZIP downloaded from Overleaf.
 
+A ZIP can also go into an open project: drop it on **Files** and choose
+**Unpack**, or right-click a ZIP that is already there and choose **Unpack here**.
+
 To take work elsewhere, use **Export project as ZIP** or **Export PDF**.
 
 For **Korean text**, add `\usepackage{kotex}` to the preamble; TeX must have kotex.
@@ -416,6 +419,7 @@ On macOS use Cmd for Ctrl. Change them with the **Keyboard shortcuts** command.
 | `[?]` in the PDF. | Check that the `.bib` is loaded and the key is right with **References and problems check**. |
 | Compiling needs your trust. | Read [Trust](#trust); allow only for authors you trust. |
 | Layout edit finds no figure. | Compile again. See [its limits](#move-and-resize-figures-in-the-pdf). |
+| Only a `.zip` file appears, and nothing opens. | Right-click it in **Files** and choose **Unpack here**. |
 | GitHub sign-in needed. | Sign in again in **Settings**. |
 | A file changed on disk. | See [Recovery](#recovery). |
 

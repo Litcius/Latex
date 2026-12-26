@@ -4,7 +4,7 @@ use litcius_core::{Core, CoreOptions};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const CORE: [&str; 38] = [
+const CORE: [&str; 39] = [
     "buildStandalone",
     "projectOpen",
     "projectCreate",
@@ -23,6 +23,7 @@ const CORE: [&str; 38] = [
     "fsDelete",
     "fsDuplicate",
     "fsRename",
+    "fsExtractZip",
     "searchProject",
     "snapshotCreate",
     "snapshotList",

@@ -217,6 +217,17 @@ export const project = {
   'ZIP file': 'ZIP 파일',
   'Choose the ZIP file': 'ZIP 파일을 선택하세요',
   'ZIP archive': 'ZIP 압축 파일',
+  'Unpack the ZIP file?': 'ZIP 파일의 압축을 풀까요?',
+  '{name} is a ZIP archive. Unpack it to add its files to the project, or keep it as it is.': '{name}은(는) ZIP 압축 파일입니다. 압축을 풀어 안의 파일을 프로젝트에 넣거나, ZIP 그대로 둘 수 있습니다.',
+  'Compile the unpacked document?': '압축을 푼 문서를 컴파일할까요?',
+  'This project already has a root document. Make {path} the one that Compile builds?': '이 프로젝트에는 이미 루트 문서가 있습니다. 컴파일할 문서를 {path}(으)로 바꿀까요?',
+  'Keep as a ZIP': 'ZIP으로 두기',
+  'Unpack': '압축 풀기',
+  'Unpack here': '여기에 압축 풀기',
+  'Cannot unpack {name}': '{name}의 압축을 풀 수 없습니다',
+  'Unpacked {n} file.': '파일 {n}개의 압축을 풀었습니다.',
+  'Unpacked {n} files.': '파일 {n}개의 압축을 풀었습니다.',
+  '{path} is a ZIP archive. Unpack it to use its files; the ZIP stays.': '{path}은(는) ZIP 압축 파일입니다. 안의 파일을 쓰려면 압축을 푸세요. ZIP 파일은 그대로 남습니다.',
   'Open a project folder': '프로젝트 폴더 열기',
   'Cannot open the folder: {error}': '폴더를 열 수 없습니다: {error}',
   'Sync with GitHub (optional)…': 'GitHub와 동기화 (선택)…',
@@ -225,4 +236,9 @@ export const project = {
   'Recent': '최근 항목',
   'Projects you open appear here.': '연 프로젝트가 여기에 표시됩니다.',
   'all commands': '모든 명령',
+};
+
+/** Messages of the core, matched when they are shown. */
+export const projectBackend: Record<string, string> = {
+  'the archive holds no files': 'ZIP 파일 안에 가져올 파일이 없습니다',
 };

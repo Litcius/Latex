@@ -2,8 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- Importing or dropping a ZIP into an open project offers to unpack it, and a ZIP
+  already in a project has **Unpack here**.
+
 ### Fixed
 
+- A ZIP added through **Import files** could only be stored as it was, so its
+  files could not be opened.
+- **Import Overleaf ZIP** unpacks an archive that only holds another ZIP, reads
+  Korean file names written by Windows tools, and accepts backslash separators.
+- In Korean, files from outside the app could not be dropped on the file tree,
+  and the Delete entry of its menu was in English.
 - The sync conflict dialog showed an untranslated "(decided)".
 - Clearing a legend entry in the plot builder left an empty legend box. A series
   without an entry now stays out of the legend, and the others keep their own.

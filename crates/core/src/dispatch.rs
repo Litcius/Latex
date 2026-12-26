@@ -53,6 +53,11 @@ args!(WriteBinary {
     base64: String,
     overwrite: bool
 });
+args!(Extract {
+    project_id: String,
+    path: String,
+    dir: String
+});
 args!(Rename {
     project_id: String,
     from: String,
@@ -171,6 +176,10 @@ impl Core {
                 let a: WriteBinary = parse(args)?;
                 let rev = self.fs_write_binary(&a.project_id, &a.path, &a.base64, a.overwrite)?;
                 Ok(json!({ "rev": rev }))
+            }
+            "fsExtractZip" => {
+                let a: Extract = parse(args)?;
+                out(self.fs_extract_zip(&a.project_id, &a.path, &a.dir)?)
             }
             "fsCreateDir" => {
                 let a: AtPath = parse(args)?;

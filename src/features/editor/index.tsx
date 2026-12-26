@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { useDocuments } from '../../state/documents';
+import { isZip, unpackZip } from '../explorer/actions';
 import { useUi } from '../../state/ui';
 import { IconButton } from '../../ui/controls';
 import { AssetViewer } from './AssetViewer';
@@ -38,7 +39,13 @@ export function EditorArea() {
           </Suspense>
         )}
         {doc && (doc.kind === 'image' || doc.kind === 'pdf') && <AssetViewer key={doc.id} doc={doc} />}
-        {doc?.kind === 'binary' && (
+        {doc?.kind === 'binary' && isZip(doc.path) && (
+          <div className="empty">
+            <p>{t('{path} is a ZIP archive. Unpack it to use its files; the ZIP stays.', { path: doc.path })}</p>
+            <button type="button" className="btn btn-primary" onClick={() => void unpackZip(doc.path)}>{t('Unpack here')}</button>
+          </div>
+        )}
+        {doc?.kind === 'binary' && !isZip(doc.path) && (
           <p className="empty">{t('{path} is a binary file. It is kept in the project but cannot be displayed.', { path: doc.path })}</p>
         )}
         {!doc && <p className="empty">{t('Select a file in the sidebar, or press Ctrl+P to open one by name.')}</p>}

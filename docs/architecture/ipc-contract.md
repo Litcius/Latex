@@ -34,7 +34,7 @@ interface SearchHit { path: string; line: number; column: number; length: number
 | --- | --- | --- |
 | `projectOpen` | `{ root }` (absolute) | `ProjectInfo` |
 | `projectCreate` | `{ parent, name, template }` | `ProjectInfo` |
-| `projectImportZip` | `{ zipPath, parent, name }` | `ProjectInfo` |
+| `projectImportZip` | `{ zipPath, parent, name }`; an archive that holds only one ZIP is unpacked through it | `ProjectInfo` |
 | `projectExportZip` | `{ projectId, dest }`, omits `.litcius/`, `.git/`, build output | `{ fileCount }` |
 | `projectClose` | `{ projectId }` | `null` |
 | `projectRecent` | `{}` | `{ root, name, openedAt }[]` |
@@ -46,6 +46,7 @@ interface SearchHit { path: string; line: number; column: number; length: number
 | `fsWriteText` | `{ projectId, path, text, baseRev, encoding? }`; `baseRev: null` = must not exist | `{ rev }` or `conflict` |
 | `fsWriteBinary` | `{ projectId, path, base64, overwrite }` | `{ rev }` |
 | `fsCreateDir`, `fsDelete`, `fsDuplicate` | `{ projectId, path }`; delete moves to the OS trash, or `.litcius/trash` | `null`; duplicate `{ path }` |
+| `fsExtractZip` | `{ projectId, path, dir }`, `path` a ZIP in the project. Same checks and limits as `projectImportZip`; its `.litcius` is left out. Into the project root if the project has no other files (and no name clashes), else into a new folder in `dir` named after the ZIP (numbered if taken). Never overwrites; a failure leaves nothing; the ZIP stays. Unpacked files count as foreign for the trust exemption | `{ paths, main }`, `main` the likeliest main document or `null` |
 | `fsRename` | `{ projectId, from, to }` | `null` |
 | `searchProject` | `{ projectId, query, regex, caseSensitive, wholeWord }` | `{ hits, truncated }` |
 | `snapshotCreate` | `{ projectId, label }` | `Snapshot` |

@@ -8,7 +8,7 @@ import { useUi } from '../../state/ui';
 import { IconButton } from '../../ui/controls';
 import { Icon } from '../../ui/icons';
 import { Menu, type MenuItem } from '../../ui/Menu';
-import { duplicate, importFiles, move, newFile, newFolder, remove, rename } from './actions';
+import { duplicate, importFiles, isZip, move, newFile, newFolder, remove, rename, unpackZip } from './actions';
 import { treeKey, visibleRows } from './treeModel';
 import { t } from '../../i18n';
 
@@ -69,7 +69,7 @@ export function FileTree() {
     else void remove(result.path);
   };
 
-  const accepts = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_TYPE) || e.dataTransfer.types.includes(t('Files'));
+  const accepts = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_TYPE) || e.dataTransfer.types.includes('Files');
   const over = (dir: string) => (e: DragEvent) => {
     if (!accepts(e)) return;
     e.preventDefault();
@@ -97,9 +97,10 @@ export function FileTree() {
     return [
       ...items,
       ...(node.path.endsWith('.tex') ? [{ label: t('Set as root document'), run: () => void setConfig({ rootDocument: node.path }) }] : []),
+      ...(node.kind !== 'dir' && isZip(node.path) ? [{ label: t('Unpack here'), run: () => void unpackZip(node.path) }] : []),
       { label: t('Rename'), hint: 'F2', run: () => void rename(node.path) },
       { label: t('Duplicate'), run: () => void duplicate(node.path) },
-      { label: 'Delete', hint: 'Del', danger: true, run: () => void remove(node.path) },
+      { label: t('Delete'), hint: 'Del', danger: true, run: () => void remove(node.path) },
     ];
   };
 

@@ -88,6 +88,8 @@ export interface Operations extends ResearchOperations, ResearchRecoveryOperatio
   fsCreateDir: [PP, null];
   fsDelete: [PP, null];
   fsDuplicate: [PP, { path: string }];
+  /** `path` is a ZIP in the project; `main` is the likeliest main document among `paths`. */
+  fsExtractZip: [PP & { dir: string }, { paths: string[]; main: string | null }];
   fsRename: [P & { from: string; to: string }, null];
   searchProject: [
     P & { query: string; regex: boolean; caseSensitive: boolean; wholeWord: boolean },

@@ -125,6 +125,15 @@ pub struct Binary {
     pub rev: Rev,
 }
 
+/// What unpacking a ZIP in a project created.
+#[derive(Debug, serde::Serialize)]
+pub struct Extracted {
+    /// The new files, as project paths.
+    pub paths: Vec<String>,
+    /// The likeliest main document among them.
+    pub main: Option<String>,
+}
+
 #[derive(Debug, serde::Serialize)]
 pub struct Standalone {
     pub base64: String,
@@ -393,6 +402,46 @@ impl Core {
             ));
         }
         Ok(fsops::hash(&bytes))
+    }
+
+    /// Unpacks a ZIP that is in the project: into the project root when it
+    /// holds nothing else, else into a new folder in `dir`. Nothing is
+    /// overwritten and the ZIP stays. What comes out is not recorded as written
+    /// by Litcius, so it ends the trust exemption like any import.
+    pub fn fs_extract_zip(&self, id: &str, path: &str, dir: &str) -> Result<Extracted> {
+        let p = self.project(id)?;
+        let _g = lock(&p.write_lock);
+        let source = paths::resolve(&p.root, path)?;
+        if !source.is_file() {
+            return Err(CoreError::not_found(format!("{path} does not exist")));
+        }
+        let base = match dir {
+            "" => p.root.clone(),
+            _ => paths::resolve(&p.root, dir)?,
+        };
+        if !base.is_dir() {
+            return Err(CoreError::not_found(format!("{dir} does not exist")));
+        }
+        let alone = fsops::walk(&p.root, None).iter().all(|(file, rel)| {
+            let name = rel.rsplit('/').next().unwrap_or(rel);
+            *file == source || [".DS_Store", "Thumbs.db", "desktop.ini"].contains(&name)
+        });
+        let into = if alone { &p.root } else { &base };
+        let staging = into.join(format!("{}{}", fsops::TEMP_PREFIX, fsops::unique_id()));
+        let files = zipio::unpack(&source, &staging, self.options.zip_limits)?;
+        let main = rootdoc::candidates(&staging, None).into_iter().next();
+        let placed = place(&staging, into, alone, path);
+        // Gone already when the folder itself was moved.
+        let _ = std::fs::remove_dir_all(&staging);
+        let folder = placed?;
+        let under = |rel: &str| match paths::to_relative(&p.root, &folder) {
+            Some(prefix) => format!("{prefix}/{rel}"),
+            None => rel.to_string(),
+        };
+        Ok(Extracted {
+            paths: files.iter().map(|f| under(f)).collect(),
+            main: main.map(|m| under(&m)),
+        })
     }
 
     pub fn fs_create_dir(&self, id: &str, path: &str) -> Result<()> {
@@ -881,4 +930,44 @@ fn project_name(root: &Path) -> String {
     root.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "project".into())
+}
+
+/// Moves what was unpacked into place and returns the folder it is now in:
+/// `into` itself when `alone` and nothing there is in the way, else a new
+/// folder beside `staging` named after the ZIP.
+fn place(staging: &Path, into: &Path, alone: bool, zip: &str) -> Result<PathBuf> {
+    let taken = |path: &Path| path.symlink_metadata().is_ok();
+    if alone {
+        let names = std::fs::read_dir(staging)?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        // A clash (say, a .gitignore) sends everything to its own folder.
+        if !names.iter().any(|name| taken(&into.join(name))) {
+            for (done, name) in names.iter().enumerate() {
+                if let Err(e) = retry::rename(staging.join(name), into.join(name)) {
+                    for moved in &names[..done] {
+                        let _ = retry::rename(into.join(moved), staging.join(moved));
+                    }
+                    return Err(e.into());
+                }
+            }
+            return Ok(into.to_path_buf());
+        }
+    }
+    let name = zip.rsplit('/').next().unwrap_or(zip);
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let stem = stem.trim_end_matches(['.', ' ']);
+    let stem = if paths::check_name(stem).is_ok() {
+        stem
+    } else {
+        "archive"
+    };
+    let mut folder = into.join(stem);
+    let mut number = 1;
+    while taken(&folder) {
+        number += 1;
+        folder = into.join(format!("{stem}-{number}"));
+    }
+    retry::rename(staging, &folder)?;
+    Ok(folder)
 }

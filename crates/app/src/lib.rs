@@ -157,7 +157,7 @@ fn convert(error: SyncError) -> CoreError {
 fn changes_files(name: &str, args: &Value) -> bool {
     match name {
         "fsCreateDir" | "fsRename" | "fsDelete" | "fsDuplicate" | "fsWriteBinary"
-        | "snapshotRestore" | "projectSetConfig" => true,
+        | "fsExtractZip" | "snapshotRestore" | "projectSetConfig" => true,
         // A new file; edits are reported through `syncNotifySaved`.
         "fsWriteText" => args["baseRev"].is_null(),
         _ => false,

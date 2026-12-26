@@ -16,7 +16,7 @@ import { builders } from '../../src/i18n/ko/builders';
 import { commandDocs } from '../../src/i18n/ko/commandDocs';
 import { github } from '../../src/i18n/ko/github';
 import { model } from '../../src/i18n/ko/model';
-import { project } from '../../src/i18n/ko/project';
+import { project, projectBackend } from '../../src/i18n/ko/project';
 import { claims, claimsBackend } from '../../src/i18n/ko/claims';
 import { research, researchBackend } from '../../src/i18n/ko/research';
 import { publication, publicationBackend } from '../../src/i18n/ko/publication';
@@ -80,8 +80,8 @@ describe('Korean', () => {
     const fixed = (key: string) => key.split(/\{\w+\}/).sort((a, b) => b.length - a.length)[0]!;
     const code = [...sources(join(root, 'src')), ...sources(join(root, 'packages/latex-model/src'))]
       .map((file) => readFileSync(file, 'utf8')).join('\n');
-    const rust = ['crates/workspace/src/status.rs', 'crates/workspace/src/publish.rs', 'crates/app/src/research.rs', 'crates/impact/src/claims.rs', 'crates/si/src/facts.rs', 'crates/publish/src/snapshot.rs', 'crates/publish/src/validate.rs', 'packages/latex-model/src/zotero.ts'].map((f) => readFileSync(join(root, f), 'utf8')).join('\n');
-    expect(Object.keys({ ...researchBackend, ...claimsBackend, ...siBackend, ...publicationBackend, ...readinessBackend, ...zoteroBackend }).filter((key) => !rust.includes(fixed(key)))).toEqual([]);
+    const rust = ['crates/workspace/src/status.rs', 'crates/workspace/src/publish.rs', 'crates/app/src/research.rs', 'crates/impact/src/claims.rs', 'crates/si/src/facts.rs', 'crates/publish/src/snapshot.rs', 'crates/publish/src/validate.rs', 'crates/core/src/zipio.rs', 'packages/latex-model/src/zotero.ts'].map((f) => readFileSync(join(root, f), 'utf8')).join('\n');
+    expect(Object.keys({ ...researchBackend, ...claimsBackend, ...siBackend, ...publicationBackend, ...readinessBackend, ...zoteroBackend, ...projectBackend }).filter((key) => !rust.includes(fixed(key)))).toEqual([]);
     expect(Object.keys(model).filter((key) => !code.includes(fixed(key)))).toEqual([]);
   });
 

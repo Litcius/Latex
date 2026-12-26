@@ -112,7 +112,7 @@ export async function resolveSyncConflicts(resolutions: Resolution[]): Promise<b
 
 /** Operations after which there is something new to commit. */
 const writes: ReadonlySet<OpName> = new Set<OpName>([
-  'fsWriteText', 'fsWriteBinary', 'fsCreateDir', 'fsDelete', 'fsDuplicate', 'fsRename', 'snapshotRestore',
+  'fsWriteText', 'fsWriteBinary', 'fsCreateDir', 'fsDelete', 'fsDuplicate', 'fsRename', 'fsExtractZip', 'snapshotRestore',
 ]);
 
 /**
