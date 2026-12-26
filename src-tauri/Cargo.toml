@@ -18,7 +18,9 @@ tauri-build = { version = "2", features = [] }
 # Desktop end-to-end tests only: copies webview console messages to stdout.
 webview-console = ["dep:webkit2gtk"]
 # Desktop end-to-end tests only: lets the environment point sync at a fake GitHub.
-mock-github = ["litcius-app/test-endpoints"]
+mock-github = ["litcius-app/test-endpoints", "test-updater"]
+# Test builds only: see crates/shell.
+test-updater = ["litcius-shell/test-updater"]
 
 [dependencies]
 litcius-app = { path = "../crates/app" }
@@ -28,6 +30,7 @@ serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-updater = "2.14.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "3", optional = true }

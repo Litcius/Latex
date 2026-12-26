@@ -1,9 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.2.1-beta.1
+
+Third prerelease, for private testing.
 
 ### Added
 
+- Both applications check GitHub for a newer release (at start, at most once a
+  day; can be turned off) and, when **Update now** is chosen, download it, check
+  its signature, install it and restart. This needs the project's signing key,
+  which is not set yet: until then they link to the download page.
 - Importing or dropping a ZIP into an open project offers to unpack it, and a ZIP
   already in a project has **Unpack here**.
 

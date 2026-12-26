@@ -29,6 +29,9 @@
 //! Korean, one in a group); `mockZoteroSet {"mode": "ready"|"off"|"denied",
 //! "betterBibtex": bool, "title": {"itemKey", "title"}}` changes it.
 //!
+//! Update checks are off unless `--update-api http://127.0.0.1:PORT` names a
+//! fake release list; GitHub is never asked.
+//!
 //! With `--mock-github`, `POST /rpc/{name}` (same token header) also accepts:
 //!
 //! * `mockGithubSetOnline {"online": false}`: API and repositories unreachable.
@@ -44,7 +47,7 @@ use litcius_devserver::{serve_all, Config, Github, Target};
 
 const USAGE: &str = "usage: litcius-devserver [--port N] [--token T] [--origin URL] \
 [--static DIR] [--data-dir DIR] [--mock-github | --github-api URL --github-remote-base URL] \
-[--github-memory-tokens] [--mock-doi] [--mock-zotero] [--analysis [--worker DIR]]\nThe token may also come from LITCIUS_TOKEN.";
+[--github-memory-tokens] [--mock-doi] [--mock-zotero] [--update-api URL] [--analysis [--worker DIR]]\nThe token may also come from LITCIUS_TOKEN.";
 
 type Parsed = (
     Config,
@@ -79,6 +82,7 @@ fn parse() -> Result<Parsed, String> {
             "--github-memory-tokens" => github.memory_tokens = true,
             "--mock-doi" => github.mock_doi = true,
             "--mock-zotero" => github.mock_zotero = true,
+            "--update-api" => github.update_api = Some(value()?),
             "--analysis" => analysis = true,
             "--worker" => worker = Some(value()?.into()),
             _ => return Err(format!("unknown argument {flag}")),

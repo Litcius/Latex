@@ -1,6 +1,7 @@
 # When a person publishes a release, adds the installers that the Installers
 # workflow has already built for its commit. Nothing is built again. It can also
-# be started by hand for a release whose files are missing.
+# be started by hand for a release whose files are missing. It also writes the
+# `latest-*.json` files the applications update from, uploaded last.
 name: Release
 on:
   release:
@@ -57,9 +58,37 @@ jobs:
               .filter((f) => f.isFile()).map((f) => path.join(f.parentPath ?? f.path, f.name));
             // GitHub turns spaces into dots; do the same so that the sums match
             const assets = files.map((f) => ({ name: path.basename(f).replaceAll(' ', '.'), data: fs.readFileSync(f) }));
+            // What the updater in each application reads. Signed installers are
+            // listed; if the build had no key, none is and the list is empty.
+            const version = TAG.replace(/^v/, '');
+            const kinds = [['_amd64.AppImage', 'linux-x86_64-appimage'], ['_amd64.deb', 'linux-x86_64-deb'],
+              ['_x64-setup.exe', 'windows-x86_64-nsis'], ['_arm64-setup.exe', 'windows-aarch64-nsis'],
+              ['_x64.app.tar.gz', 'darwin-x86_64-app'], ['_aarch64.app.tar.gz', 'darwin-aarch64-app']];
+            const installers = assets.filter((a) => kinds.some(([end]) => a.name.endsWith(end)));
+            const sigs = new Map(assets.filter((a) => a.name.endsWith('.sig')).map((a) => [a.name.slice(0, -4), a.data]));
+            if (sigs.size && (sigs.size !== installers.length || installers.some((a) => !sigs.has(a.name)))) {
+              throw new Error('only some installers are signed');
+            }
+            if (!sigs.size) core.warning('unsigned: the applications will only link to the download page');
+            const manifests = [];
+            for (const [file, products] of [['latest-tex.json', /^litcius[.-]tex_/i],
+              ['latest-data-analysis.json', /^litcius[.-]data[.-]analysis_/i]]) {
+              const platforms = {};
+              for (const a of installers.filter((i) => products.test(i.name) && sigs.has(i.name))) {
+                if (!a.name.includes(`_${version}_`)) throw new Error(`${a.name} is not version ${version}`);
+                platforms[kinds.find(([end]) => a.name.endsWith(end))[1]] = {
+                  signature: sigs.get(a.name).toString().trim(),
+                  url: `https://github.com/Litcius/Latex/releases/download/${TAG}/${a.name}`,
+                };
+              }
+              manifests.push({ name: file, data: Buffer.from(JSON.stringify({ version, platforms }, null, 2)) });
+            }
             if (!assets.length || new Set(assets.map((a) => a.name)).size !== assets.length) throw new Error('missing or clashing files');
             const sum = (d) => crypto.createHash('sha256').update(d).digest('hex');
+            assets.push(...manifests);
             assets.push({ name: 'SHA256SUMS', data: Buffer.from(assets.map((a) => `${sum(a.data)}  ${a.name}\n`).join('')) });
+            // Last: the applications take them to mean that the release is complete.
+            assets.sort((a, b) => manifests.includes(a) - manifests.includes(b));
             const { data: release } = await github.rest.repos.getReleaseByTag({ ...context.repo, tag: TAG });
             const present = new Set(release.assets.map((a) => a.name));
             for (const a of assets) {

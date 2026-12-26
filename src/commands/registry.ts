@@ -16,6 +16,7 @@ import { useSettings } from '../state/settings';
 import { syncForward } from '../state/synctex';
 import { type SidebarView, useUi } from '../state/ui';
 import { isConnected, notifySaved, syncNow } from '../state/sync';
+import { checkNow } from '../update/store';
 import { t, msg, type MessageKey } from '../i18n';
 
 export interface Command {
@@ -141,6 +142,7 @@ export const commandList: Command[] = [
   { id: 'view.split', title: msg('Split mode (source and PDF)'), category: msg('View'), enabled: hasProject, run: () => ui().setLayout({ mode: 'split' }) },
   { id: 'view.focus', title: msg('Toggle writing mode'), category: msg('View'), key: 'Mod+Alt+Z', enabled: hasProject, run: () => ui().toggleFocusMode() },
   { id: 'view.settings', title: msg('Settings'), category: msg('View'), key: 'Mod+,', run: () => ui().openDialog('settings') },
+  { id: 'view.checkUpdates', title: msg('Check for updates'), category: msg('View'), run: () => { ui().openDialog('settings'); void checkNow(); } },
   { id: 'help.report', title: msg('Report a problem'), category: msg('Project'), run: () => ui().openDialog('report') },
   { id: 'view.shortcuts', title: msg('Keyboard shortcuts'), category: msg('View'), run: () => ui().openDialog('shortcuts') },
   {

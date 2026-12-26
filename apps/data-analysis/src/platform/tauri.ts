@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
+import { checkUpdate, installUpdate } from '../../../../src/update/tauri';
 import { type Platform, type Progress, toBackendError } from './backend';
 import type { OpArgs, OpName, OpResult } from './types';
 
@@ -24,6 +25,9 @@ export function createTauriPlatform(): Platform {
     },
     pickDirectory: async (title) => (await open({ title, directory: true })) as string | null,
     pickFile: async (title) => (await open({ title, multiple: false })) as string | null,
+    openExternal: (url) => void invoke('open_external', { url }).catch(() => undefined),
+    checkUpdate,
+    installUpdate,
     onCloseRequested(handler) {
       const pending = getCurrentWindow().onCloseRequested(async (event) => {
         if (!(await handler())) event.preventDefault();

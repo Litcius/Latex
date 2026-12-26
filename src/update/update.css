@@ -1,0 +1,12 @@
+.update-status:empty { display: none; }
+.update-notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 3px 8px 3px 12px;
+  background: var(--panel); border-bottom: 1px solid var(--border); border-left: 3px solid var(--info);
+}
+.update-end { margin-left: auto; }
+.update-problem { color: var(--warning); }
+/* The notice takes its own row; the screen below it takes the rest. */
+#root:has(> .update-status > .update-notice) { display: flex; flex-direction: column; }
+#root:has(> .update-status > .update-notice) > :is(.app, .welcome) { flex: 1 1 0; min-height: 0; }
+.update-settings p { margin: 4px 0; }
+.update-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

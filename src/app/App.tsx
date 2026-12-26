@@ -11,6 +11,7 @@ import { useUi } from '../state/ui';
 import { QuestionHost, Toasts } from '../ui/Overlays';
 import { useTheme } from '../ui/theme';
 import { language, t } from '../i18n';
+import { UpdateNotice } from '../update';
 
 // The editor and the PDF viewer are large; the welcome screen does without them.
 const loadProjectView = () => import('./ProjectView');
@@ -80,6 +81,7 @@ export function App() {
   const hasProject = useProject((s) => s.info !== null);
   return (
     <>
+      <UpdateNotice />
       {hasProject ? (
         <Suspense fallback={<p className="empty" role="status">{t('Opening the project…')}</p>}>
           <ProjectView />

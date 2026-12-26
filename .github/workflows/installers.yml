@@ -29,8 +29,13 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - env:
+          SIGN_UPDATES: 1
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
           bash .github/scripts/in-docker.sh "$RUNNER_TEMP/out" <<'JOB'
+          export LITCIUS_NO_UPDATE_CHECK=1
           npm ci
           # Never add test features here (mock-github, webview-console).
           (cd src-tauri && npx tauri build --bundles deb,appimage)
@@ -63,8 +68,13 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - env:
+          SIGN_UPDATES: 1
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
           bash .github/scripts/in-docker.sh "$RUNNER_TEMP/out" <<'JOB'
+          export LITCIUS_NO_UPDATE_CHECK=1
           # Beside the repository, where tauri.runtime.conf.json expects it.
           python packaging/python/build.py --out ../litcius-runtime --cache /cache/python-runtime
           npm ci
@@ -100,7 +110,11 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - env:
+          SIGN_UPDATES: 1
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
           bash .github/scripts/in-docker.sh "$RUNNER_TEMP/out" <<'JOB'
           # Beside the repository, where tauri.runtime.conf.json expects it.
           python packaging/python/build.py --target x86_64-pc-windows-msvc --out ../litcius-runtime --cache /cache/python-runtime
@@ -138,6 +152,8 @@ jobs:
         os: ${{ fromJSON(inputs.systems == 'windows' && '["windows-latest"]' || inputs.systems == 'macos' && '["macos-latest"]' || '["windows-latest","macos-latest"]') }}
     runs-on: ${{ fromJSON(vars[matrix.os == 'windows-latest' && 'RUNNER_WINDOWS' || 'RUNNER_MACOS'] || format('"{0}"', matrix.os)) }}
     timeout-minutes: 60
+    env:
+      LITCIUS_NO_UPDATE_CHECK: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -145,7 +161,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
       # Never add test features here (mock-github, webview-console).
-      - run: npx tauri build --bundles ${{ matrix.os == 'windows-latest' && 'nsis' || 'dmg' }}
+      - run: npx tauri build --bundles ${{ matrix.os == 'windows-latest' && 'nsis' || 'app,dmg' }}
         working-directory: src-tauri
       - name: Smoke test the NSIS installer
         if: runner.os == 'Windows'
@@ -171,6 +187,19 @@ jobs:
           # With _? the uninstaller finishes before it returns, and stays behind.
           Start-Process "$folder\uninstall.exe" -ArgumentList '/S', "_?=$folder" -Wait
           Remove-Item $folder -Recurse -Force
+      # The updater replaces the application itself, so on macOS it is packed too.
+      - name: Sign for in-application updates
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            arch=$(uname -m); arch=${arch/arm64/aarch64}; arch=${arch/x86_64/x64}
+            version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+            tar -czf "target/release/bundle/macos/Litcius TeX_${version}_${arch}.app.tar.gz" -C target/release/bundle/macos "Litcius TeX.app"
+          fi
+          bash .github/scripts/sign-updates.sh target/release/bundle
       - uses: actions/upload-artifact@v4
         with:
           name: litcius-tex-${{ runner.os }}
@@ -178,6 +207,8 @@ jobs:
           path: |
             target/release/bundle/nsis/*-setup.exe
             target/release/bundle/dmg/*.dmg
+            target/release/bundle/nsis/*.sig
+            target/release/bundle/macos/*.app.tar.gz*
 
   data-analysis:
     if: inputs.systems == 'windows' || inputs.systems == 'macos' || inputs.systems == 'all'
@@ -187,6 +218,8 @@ jobs:
         os: ${{ fromJSON(inputs.systems == 'windows' && '["windows-latest"]' || inputs.systems == 'macos' && '["macos-latest"]' || '["windows-latest","macos-latest"]') }}
     runs-on: ${{ fromJSON(vars[matrix.os == 'windows-latest' && 'RUNNER_WINDOWS' || 'RUNNER_MACOS'] || format('"{0}"', matrix.os)) }}
     timeout-minutes: 90
+    env:
+      LITCIUS_NO_UPDATE_CHECK: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -209,7 +242,7 @@ jobs:
         shell: bash
         run: python packaging/python/build.py --out ../litcius-runtime
       - run: npm ci
-      - run: npx tauri build --config tauri.runtime.conf.json --bundles ${{ matrix.os == 'windows-latest' && 'nsis' || 'dmg' }}
+      - run: npx tauri build --config tauri.runtime.conf.json --bundles ${{ matrix.os == 'windows-latest' && 'nsis' || 'app,dmg' }}
         working-directory: apps/data-analysis/src-tauri
       # `--check-runtime` starts the bundled worker as the application does and
       # succeeds only if it answers its handshake.
@@ -243,6 +276,19 @@ jobs:
           # With _? the uninstaller finishes before it returns, and stays behind.
           Start-Process "$folder\uninstall.exe" -ArgumentList '/S', "_?=$folder" -Wait
           Remove-Item $folder -Recurse -Force
+      # The updater replaces the application itself, so on macOS it is packed too.
+      - name: Sign for in-application updates
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            arch=$(uname -m); arch=${arch/arm64/aarch64}; arch=${arch/x86_64/x64}
+            version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+            tar -czf "target/release/bundle/macos/Litcius Data Analysis_${version}_${arch}.app.tar.gz" -C target/release/bundle/macos "Litcius Data Analysis.app"
+          fi
+          bash .github/scripts/sign-updates.sh target/release/bundle
       - uses: actions/upload-artifact@v4
         with:
           name: litcius-data-analysis-${{ runner.os }}
@@ -250,3 +296,5 @@ jobs:
           path: |
             target/release/bundle/nsis/*-setup.exe
             target/release/bundle/dmg/*.dmg
+            target/release/bundle/nsis/*.sig
+            target/release/bundle/macos/*.app.tar.gz*

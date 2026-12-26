@@ -5,13 +5,13 @@
 There are two applications and **they install separately**. Take only the one you
 need. Installers are on the
 [Releases page](https://github.com/litcius/latex/releases). Written for
-0.2.0-beta.1.
+0.2.1-beta.1.
 
 | System | Litcius TeX | Litcius Data Analysis |
 | --- | --- | --- |
 | Windows | `Litcius.TeX…-setup.exe` | `Litcius.Data.Analysis_…-setup.exe` |
 | Linux | `.deb` or `.AppImage` | `.deb` or `.AppImage` |
-| macOS (Apple silicon) | None in 0.2.0. Use the `.dmg` of [0.1.0-beta.1](https://github.com/litcius/latex/releases/tag/v0.1.0-beta.1). | The same |
+| macOS (Apple silicon) | None since 0.2.0. Use the `.dmg` of [0.1.0-beta.1](https://github.com/litcius/latex/releases/tag/v0.1.0-beta.1). | The same |
 | Also needed | A TeX distribution (below) | Nothing: Python and the libraries are included. |
 
 `SHA256SUMS` lets you check that a download is complete. 0.1.0-beta.1 does not have
@@ -47,7 +47,23 @@ new features were tested on Linux only. If it fails, go back to 0.1.0-beta.1.
 
 ## Updating
 
-There is no automatic update. Close the application and run the new installer.
+Both applications look for a newer release when they start, at most once a day,
+and show a line at the top. **Settings** (Data Analysis: the start screen) turns
+this off and has **Check now**. The check asks `api.github.com` for the list of
+releases; nothing about you or your work is sent, though GitHub sees your IP
+address as for any web page.
+
+- **Update now** downloads the installer from the release, checks that it is
+  signed with the project's key, saves your work, installs and restarts. Nothing
+  is downloaded before you press it. It does not install while a build,
+  synchronisation or calculation is running or something cannot be saved.
+  Windows runs the installer; an AppImage replaces its own file; a `.deb` asks
+  for an administrator's password.
+- Where that is not possible (no signing key yet, an AppImage in a folder you
+  cannot write to) only **Open download page** is offered: close the application
+  and run the new installer. Versions up to 0.2.0-beta.1 are always updated this
+  way.
+
 Project and workspace folders are not touched.
 
 The interfaces are in English or Korean.

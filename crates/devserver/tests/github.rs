@@ -36,6 +36,7 @@ impl Server {
             memory_tokens: true,
             mock_doi: false,
             mock_zotero: false,
+            update_api: None,
             target: Target::Mock,
         };
         let (port, server) = runtime

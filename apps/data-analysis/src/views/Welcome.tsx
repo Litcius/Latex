@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button, IconButton } from '../../../../src/ui/controls';
 import { Icon } from '../../../../src/ui/icons';
 import { Dialog } from '../../../../src/ui/Dialog';
+import { UpdateSettings } from '../../../../src/update';
 import { t } from '../i18n';
 import { explain } from '../lib/messages';
 import { platform } from '../platform/backend';
@@ -97,6 +98,7 @@ export function Welcome() {
           </section>
         </div>
         <footer className="welcome-footer"><Preferences /></footer>
+        <UpdateSettings />
       </div>
       {dialog && <FolderDialog create={dialog === 'create'} onClose={() => setDialog(null)} />}
     </main>

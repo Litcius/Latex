@@ -9,6 +9,7 @@ license.workspace = true
 litcius-analysis = { path = "../analysis" }
 litcius-app = { path = "../app", features = ["test-endpoints"] }
 litcius-core = { path = "../core" }
+litcius-shell = { path = "../shell" }
 dunce = "1"
 git2 = { version = "0.22", default-features = false, features = ["vendored-libgit2"] }
 serde.workspace = true

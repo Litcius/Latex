@@ -1,7 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use litcius_analysis::{Analysis, Error, Runtime, READ_ONLY};
-use litcius_shell::Once;
+use litcius_shell::commands::Updates;
+use litcius_shell::{AppKind, Once};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -62,6 +63,7 @@ fn check_runtime(analysis: &Analysis) -> ! {
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
             let events = move |name: &'static str, payload: Value| {
@@ -78,17 +80,27 @@ fn main() {
             if std::env::args_os().any(|a| a == "--check-runtime") {
                 check_runtime(&analysis);
             }
-            app.manage(Arc::new(Backend {
+            let backend = Arc::new(Backend {
                 analysis,
                 once: Once::new(&READ_ONLY, || {
                     Error::failed("operation failed unexpectedly")
                 }),
+            });
+            app.manage(backend.clone());
+            let version = app.package_info().version.to_string();
+            app.manage(Updates::new(AppKind::DataAnalysis, &version, move || {
+                backend.analysis.shutdown()
             }));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             rpc,
-            litcius_shell::commands::open_external
+            litcius_shell::commands::open_external,
+            litcius_shell::commands::update_check,
+            litcius_shell::commands::update_installable,
+            litcius_shell::commands::update_download,
+            litcius_shell::commands::update_cancel,
+            litcius_shell::commands::update_apply
         ])
         .build(tauri::generate_context!());
     match app {

@@ -1,5 +1,6 @@
 import { type Backend, BackendError, toBackendError } from './backend';
 import type { Dialogs } from './dialogs';
+import type { Update } from '../update/store';
 import type { Platform } from './platform';
 import type { EventName, Events, OpArgs, OpName, OpResult } from './types';
 
@@ -41,9 +42,11 @@ class HttpBackend implements Backend {
 }
 
 export function createHttpPlatform(url: string, token: string, dialogs: Dialogs): Platform {
+  const server = new HttpBackend(url.replace(/\/$/, ''), token);
   return {
     kind: 'http',
-    backend: new HttpBackend(url.replace(/\/$/, ''), token),
+    backend: server,
+    checkUpdate: () => server.call('updateCheck' as OpName, {} as never) as unknown as Promise<Update | null>,
     dialogs,
     onCloseRequested: (handler) => browserCloseGuard(handler),
     openExternal: (href) => void window.open(href, '_blank', 'noopener,noreferrer'),

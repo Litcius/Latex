@@ -2,6 +2,8 @@
 
 use litcius_app::{App, AppOptions, CLOSE_WAIT};
 use litcius_core::{Code, CoreError, CoreOptions};
+use litcius_shell::commands::Updates;
+use litcius_shell::AppKind;
 use serde_json::Value;
 use std::sync::Arc;
 use tauri::{Emitter, Manager, RunEvent, State};
@@ -35,6 +37,7 @@ fn use_mock_github(options: &mut AppOptions) {
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
             let sink = move |name: &'static str, payload: Value| {
@@ -44,7 +47,12 @@ fn main() {
             let mut options = AppOptions::new(CoreOptions::default());
             #[cfg(feature = "mock-github")]
             use_mock_github(&mut options);
-            app.manage(Arc::new(App::new(options, Arc::new(sink))?));
+            let backend = Arc::new(App::new(options, Arc::new(sink))?);
+            app.manage(backend.clone());
+            let version = app.package_info().version.to_string();
+            app.manage(Updates::new(AppKind::Tex, &version, move || {
+                backend.shutdown(CLOSE_WAIT)
+            }));
             #[cfg(all(feature = "webview-console", target_os = "linux"))]
             if let Some(window) = app.get_webview_window("main") {
                 use webkit2gtk::{SettingsExt, WebViewExt};
@@ -58,7 +66,12 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             rpc,
-            litcius_shell::commands::open_external
+            litcius_shell::commands::open_external,
+            litcius_shell::commands::update_check,
+            litcius_shell::commands::update_installable,
+            litcius_shell::commands::update_download,
+            litcius_shell::commands::update_cancel,
+            litcius_shell::commands::update_apply
         ])
         .build(tauri::generate_context!());
     match app {

@@ -3,6 +3,7 @@ import { language } from '../../../src/i18n';
 import { useSettings } from '../../../src/state/settings';
 import { QuestionHost, Toasts } from '../../../src/ui/Overlays';
 import { useTheme } from '../../../src/ui/theme';
+import { UpdateNotice } from '../../../src/update';
 import { useApp } from './state/app';
 import { Welcome } from './views/Welcome';
 import { Workbench } from './views/Workbench';
@@ -20,6 +21,7 @@ export function App() {
   const open = useApp((s) => s.status !== null);
   return (
     <>
+      <UpdateNotice />
       {open ? <Workbench /> : <Welcome />}
       <QuestionHost />
       <Toasts />

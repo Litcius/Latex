@@ -6,6 +6,8 @@ import { setPlatform } from './platform/platform';
 import { createPlatform } from './platform/select';
 import { setProjectPreparation, startSession } from './state/project';
 import { startSyncSession } from './state/sync';
+import { prepareTex } from './update/prepare';
+import { startUpdateCheck } from './update/store';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/app.css';
@@ -19,6 +21,9 @@ createPlatform().then(
     startSession();
     startSyncSession();
     createRoot(root).render(<StrictMode><App /></StrictMode>);
+    if (p.checkUpdate) {
+      startUpdateCheck({ check: p.checkUpdate, open: p.openExternal, install: p.installUpdate, prepare: prepareTex });
+    }
   },
   (e: unknown) => {
     root.textContent = errorMessage(e);

@@ -7,10 +7,18 @@ license.workspace = true
 
 [features]
 # The commands both desktop applications register.
-tauri = ["dep:tauri", "dep:tauri-plugin-opener"]
+tauri = ["dep:base64", "dep:tauri", "dep:tauri-plugin-opener", "dep:tauri-plugin-updater", "dep:tokio"]
+# Test builds only, never a release: the update server and key come from the environment.
+test-updater = []
 
 [dependencies]
+semver = "1"
+serde.workspace = true
 serde_json.workspace = true
 url = "2"
+ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"] }
 tauri = { version = "2", features = [], optional = true }
 tauri-plugin-opener = { version = "2", optional = true }
+tauri-plugin-updater = { version = "2.14.1", optional = true }
+tokio = { version = "1", features = ["sync"], optional = true }
+base64 = { version = "0.22", optional = true }

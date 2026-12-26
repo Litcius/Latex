@@ -2,13 +2,19 @@
 //! their windows.
 
 mod external;
+#[cfg(feature = "tauri")]
+mod install;
 mod once;
+mod update;
 
 pub use external::external_url;
 pub use once::Once;
+pub use update::{AppKind, Checker, Failure, Update};
 
 #[cfg(feature = "tauri")]
 pub mod commands {
+    pub use crate::install::*;
+
     /// Opens a link in the system browser or mail program. The webview has no
     /// other way to do so: no permission of the opener plugin is granted.
     #[tauri::command]

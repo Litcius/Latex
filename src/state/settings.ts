@@ -11,6 +11,8 @@ export interface Settings {
   lineNumbers: boolean;
   autosave: boolean;
   autosaveDelayMs: number;
+  /** Ask GitHub once a day whether there is a newer release. */
+  checkUpdates: boolean;
   /** Command id to chord; overrides the default binding. Empty string unbinds. */
   keybindings: Record<string, string>;
 }
@@ -18,6 +20,7 @@ export interface Settings {
 export const defaultSettings: Settings = {
   theme: 'system', language: 'system', fontSize: 14, wordWrap: true, minimap: false, lineNumbers: true,
   autosave: true, autosaveDelayMs: 1200, keybindings: {},
+  checkUpdates: true,
 };
 
 const KEY = 'litcius.settings';

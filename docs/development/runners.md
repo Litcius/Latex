@@ -91,3 +91,28 @@ these in the organization:
 2. Under Actions, General, require approval for workflows from all outside
    collaborators, and read `.github/` in a pull request before approving.
 3. Keep no credentials or signing keys readable by the runner's account.
+
+## Signing updates
+
+The applications install an update only if it is signed with the key whose public
+half is committed in `crates/shell/update-key.pub` (empty: they only link to the
+download page). Once:
+
+1. `npx tauri signer generate -w <file outside the repository>`.
+2. Commit the content of `<file>.pub` as `crates/shell/update-key.pub`.
+3. Save the private key and its password as the Actions secrets
+   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, keep a
+   copy somewhere safe, and delete the files. A lost key means installed copies
+   can never update themselves again.
+
+Installers then signs with `.github/scripts/sign-updates.sh` (in the container, a
+step apart from the build). Without the secrets it succeeds and warns. "Release"
+attaches the `.sig` files and `latest-tex.json` / `latest-data-analysis.json`;
+the applications offer a release only once those are there. A release refuses a
+mix of signed and unsigned installers. The secrets are repository-wide: anyone
+who can push a workflow can read them.
+
+To try the updater by hand, build with `--features test-updater` (never for a
+release) and set `LITCIUS_TEST_UPDATE_API` to a server on `127.0.0.1` and
+`LITCIUS_TEST_UPDATE_KEY` to a throwaway public key; an `http` server also needs
+`plugins.updater.dangerousInsecureTransportProtocol` in a `--config` override.

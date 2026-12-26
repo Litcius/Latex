@@ -52,6 +52,12 @@ PRELUDE
 } | docker exec -i "$name" sh -c 'cat > /tmp/job.sh'
 status=0
 docker exec "$name" bash /tmp/job.sh || status=$?
+# A step of its own, so that the key is not in the environment of the build.
+# `-e NAME` takes the value from this shell without showing it anywhere.
+if [ "$status" -eq 0 ] && [ -n "${SIGN_UPDATES:-}" ]; then
+  docker exec -e TAURI_SIGNING_PRIVATE_KEY -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD "$name" \
+    bash .github/scripts/sign-updates.sh /out || status=$?
+fi
 if [ -n "$out" ]; then
   mkdir -p "$out"
   docker cp "$name:/out/." "$out"

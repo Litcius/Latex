@@ -15,6 +15,13 @@ export function createHttpPlatform(url: string, token: string): Platform {
     kind: 'http',
     pickDirectory: ask,
     pickFile: ask,
+    openExternal: (href) => void window.open(href, '_blank', 'noopener,noreferrer'),
+    async checkUpdate() {
+      const response = await fetch(`${base}/rpc/updateCheck`, { method: 'POST', headers: { 'X-Litcius-Token': token } });
+      const body = (await response.json()) as never;
+      if (!response.ok) throw toBackendError(body);
+      return body;
+    },
     onCloseRequested(handler) {
       // A browser cannot await on close: it can only warn.
       const listener = (event: BeforeUnloadEvent) => {

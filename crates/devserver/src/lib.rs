@@ -34,6 +34,8 @@ pub struct Github {
     pub mock_doi: bool,
     /// Answer `zotero*` from a fake Zotero instead of the one on this computer.
     pub mock_zotero: bool,
+    /// A fake release list on loopback. Without it update checks are off.
+    pub update_api: Option<String>,
 }
 
 #[derive(Default)]
@@ -88,6 +90,7 @@ struct Server {
     mock_zotero: Option<litcius_app::fake_zotero::FakeZotero>,
     events: broadcast::Sender<(&'static str, String)>,
     token: String,
+    updates: Option<litcius_shell::Checker>,
     /// Allowed `Origin` values: the configured one and the server itself.
     origins: Vec<String>,
 }
@@ -148,6 +151,16 @@ fn mock_zotero(
     Ok(Value::Null)
 }
 
+fn check_update(checker: Option<&litcius_shell::Checker>) -> Result<Value, CoreError> {
+    checker
+        .ok_or(litcius_shell::Failure::Off)
+        .and_then(litcius_shell::Checker::check)
+        .map(|found| json!(found))
+        .map_err(|f| {
+            CoreError::new(Code::Io, f.message()).with_detail(json!({ "reason": f.reason() }))
+        })
+}
+
 async fn rpc(
     State(server): State<Arc<Server>>,
     Path(name): Path<String>,
@@ -181,6 +194,7 @@ async fn rpc(
         _ if name.starts_with("mockZotero") && server.mock_zotero.is_some() => {
             mock_zotero(server.mock_zotero.as_ref().expect("checked"), &name, &args)
         }
+        _ if name == "updateCheck" => check_update(server.updates.as_ref()),
         _ => match &server.mock_doi {
             Some(doi) if name == "mockDoiSetOnline" => match args["online"].as_bool() {
                 Some(online) => {
@@ -349,7 +363,15 @@ pub async fn serve_all(
     }
     let backend = App::new(app_options, Arc::new(sink))
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.message))?;
+    let kind = match analysis {
+        Some(_) => litcius_shell::AppKind::DataAnalysis,
+        None => litcius_shell::AppKind::Tex,
+    };
+    let updates = github
+        .update_api
+        .and_then(|url| litcius_shell::Checker::local(&url, kind, env!("CARGO_PKG_VERSION")));
     let server = Arc::new(Server {
+        updates,
         app: backend,
         analysis,
         mock,

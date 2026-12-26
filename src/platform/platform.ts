@@ -1,5 +1,6 @@
 import type { Backend } from './backend';
 import type { Dialogs } from './dialogs';
+import type { Installer, Update } from '../update/store';
 
 export interface Platform {
   backend: Backend;
@@ -9,6 +10,9 @@ export interface Platform {
   onCloseRequested(handler: () => Promise<boolean>): () => void;
   /** Opens a web link outside the app; absent when the platform cannot. */
   openExternal?: (url: string) => void;
+  /** A newer release, or null; absent when the platform cannot ask. */
+  checkUpdate?: () => Promise<Update | null>;
+  installUpdate?: Installer;
 }
 
 let current: Platform | null = null;

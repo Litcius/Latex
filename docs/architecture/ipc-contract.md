@@ -108,3 +108,11 @@ revisions) and `buildOutput { projectId, buildId, chunk }`.
 
 Recovery data and trust live in the app data directory (`LITCIUS_DATA_DIR`
 overrides it for tests). Snapshots live there too, keyed by project.
+
+## Updates
+
+Both desktop applications also have `update_check()` (`{version, date, url}` or
+null), `update_installable()`, `update_download({version})` with
+`updateProgress {received, total}` events, `update_cancel()` and
+`update_apply()`, all in `crates/shell`, outside `rpc`. Errors carry
+`detail.reason`. The development server has only the `updateCheck` operation.

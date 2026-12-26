@@ -14,5 +14,6 @@ import { readiness, readinessBackend } from './ko/readiness';
 import { zotero, zoteroBackend } from './ko/zotero';
 import { si, siBackend } from './ko/si';
 import { visual } from './ko/visual';
+import { update } from './ko/update';
 
-export const ko = { ...app, ...project, ...projectBackend, ...builders, ...academic, ...github, ...visual, ...research, ...researchBackend, ...claims, ...claimsBackend, ...model, ...commandDocs, ...layout, ...si, ...siBackend, ...publication, ...publicationBackend, ...readiness, ...readinessBackend, ...zotero, ...zoteroBackend, ...analysisBackend };
+export const ko = { ...app, ...project, ...projectBackend, ...builders, ...academic, ...github, ...visual, ...research, ...researchBackend, ...claims, ...claimsBackend, ...model, ...commandDocs, ...layout, ...si, ...siBackend, ...publication, ...publicationBackend, ...readiness, ...readinessBackend, ...zotero, ...zoteroBackend, ...analysisBackend, ...update };

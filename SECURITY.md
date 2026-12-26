@@ -23,6 +23,8 @@ entries, file names and `.litcius/project.json`.
 | Project `biber.conf` | `biber --noconf` unless trusted |
 | Links in documents opening local programs or files | Only http, https and mailto reach the system, without attachments or embedded credentials |
 | DOI lookup | Sent only on request, over HTTPS to an allowlist of resolvers, size-limited; the result is previewed as untrusted text |
+| Update check | At start, at most daily, can be turned off: one request to `api.github.com` without a token or anything about the user; no redirects, size-limited; page and file addresses are built from the validated version |
+| Malicious update | Downloaded only on request; installed only with a valid signature by the committed public key, for the offered version and this application, never a downgrade; no key, no installation |
 | Script in the webview | Strict CSP, no remote content, no `eval` in PDF.js |
 
 Trust is per project root, off by default, and stored outside the project.
@@ -65,6 +67,11 @@ user's privileges. OS-level sandboxing is on the roadmap.
 
 GitHub tokens live only in the OS credential store and are never written to disk
 in plain text. See [GitHub sync](docs/architecture/github-sync.md).
+
+The private key for signing updates exists only as the repository secrets
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, given only
+to the signing step of the manually started Installers workflow. The public key
+is `crates/shell/update-key.pub`.
 
 ## Reporting
 

@@ -3,14 +3,14 @@
 [English](install.md) · [Litcius TeX 사용 설명서](README.ko.md) · [Data Analysis 사용 설명서](data-analysis.ko.md)
 
 프로그램은 두 개이고 **따로 설치합니다.** 필요한 것만 써도 됩니다. 설치 파일은
-[Releases 페이지](https://github.com/litcius/latex/releases)에 있습니다. 0.2.0-beta.1을
+[Releases 페이지](https://github.com/litcius/latex/releases)에 있습니다. 0.2.1-beta.1을
 기준으로 합니다.
 
 | 운영체제 | Litcius TeX | Litcius Data Analysis |
 | --- | --- | --- |
 | Windows | `Litcius.TeX…-setup.exe` | `Litcius.Data.Analysis_…-setup.exe` |
 | Linux | `.deb` 또는 `.AppImage` | `.deb` 또는 `.AppImage` |
-| macOS (Apple Silicon) | 0.2.0에는 없음. [0.1.0-beta.1](https://github.com/litcius/latex/releases/tag/v0.1.0-beta.1)의 `.dmg` 사용 | 왼쪽과 같음 |
+| macOS (Apple Silicon) | 0.2.0부터 없음. [0.1.0-beta.1](https://github.com/litcius/latex/releases/tag/v0.1.0-beta.1)의 `.dmg` 사용 | 왼쪽과 같음 |
 | 더 필요한 것 | TeX 배포판(아래) | 없음. Python과 라이브러리가 함께 들어 있습니다. |
 
 `SHA256SUMS`로 받은 파일이 온전한지 확인할 수 있습니다. 0.1.0-beta.1에는 Zotero 연동처럼
@@ -44,8 +44,21 @@ TeX를 찾지 못하면 시작 화면이 알려 줍니다. 설치한 뒤 **다�
 
 ## 업데이트
 
-자동 업데이트는 없습니다. 프로그램을 닫고 새 설치 파일을 실행합니다. 프로젝트와 작업 공간
-폴더는 바뀌지 않습니다.
+두 앱은 시작할 때 하루에 한 번까지 새 릴리즈가 있는지 확인하고, 있으면 위쪽에 한 줄로
+알립니다. **설정**(Data Analysis는 시작 화면)에서 끌 수 있고 **지금 확인**도 있습니다. 확인은
+`api.github.com`에 릴리즈 목록을 묻는 것뿐입니다. 사용자나 작업에 관한 정보는 보내지 않지만,
+웹 페이지를 열 때처럼 GitHub는 IP 주소를 알게 됩니다.
+
+- **지금 업데이트**를 누르면 릴리즈의 설치 파일을 내려받아 프로젝트 키로 서명되었는지
+  확인하고, 작업을 저장한 뒤 설치하고 다시 시작합니다. 누르기 전에는 아무것도 내려받지
+  않습니다. 빌드, 동기화, 계산이 실행 중이거나 저장할 수 없는 것이 있으면 설치하지 않습니다.
+  Windows는 설치 프로그램을 실행하고, AppImage는 자기 파일을 바꾸며, `.deb`는 관리자 암호를
+  묻습니다.
+- 그럴 수 없으면(아직 서명 키가 없을 때, AppImage가 쓸 수 없는 폴더에 있을 때) **다운로드
+  페이지 열기**만 보입니다. 프로그램을 닫고 새 설치 파일을 실행하세요. 0.2.0-beta.1까지의
+  버전은 항상 이렇게 업데이트합니다.
+
+프로젝트와 작업 공간 폴더는 바뀌지 않습니다.
 
 화면 언어는 한국어와 영어입니다.
 

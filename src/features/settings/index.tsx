@@ -6,6 +6,7 @@ import { type LanguagePreference, type ThemePreference, useSettings } from '../.
 import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
 import { Dialog } from '../../ui/Dialog';
+import { UpdateSettings } from '../../update';
 import { t, msg, type MessageKey } from '../../i18n';
 
 const close = () => useUi.getState().openDialog(null);
@@ -78,6 +79,7 @@ export function SettingsDialog() {
         label={t('Autosave delay (milliseconds)')} min={200} max={60000} step={100} disabled={!settings.autosave}
         value={settings.autosaveDelayMs} onCommit={(autosaveDelayMs) => settings.update({ autosaveDelayMs })}
       />
+      <UpdateSettings />
       <section className="settings-section" aria-label={t('GitHub account')}>
         <h3>GitHub</h3>
         <p className="hint">{t('Optional. Keeps a copy of a project in your own GitHub repository.')}</p>

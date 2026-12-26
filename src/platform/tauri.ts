@@ -5,6 +5,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { useUi } from '../state/ui';
 import { type Backend, errorMessage, toBackendError } from './backend';
 import type { Platform } from './platform';
+import { checkUpdate, installUpdate } from '../update/tauri';
 import type { EventName, Events, OpArgs, OpName, OpResult } from './types';
 
 class TauriBackend implements Backend {
@@ -37,6 +38,8 @@ export function createTauriPlatform(): Platform {
       invoke('open_external', { url }).catch((e: unknown) =>
         useUi.getState().notify(`Cannot open ${url}: ${errorMessage(e)}`, 'error'));
     },
+    checkUpdate,
+    installUpdate,
     onCloseRequested(handler) {
       const pending = getCurrentWindow().onCloseRequested(async (event) => {
         if (!(await handler())) event.preventDefault();

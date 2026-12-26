@@ -17,8 +17,9 @@ Run the `…-setup.exe` file that the organiser gave you. It is **not signed**, 
 Windows shows "Windows protected your PC": choose **More info**, then **Run
 anyway**. Do this only for the file you got from the organiser.
 
-**Updating** is by hand: there is no automatic update. Close the application and
-run the newer setup file. Your project folders are not part of the installation.
+**Updating**: the application tells you about a newer release; see
+[Updating](install.md#updating). Your project folders are not part of the
+installation.
 
 ## GitHub (optional)
 
@@ -45,7 +46,7 @@ for projects whose authors you know.
 - **Layout edit is experimental.** Check the source and the PDF after each change.
 - Visual mode leaves what it cannot edit safely as source, and may refuse a change;
   use **Edit source** then.
-- The installer is unsigned and there is no automatic update.
+- The installer is unsigned.
 - Only Windows is the focus of this beta.
 
 ## Report a problem
