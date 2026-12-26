@@ -1,7 +1,7 @@
 /** Says plainly that TeX is needed, where to get it, and looks again on request. */
 import { useCallback, useEffect, useState } from 'react';
-import { errorMessage } from '../../platform/backend';
-import { backend } from '../../platform/platform';
+import { errorCode, errorMessage } from '../../platform/backend';
+import { backend, platform } from '../../platform/platform';
 import type { Toolchain } from '../../platform/types';
 import { Button } from '../../ui/controls';
 import { GithubLink as ExternalLink } from '../github/Link';
@@ -19,9 +19,22 @@ export function useToolchain() {
       .then(setToolchain, (e: unknown) => setError(errorMessage(e)));
   }, []);
   useEffect(detect, [detect]);
+  /** for an installation the automatic search misses; null goes back to that search */
+  const choose = useCallback(async (dir?: null) => {
+    const picked = dir === null ? null : await platform().dialogs.pickDirectory(t('Choose the TeX folder'));
+    if (picked === null && dir !== null) return;
+    setError(null);
+    try {
+      setToolchain(await backend().call('toolchainChoose', { dir: picked }));
+    } catch (e) {
+      const code = errorCode(e);
+      setError(code === 'notFound' ? t('No TeX program (pdflatex, xelatex, lualatex or tectonic) is in that folder.')
+        : code === 'invalidInput' ? t('A folder inside a project cannot be the TeX folder.') : errorMessage(e));
+    }
+  }, []);
   // latexmk alone cannot make a PDF
   const missing = !!toolchain && !toolchain.tools.some((tool) => /^(pdflatex|xelatex|lualatex|tectonic)$/.test(tool.name) && tool.path);
-  return { toolchain, error, missing, detect };
+  return { toolchain, error, missing, detect, choose };
 }
 
 export function TexLinks() {
@@ -35,7 +48,7 @@ export function TexLinks() {
 
 /** For the start screen: shows nothing when a TeX engine is installed. */
 export function TexNeeded() {
-  const { missing, detect } = useToolchain();
+  const { missing, detect, error, choose } = useToolchain();
   const [checked, setChecked] = useState(false);
   if (!missing) return null;
   return (
@@ -47,7 +60,9 @@ export function TexNeeded() {
         setChecked(true);
         detect();
       }}>{t('Check again')}</Button>
-      {checked && <p className="hint">{t('Still not found. If TeX is installed in another folder, restart Litcius TeX.')}</p>}
+      <Button onClick={() => void choose()}>{t('Choose the TeX folder…')}</Button>
+      {checked && <p className="hint">{t('Still not found. If TeX is installed in another folder, choose that folder.')}</p>}
+      {error && <p className="field-error">{error}</p>}
     </section>
   );
 }

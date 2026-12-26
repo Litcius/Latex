@@ -880,7 +880,12 @@ pub(crate) struct Pass {
 /// One engine run of the root document into `out_dir`, with `first` read
 /// before it, under the rules of an untrusted build and never with shell
 /// escape. `None` for Tectonic, which cannot take `first`.
-pub(crate) fn single_pass(req: &BuildRequest, out_dir: &str, first: &str) -> Result<Option<Pass>> {
+pub(crate) fn single_pass(
+    req: &BuildRequest,
+    out_dir: &str,
+    first: &str,
+    options: &[&str],
+) -> Result<Option<Pass>> {
     let (root, config) = (req.root, req.config);
     if !req.trusted {
         check_links(root, config)?;
@@ -930,6 +935,7 @@ pub(crate) fn single_pass(req: &BuildRequest, out_dir: &str, first: &str) -> Res
     ]);
     args.push(format!("-output-directory={out_dir}"));
     args.push(format!("-jobname={stem}"));
+    args.extend(strings(options));
     // not the project's extra arguments: a later one would override these
     args.push(format!("\\input{{{first}}}\\input{{./{document}}}"));
     let end = runner.run(&engine_path, &args, root, &[])?;

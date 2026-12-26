@@ -105,6 +105,25 @@ Cannot find something? Press **Ctrl+Shift+P** and type its name.
 What Visual mode cannot show safely stays as source. If a change is refused, use
 **Edit source** for that block.
 
+Visual mode shows what the PDF will print: equation, figure and table numbers,
+references, and `[1]` for citations in numeric styles. Hover to see the key;
+click a reference or citation to go to its target, or a link to open or copy it.
+`? key` means nothing in the project has that name. Where the source alone does
+not say the number (included files, unusual classes or counters), the number of
+the last successful build is used, and without one the key stays; an equation
+then shows none. `thebibliography` is shown as a numbered list. `\textcolor`
+with xcolor's base colours, `\definecolor` or mixes such as `blue!50` is coloured
+text you can edit (adjusted to stay readable on screen; the source is unchanged).
+Spacing commands and `~` appear as space with a faint mark, so that you can
+select and delete them.
+
+Pictures written in LaTeX (TikZ and pgfplots, tikz-cd, circuitikz, chemfig) are
+drawn by your own TeX after the document's preamble, with the source folded
+underneath; **Edit source** changes it. This applies to a block that holds only
+pictures, not to one that mixes them with text, subfigures or unfamiliar
+commands, nor to `\chemfig` inside a sentence. It needs TeX installed (not
+Tectonic), and trust where compiling needs it. Settings can turn it off.
+
 In the source editor, **Ctrl+M** switches whether Tab inserts a tab or moves to
 the next control.
 

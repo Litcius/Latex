@@ -1,10 +1,11 @@
 /** The content of one block, by kind. */
 import { isMarkerOnly } from '../../lib/claimMarkers';
 import {
-  addItem, type Block, childBlocks, environmentView, headingView, indentItem, joinParagraphs, type ListView,
-  listView, outdentItem, parseEquation, parseFigure, parseInline, parseTable, removeItem, splitParagraph, splitLongtable,
+  addItem, bibliographyView, type Block, childBlocks, displayEquation, type DisplayEquation, environmentView, headingView, indentItem,
+  joinParagraphs, type ListView, listView, outdentItem, parseEquation, parseFigure, parseInline, parseTable, removeItem, splitParagraph,
+  splitLongtable,
 } from '@litcius/latex-model';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { mathMarkup } from '../../lib/mathMarkup';
 import { projectId, useProject } from '../../state/project';
 import { Button } from '../../ui/controls';
@@ -12,6 +13,8 @@ import { documentGraphicsPaths, imagePaths, resolveImage, rootDir, useImage } fr
 import { CellPreview } from '../table/public';
 import { useApi } from './api';
 import { InlineEditor, type InlineHandlers } from './InlineEditor';
+import { RefContext } from './refs';
+import { BlockPreview, PICTURE, TexPreview } from './TexPreview';
 import { t, msg, type MessageKey, tMessage } from '../../i18n';
 
 export interface BlockProps {
@@ -191,6 +194,29 @@ function Nested({ source, block, outer, keyPath, depth }: { source: string; bloc
   return <ListBlock source={source} list={list} outer={outer} keyPath={keyPath} depth={depth} />;
 }
 
+/** A `thebibliography` as the numbered list it prints; the keys stay as written. */
+function Bibliography(props: BlockProps) {
+  const { block, source, keyPath } = props;
+  const refs = useContext(RefContext);
+  const items = bibliographyView(source, block);
+  if (!items) return <Raw {...props} reason={t('the content of {name} is not plain text', { name: 'thebibliography' })} />;
+  return (
+    <section className="bibliography" aria-label={t('Bibliography')}>
+      <header>{t('Bibliography')}</header>
+      <ol>
+        {items.map((item, i) => (
+          <li key={`${i}-${item.key}`}>
+            <span className="bib-number" title={t('Key: {key}', { key: item.key })}>[{refs?.numbering.bibitems.get(item.key) ?? item.key}]</span>
+            {editable(source, item.contentFrom, item.contentTo)
+              ? <InlineEditor from={item.contentFrom} to={item.contentTo} label={t('Bibliography entry')} groupKey={`${keyPath}.bib.${i}`} />
+              : <pre>{source.slice(item.contentFrom, item.contentTo)}</pre>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 const THEOREMS: Record<string, MessageKey> = {
   theorem: msg('Theorem'), lemma: msg('Lemma'), proposition: msg('Proposition'), corollary: msg('Corollary'), definition: msg('Definition'), remark: msg('Remark'),
   example: msg('Example'), proof: msg('Proof'), abstract: msg('Abstract'), quote: msg('Quote'), quotation: msg('Quotation'), center: msg('Centred'),
@@ -198,6 +224,7 @@ const THEOREMS: Record<string, MessageKey> = {
 
 function Environment(props: BlockProps) {
   const { block, source, keyPath, depth } = props;
+  if (block.meta.env === 'thebibliography') return <Bibliography {...props} />;
   const view = block.kind === 'environment' && block.meta.env && !/verbatim|comment|filecontents|tikz|picture|tabbing|algorithm|lstlisting|minted/i.test(block.meta.env)
     ? environmentView(source, block) : null;
   if (!view || depth > 5) return <Raw {...props} reason={t('the {name} environment is edited as source', { name: block.meta.env ?? '?' })} />;
@@ -224,21 +251,69 @@ function EditButton({ label, at }: { label: string; at: number }) {
   return <Button className="block-edit" onClick={() => api.openBuilder(at)}>{label}</Button>;
 }
 
+/** Where the columns of each alignment environment push their content. */
+function alignment(env: string, column: number, columns: number, row: number, rows: number): 'start' | 'center' | 'end' {
+  if (env === 'gather') return 'center';
+  if (env === 'multline') return row === 0 ? 'start' : row === rows - 1 ? 'end' : 'center';
+  if (env === 'eqnarray' && columns === 3) return (['end', 'center', 'start'] as const)[column]!;
+  return column % 2 ? 'start' : 'end';
+}
+
+/** Rows that each carry their own number are laid out here, so that the numbers stand beside their rows. */
+function Rows({ equation, numbers }: { equation: DisplayEquation; numbers: (string | null)[] }) {
+  const columns = Math.max(...equation.rows.map((r) => r.cells.length));
+  const markup = equation.rows.map((row) => row.cells.map((cell, k) => (cell
+    // the empty group gives a relation at the start of a cell its spacing
+    ? mathMarkup(equation.env !== 'gather' && equation.env !== 'multline' && k % 2 ? `{}${cell}` : cell, true)
+    : '')));
+  return (
+    <div className="equation-math equation-rows" style={{ gridTemplateColumns: `minmax(3.5em, 1fr) repeat(${columns}, auto) minmax(3.5em, 1fr)` }}>
+      {equation.rows.flatMap((row, i) => [
+        ...(row.text !== null ? [<div key={`t${i}`} className="equation-text"><CellPreview source={row.text} /></div>] : []),
+        ...markup[i]!.map((cell, k) => (
+          <div
+            key={`${i}.${k}`} className={`equation-cell${equation.env !== 'eqnarray' && k && k % 2 === 0 ? ' equation-pair' : ''}`}
+            style={{ gridColumn: k + 2, justifySelf: alignment(equation.env, k, columns, i, equation.rows.length) }}
+            dangerouslySetInnerHTML={{ __html: cell! }}
+          />
+        )),
+        <span key={`n${i}`} className="equation-number" style={{ gridColumn: columns + 2 }}>{numbers[i]}</span>,
+      ])}
+    </div>
+  );
+}
+
 function Equation(props: BlockProps) {
-  const { block, source, number } = props;
+  const { block, source, keyPath } = props;
+  const api = useApi();
+  const refs = useContext(RefContext);
   const text = textOf(source, block);
   const parsed = parseEquation(text);
-  if (!parsed.ok) return <Raw {...props} reason={parsed.reason} />;
-  const { model } = parsed;
-  const env = model.env.replace('*', '');
-  const body = model.rows.length > 1 || env === 'align' || env === 'gather'
-    ? `\\begin{${env === 'gather' ? 'gathered' : 'aligned'}}${model.body.replace(/\\(?:label\{[^{}]*\}|nonumber|notag)/g, '')}\\end{${env === 'gather' ? 'gathered' : 'aligned'}}`
-    : model.body;
-  const markup = mathMarkup(body, true);
+  const diagram = (fallback: ReactNode) => (
+    <TexPreview text={text} slot={keyPath} what={PICTURE.diagram} source={text} edit={() => api.editSource(block.contentFrom)} fallback={fallback} />
+  );
+  const equation = displayEquation(text);
+  if (!parsed.ok || !equation) return diagram(<Raw {...props} reason={parsed.ok ? 'it cannot be interpreted' : parsed.reason} />);
+  const known = refs?.numbering.equations.get(block.contentFrom);
+  const numbers = equation.rows.map((row, i) => {
+    if (known?.[i] != null) return known[i]!;
+    // the source cannot tell: what the last build printed for the row's label
+    const built = row.step ? row.label.map((l) => refs?.aux?.labels.get(l)?.number).find((n) => n != null) : undefined;
+    return built === undefined ? null : `(${built})`;
+  });
+  const several = equation.rows.length > 1 || ['align', 'gather', 'flalign', 'alignat', 'eqnarray'].includes(equation.env);
+  const laidOut = several && equation.rows.every((r) => r.cells.every((c) => !c || mathMarkup(c, true) !== null));
+  let math = laidOut ? <Rows equation={equation} numbers={numbers} /> : null;
+  if (!laidOut) {
+    const body = parsed.model.body.replace(/\\(?:label\{[^{}]*\}|tag\*?\{[^{}]*\}|nonumber|notag)/g, '');
+    const markup = mathMarkup(body, true) ?? mathMarkup(body.replace(/\{split\}/g, '{aligned}'), true);
+    math = markup === null ? diagram(<pre>{text}</pre>) : <div className="equation-math" dangerouslySetInnerHTML={{ __html: markup }} />;
+  }
+  const beside = laidOut ? '' : numbers.filter(Boolean).join(' ');
   return (
     <figure className="equation-block">
-      {markup === null ? <pre>{text}</pre> : <div className="equation-math" dangerouslySetInnerHTML={{ __html: markup }} />}
-      {number && <span className="equation-number">({number})</span>}
+      {math}
+      {beside && <span className="equation-number equation-beside">{beside}</span>}
       <EditButton label={t('Edit equation')} at={block.contentFrom} />
     </figure>
   );
@@ -263,14 +338,22 @@ function captionRange(source: string, block: Block): { from: number; to: number 
   return null;
 }
 
+/** The number the caption gets: counted from the source, or as the last build printed it for the float's label. */
+function useCaptionNumber(source: string, block: Block, label: string | null | undefined): string {
+  const refs = useContext(RefContext);
+  const at = textOf(source, block).search(/\\caption(?![a-zA-Z*])/);
+  return refs?.numbering.captions.get(block.contentFrom + at) ?? (label ? refs?.aux?.labels.get(label)?.number : null) ?? '';
+}
+
 function Table(props: BlockProps) {
-  const { block, source, keyPath, number } = props;
+  const { block, source, keyPath } = props;
+  const number = useCaptionNumber(source, block, block.meta.label);
   const parsed = parseTable(textOf(source, block));
   const caption = captionRange(source, block);
   const view = parsed.ok ? splitLongtable(parsed.model) : null;
   return (
     <figure className="table-block">
-      {caption && <figcaption><span className="float-number">{t('Table {n}', { n: number ?? '' })}</span><Caption source={source} range={caption} keyPath={keyPath} what="Table" /></figcaption>}
+      {caption && <figcaption><span className="float-number">{t('Table {n}', { n: number }).trim()}</span><Caption source={source} range={caption} keyPath={keyPath} what="Table" /></figcaption>}
       {view ? (
         <div className="table-scroll">
           <table>
@@ -308,12 +391,15 @@ function Picture({ path, source }: { path: string; source: string }) {
 }
 
 function Figure(props: BlockProps) {
-  const { block, source, keyPath, number } = props;
+  const { block, source, keyPath } = props;
+  const number = useCaptionNumber(source, block, block.meta.label);
   const parsed = parseFigure(textOf(source, block));
   const caption = captionRange(source, block);
   const items = parsed.ok ? parsed.model.items : [];
-  return (
-    <figure className="figure-block">
+  const api = useApi();
+  const text = textOf(source, block);
+  const images = (
+    <>
       {items.length ? (
         <div className="figure-images">
           {items.map((item, i) => (
@@ -323,9 +409,15 @@ function Figure(props: BlockProps) {
             </div>
           ))}
         </div>
-      ) : <pre>{textOf(source, block)}</pre>}
-      {caption && <figcaption><span className="float-number">{t('Figure {n}', { n: number ?? '' })}</span><Caption source={source} range={caption} keyPath={keyPath} what="Figure" /></figcaption>}
+      ) : <pre>{text}</pre>}
       <EditButton label={t('Edit figure')} at={block.contentFrom} />
+    </>
+  );
+  return (
+    <figure className="figure-block">
+      {/* a figure drawn in LaTeX is shown as TeX draws it */}
+      <TexPreview text={text} slot={keyPath} what={PICTURE.figure} source={text} edit={() => api.editSource(block.contentFrom)} builder={() => api.openBuilder(block.contentFrom)} fallback={images} />
+      {caption && <figcaption><span className="float-number">{t('Figure {n}', { n: number }).trim()}</span><Caption source={source} range={caption} keyPath={keyPath} what="Figure" /></figcaption>}
     </figure>
   );
 }
@@ -345,7 +437,23 @@ function Preamble({ source, block }: BlockProps) {
   );
 }
 
+/** The kinds of block that may be nothing but a picture written in LaTeX. */
+const DRAWABLE = new Set<Block['kind']>(['paragraph', 'environment', 'raw']);
+
 export function BlockContent(props: BlockProps) {
+  const { block, source, keyPath } = props;
+  const content = <Content {...props} />;
+  // the same tree for the new paragraph, or its editor would be remounted as soon as it has text
+  if (!DRAWABLE.has(block.kind)) return content;
+  const caption = block.kind === 'environment' ? captionRange(source, block) : null;
+  return (
+    <BlockPreview from={block.contentFrom} to={block.contentTo} slot={keyPath} fallback={content}>
+      {caption && <figcaption><Caption source={source} range={caption} keyPath={keyPath} what="Figure" /></figcaption>}
+    </BlockPreview>
+  );
+}
+
+function Content(props: BlockProps) {
   const { block, source, keyPath, depth } = props;
   switch (block.kind) {
     case 'preamble': return <Preamble {...props} />;

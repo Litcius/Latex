@@ -43,21 +43,63 @@ fn expand(pattern: PathBuf) -> Vec<PathBuf> {
     found
 }
 
-/// Absolute PATH entries (relative ones could resolve inside a project) followed
-/// by well-known TeX locations.
-pub fn search_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| {
-            std::env::split_paths(&p)
-                .filter(|d| d.is_absolute())
-                .collect()
+/// The folder the user chose, looked in before everything else.
+static CHOSEN: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+pub fn choose(dir: Option<PathBuf>) {
+    *CHOSEN.write().unwrap_or_else(|e| e.into_inner()) = dir;
+}
+
+fn chosen() -> Option<PathBuf> {
+    CHOSEN.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn executable(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
+}
+
+/// The folder of the TeX programs in or below `dir`, which may be that folder
+/// itself or the root of an installation.
+pub fn engine_dir(dir: &std::path::Path) -> Option<PathBuf> {
+    let below = [
+        "",
+        "bin/windows",
+        "bin/win32",
+        "miktex/bin/x64",
+        "bin/*",
+        "*/bin/*",
+    ];
+    below
+        .iter()
+        .flat_map(|sub| expand(dir.join(sub)))
+        .find(|d| {
+            ["pdflatex", "xelatex", "lualatex", "tectonic"]
+                .iter()
+                .any(|e| d.join(executable(e)).is_file())
         })
-        .unwrap_or_default();
+}
+
+/// The chosen folder, then absolute PATH entries (relative ones could resolve
+/// inside a project), then well-known TeX locations.
+pub fn search_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = chosen().into_iter().collect();
+    dirs.extend(
+        std::env::var_os("PATH")
+            .iter()
+            .flat_map(std::env::split_paths)
+            .filter(|d| d.is_absolute()),
+    );
     let mut patterns = Vec::new();
     if cfg!(windows) {
         patterns.push(PathBuf::from("C:\\texlive\\*\\bin\\windows"));
         patterns.push(PathBuf::from("C:\\texlive\\*\\bin\\win32"));
         patterns.push(PathBuf::from("C:\\Program Files\\MiKTeX\\miktex\\bin\\x64"));
+        // latexmk needs Perl, and a PATH changed by its installer is not seen until a restart
+        patterns.push(PathBuf::from("C:\\Strawberry\\perl\\bin"));
         if let Some(local) = dirs::data_local_dir() {
             patterns.push(
                 local
@@ -87,11 +129,7 @@ pub fn search_dirs() -> Vec<PathBuf> {
 }
 
 pub fn find(name: &str) -> Option<PathBuf> {
-    let file = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_string()
-    };
+    let file = executable(name);
     search_dirs()
         .into_iter()
         .map(|d| d.join(&file))
@@ -143,5 +181,25 @@ pub fn detect() -> Toolchain {
     Toolchain {
         tools,
         distribution,
+        chosen: chosen().map(|d| d.to_string_lossy().into_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_the_programs_below_a_chosen_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("2031").join("bin").join("windows");
+        std::fs::create_dir_all(&bin).unwrap();
+        assert_eq!(super::engine_dir(tmp.path()), None);
+        std::fs::write(bin.join(super::executable("pdflatex")), "").unwrap();
+        for chosen in [
+            bin.clone(),
+            tmp.path().join("2031"),
+            tmp.path().to_path_buf(),
+        ] {
+            assert_eq!(super::engine_dir(&chosen), Some(bin.clone()), "{chosen:?}");
+        }
     }
 }

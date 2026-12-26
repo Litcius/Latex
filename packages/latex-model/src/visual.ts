@@ -3,7 +3,7 @@ import type { Block, SyntaxNode, TextEdit } from './types';
 import { parse, walk } from './parser';
 import { detectEol } from './edits';
 import { blocks, blocksOfNodes } from './blocks';
-import { SECTION_LEVELS, groupArgs, optionalArgs } from './nodes';
+import { SECTION_LEVELS, argText, groupArgs, optionalArgs } from './nodes';
 
 /* ---------- incremental update ---------- */
 
@@ -180,6 +180,28 @@ export function listView(source: string, block: { contentFrom: number; contentTo
     };
   });
   return { env: node.name!, from: at + node.from, to: at + node.to, contentFrom: at + node.contentFrom!, contentTo: at + node.contentTo!, items };
+}
+
+/* ---------- bibliography ---------- */
+
+export interface BibItemView { key: string; contentFrom: number; contentTo: number }
+
+/** The entries of a `thebibliography`; null when something other than comments precedes the first. */
+export function bibliographyView(source: string, block: { contentFrom: number; contentTo: number }): BibItemView[] | null {
+  const at = block.contentFrom;
+  const node = environmentAt(source, at, block.contentTo);
+  if (!node?.closed || node.name !== 'thebibliography') return null;
+  const from = node.args?.length ? node.args[node.args.length - 1]!.to : node.contentFrom!;
+  const children = node.children!.filter((c) => c.from >= from);
+  const marks = children.filter((c) => c.type === 'command' && c.name === 'bibitem' && groupArgs(c).length);
+  if (!marks.length || children.some((c) => c.from < marks[0]!.from && !['whitespace', 'parbreak', 'comment'].includes(c.type))) return null;
+  return marks.map((mark, i) => {
+    let a = at + mark.to;
+    let b = at + (marks[i + 1]?.from ?? node.contentTo!);
+    while (a < b && /\s/.test(source[a]!)) a++;
+    while (b > a && /\s/.test(source[b - 1]!)) b--;
+    return { key: argText(source.slice(at), groupArgs(mark)[0]), contentFrom: a, contentTo: b };
+  });
 }
 
 /* ---------- sections ---------- */

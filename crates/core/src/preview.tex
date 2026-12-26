@@ -1,0 +1,30 @@
+% Read at the end of \begin{document}: sets the snippet in a box, ships that box
+% on a page of its own size and ends the document before its text.
+\ifdefined\tikzexternaldisable\tikzexternaldisable\fi
+\newbox\LitciusBox
+\newdimen\LitciusBorder
+\newdimen\LitciusWidth
+\newdimen\LitciusHeight
+\setbox\LitciusBox\hbox{\normalfont\normalsize\normalcolor\ignorespaces
+  \input{litcius-preview-snippet.tex}\unskip}
+\LitciusBorder=2bp
+\LitciusWidth=\wd\LitciusBox
+\advance\LitciusWidth by 2\LitciusBorder
+\LitciusHeight=\ht\LitciusBox
+\advance\LitciusHeight by \dp\LitciusBox
+\advance\LitciusHeight by 2\LitciusBorder
+\paperwidth=\LitciusWidth
+\paperheight=\LitciusHeight
+\ifdefined\directlua
+  \pagewidth=\LitciusWidth
+  \pageheight=\LitciusHeight
+\else
+  \pdfpagewidth=\LitciusWidth
+  \pdfpageheight=\LitciusHeight
+\fi
+\hoffset=-1in
+\voffset=-1in
+\shipout\vbox{\kern\LitciusBorder
+  \hbox{\kern\LitciusBorder\box\LitciusBox}}
+% the whole ending, not a bare stop: pgf writes its transparencies there
+\end{document}

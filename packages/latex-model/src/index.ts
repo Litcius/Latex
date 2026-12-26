@@ -40,3 +40,7 @@ export * from './visual';
 export { parseInline, writeInline, normalizeTokens } from './inline';
 export type { Inline, InlineToken, InlineUnit, MarkType, Wrapper } from './inline';
 export { SECTION_LEVELS } from './nodes';
+export { BASE_COLORS, definedColor, resolveColor } from './colors';
+export type { Colors, Rgb } from './colors';
+export { displayEquation, numberDocument, parseAux } from './numbering';
+export type { AuxData, DisplayEquation, DisplayRow, Label, Numbering, RefKind } from './numbering';

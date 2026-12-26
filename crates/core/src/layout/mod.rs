@@ -109,7 +109,7 @@ pub fn keep(root: &Path, config: &BuildConfig, keep_dir: &Path, sources: BTreeMa
     }
 }
 
-fn remove(path: &Path) -> std::io::Result<()> {
+pub(crate) fn remove(path: &Path) -> std::io::Result<()> {
     match path.symlink_metadata() {
         Ok(m) if m.is_dir() => std::fs::remove_dir_all(path),
         // a link someone put there is removed, not followed
@@ -199,7 +199,7 @@ fn compile(req: &BuildRequest, kept: &Path, out: &Path) -> Result<LayoutMap> {
     // found in the output folder by name; dot folders cannot be named in \input
     let hook = format!("litcius-hook-{}.tex", unique_id());
     std::fs::write(out.join(&hook), HOOK)?;
-    let Some(pass) = build::single_pass(req, OUT, &hook)? else {
+    let Some(pass) = build::single_pass(req, OUT, &hook, &[])? else {
         return Ok(unavailable("engine"));
     };
     let pdf = out.join(format!("{}.pdf", pass.stem));

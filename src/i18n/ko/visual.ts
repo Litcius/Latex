@@ -1,5 +1,8 @@
 export const visual = {
   'Title block': '제목 블록',
+  'Not found in the project: {key}': '프로젝트에 없음: {key}',
+  'Key: {key}': '키: {key}',
+  'Bibliography entry': '참고문헌 항목',
   'Table of contents': '목차',
   'List of figures': '그림 목록',
   'List of tables': '표 목록',
@@ -80,4 +83,13 @@ export const visual = {
   'Changed outside. Enter applies your text, Escape discards it.': '외부에서 바뀌었습니다. Enter는 입력한 내용을 적용하고 Esc는 버립니다.',
   '1 package': '패키지 1개',
   '{n} packages': '패키지 {n}개',
+  'Preview of {what}': '{what} 미리보기',
+  'a figure': '그림',
+  'a diagram': '도식',
+  'Rendering preview…': '미리보기를 그리는 중…',
+  'Updating preview…': '미리보기를 다시 그리는 중…',
+  'Preview failed: {message}': '미리보기 실패: {message}',
+  'The preview took too long to compile.': '미리보기 컴파일이 너무 오래 걸립니다.',
+  'Trust this project to preview its pictures.': '그림을 미리 보려면 이 프로젝트를 신뢰하세요.',
+  'Preview pictures in Visual mode': '비주얼 모드에서 그림 미리보기',
 };

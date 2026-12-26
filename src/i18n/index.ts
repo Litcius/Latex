@@ -35,7 +35,8 @@ let patterns: [RegExp, string[], MessageKey][] | null = null;
 export function tMessage(message: string): string {
   if (language() !== 'ko') return message;
   if (Object.hasOwn(ko, message)) return ko[message as MessageKey];
-  patterns ??= (Object.keys(ko) as MessageKey[]).filter((k) => /\{\w+\}/.test(k)).map((key) => {
+  // a key of nothing but placeholders would match any sentence
+  patterns ??= (Object.keys(ko) as MessageKey[]).filter((k) => /\{\w+\}/.test(k) && /[A-Za-z]/.test(k.replace(/\{\w+\}/g, ''))).map((key) => {
     const names: string[] = [];
     const source = key.split(/\{(\w+)\}/).map((part, i) => {
       if (i % 2) { names.push(part); return '(.+?)'; }

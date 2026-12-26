@@ -791,6 +791,7 @@ const IGNORED: &[&str] = &[
     "*.ind",
     ".litcius/build/",
     ".litcius/layout/",
+    ".litcius/preview/",
     ".litcius/trash/",
     ".litcius-tmp-*",
 ];

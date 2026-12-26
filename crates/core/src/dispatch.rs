@@ -33,6 +33,13 @@ args!(Alone {
     source: String,
     name: String
 });
+args!(Snippet {
+    project_id: String,
+    snippet: String,
+    document: Option<String>,
+    slot: String
+});
+args!(TexDir { dir: Option<String> });
 args!(SetConfig {
     project_id: String,
     config: BuildConfig
@@ -240,6 +247,10 @@ impl Core {
                 out(self.recovery_discard(&a.project_id, &a.path)?)
             }
             "toolchainDetect" => out(toolchain::detect()),
+            "toolchainChoose" => {
+                let a: TexDir = parse(args)?;
+                out(self.toolchain_choose(a.dir.as_deref())?)
+            }
             "reportSave" => {
                 let a: Report = parse(args)?;
                 out(self.report_save(&a.dest, &a.text)?)
@@ -252,6 +263,15 @@ impl Core {
                 let a: Alone = parse(args)?;
                 out(self.build_standalone(&a.project_id, &a.source, &a.name)?)
             }
+            "renderSnippet" => {
+                let a: Snippet = parse(args)?;
+                out(self.render_snippet(
+                    &a.project_id,
+                    &a.snippet,
+                    a.document.as_deref(),
+                    &a.slot,
+                )?)
+            }
             "buildCancel" => {
                 let a: Id = parse(args)?;
                 out(self.build_cancel(&a.project_id)?)
@@ -259,6 +279,10 @@ impl Core {
             "buildReadPdf" => {
                 let a: Id = parse(args)?;
                 out(self.build_read_pdf(&a.project_id)?)
+            }
+            "buildReadAux" => {
+                let a: Id = parse(args)?;
+                out(self.build_read_aux(&a.project_id)?)
             }
             "buildExportPdf" => {
                 let a: Dest = parse(args)?;

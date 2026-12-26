@@ -2,18 +2,20 @@
  * Inline text of one block in ProseMirror. ProseMirror only holds what is on screen: after every
  * change the difference is written to the LaTeX source, which stays the document.
  */
-import { applyEdits, type InlineToken, type InlineUnit, type MarkType, parseInline, writeInline } from '@litcius/latex-model';
+import { applyEdits, type InlineToken, type InlineUnit, type MarkType, parseInline, resolveColor, writeInline } from '@litcius/latex-model';
 import { toggleMark } from 'prosemirror-commands';
 import { keymap } from 'prosemirror-keymap';
 import { Schema, type Node as PMNode } from 'prosemirror-model';
-import { type Command, EditorState, TextSelection } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import { type Command, EditorState, Plugin, TextSelection } from 'prosemirror-state';
+import { Decoration, DecorationSet, EditorView, type MarkViewConstructor } from 'prosemirror-view';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { mathMarkup } from '../../lib/mathMarkup';
 import { useUi } from '../../state/ui';
 import { SourceContext, useApi, type VisualApi } from './api';
 import { chipFor } from './chips';
+import { colorStyle } from './colorStyle';
+import { RefContext, type Refs } from './refs';
 import { INSERTABLE, type InsertKind } from './insert';
 import { t } from '../../i18n';
 
@@ -24,18 +26,7 @@ const schema = new Schema({
     text: { group: 'inline' },
     atom: {
       group: 'inline', inline: true, atom: true, attrs: { src: {} },
-      toDOM(node) {
-        const src = node.attrs.src as string;
-        const chip = chipFor(src);
-        const dom = document.createElement('span');
-        dom.className = `chip chip-${chip.kind}`;
-        dom.title = src.trim();
-        dom.setAttribute('data-src', src);
-        const math = chip.kind === 'math' ? mathMarkup(src.trim().replace(/^\$|^\\\(|\$$|\\\)$/g, '')) : null;
-        if (math !== null) dom.innerHTML = math;
-        else dom.textContent = chip.label;
-        return dom;
-      },
+      toDOM: (node) => paintChip(document.createElement('span'), node.attrs.src as string, null),
     },
   },
   marks: {
@@ -43,6 +34,52 @@ const schema = new Schema({
     italic: { toDOM: () => ['em', 0] },
     code: { toDOM: () => ['code', 0] },
     underline: { toDOM: () => ['u', 0] },
+    color: { attrs: { spec: {} }, toDOM: (mark) => ['span', { class: 'tc', title: mark.attrs.spec as string }, 0] },
+  },
+});
+
+/** Fills a chip with what its source stands for; leaves it alone when that has not changed. */
+function paintChip(dom: HTMLElement, src: string, refs: Refs | null): HTMLElement {
+  const chip = chipFor(src, refs);
+  const title = chip.title ? `${chip.title}\n${src.trim()}` : src.trim();
+  const painted = `${chip.kind}|${chip.label}|${title}`;
+  if (dom.dataset.painted === painted) return dom;
+  dom.dataset.painted = painted;
+  const selected = dom.classList.contains('ProseMirror-selectednode');
+  dom.className = `chip chip-${chip.kind}${chip.missing ? ' chip-missing' : ''}${selected ? ' ProseMirror-selectednode' : ''}`;
+  dom.title = title;
+  dom.setAttribute('data-src', src);
+  if (chip.width !== undefined) dom.style.width = chip.width;
+  const math = chip.kind === 'math' ? mathMarkup(src.trim().replace(/^\$|^\\\(|\$$|\\\)$/g, '')) : null;
+  if (math !== null) dom.innerHTML = math;
+  else dom.textContent = chip.label;
+  return dom;
+}
+
+/** Ties (`~`) are marked, so that they can be told from spaces and removed. */
+const ties = new Plugin({
+  props: {
+    decorations(state) {
+      const found: Decoration[] = [];
+      state.doc.descendants((node, pos) => {
+        if (node.isText) for (let i = node.text!.indexOf('\u00a0'); i >= 0; i = node.text!.indexOf('\u00a0', i + 1)) {
+          found.push(Decoration.inline(pos + i, pos + i + 1, { class: 'tie', title: '~' }));
+        }
+      });
+      return DecorationSet.create(state.doc, found);
+    },
+  },
+});
+
+const colorViews = (refs: () => Refs | null): { color: MarkViewConstructor } => ({
+  color: (mark) => {
+    const dom = document.createElement('span');
+    const spec = mark.attrs.spec as string;
+    const rgb = resolveColor(spec, refs()?.numbering.colors);
+    dom.className = 'tc';
+    dom.title = spec;
+    if (rgb) dom.style.cssText = colorStyle(rgb);
+    return { dom };
   },
 });
 
@@ -61,14 +98,14 @@ interface Anchor { from: number; text: string }
 interface Slash { x: number; y: number; at: number; index: number }
 
 const docFor = (units: readonly InlineUnit[]): PMNode => schema.node('doc', null, [schema.node('paragraph', null, units.map((u) => {
-  const marks = u.marks.map((m) => schema.mark(m));
+  const marks = u.marks.map((m) => (m.startsWith('color:') ? schema.mark('color', { spec: m.slice(6) }) : schema.mark(m)));
   return u.atom ? schema.node('atom', { src: u.text }, undefined, marks) : schema.text(u.text, marks);
 }))]);
 
 function tokensOf(doc: PMNode): InlineToken[] {
   const out: InlineToken[] = [];
   doc.firstChild!.forEach((node) => {
-    const marks = node.marks.map((m) => m.type.name as MarkType).sort();
+    const marks = node.marks.map((m) => (m.type.name === 'color' ? `color:${m.attrs.spec as string}` : m.type.name) as MarkType).sort();
     if (node.isText) for (const c of node.text!) out.push({ text: c, atom: false, marks });
     else out.push({ text: node.attrs.src as string, atom: true, marks });
   });
@@ -90,6 +127,11 @@ export interface InlineEditorProps {
 export function InlineEditor(props: InlineEditorProps) {
   const api = useApi();
   const rendered = useContext(SourceContext);
+  const refs = useContext(RefContext);
+  const refsNow = useRef(refs);
+  refsNow.current = refs;
+  /** parses the source as this editor shows it */
+  const read = (source: string, from: number, to: number) => parseInline(source, from, to, refsNow.current?.isColor);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const anchor = useRef<Anchor>({ from: props.from, text: '' });
@@ -101,7 +143,11 @@ export function InlineEditor(props: InlineEditorProps) {
   const unwritten = useRef(false);
   /** writes what was typed; set while the source is behind what is on screen */
   const pending = useRef<(() => void) | null>(null);
-  const flushPending = () => pending.current?.();
+  const flushPending = () => {
+    if (pending.current) pending.current();
+    // what an input method has just committed is not scheduled: it is written a moment later
+    else if (unwritten.current && view.current && !view.current.composing) flush(view.current);
+  };
   const [slash, setSlash] = useState<Slash | null>(null);
   const slashRef = useRef(slash);
   const showSlash = (next: Slash | null) => {
@@ -127,7 +173,7 @@ export function InlineEditor(props: InlineEditorProps) {
   /** The source offset of a position in the editor. */
   const offsetOf = (v: EditorView, pos: number): number => {
     const { from, text } = anchor.current;
-    const inline = parseInline(live.current.api.source(), from, from + text.length);
+    const inline = read(live.current.api.source(), from, from + text.length);
     if (!inline) return from;
     const n = unitsBefore(v.state.doc, pos);
     return inline.units[n]?.from ?? inline.units[inline.units.length - 1]?.to ?? from;
@@ -156,7 +202,7 @@ export function InlineEditor(props: InlineEditorProps) {
       if (found < 0 || found !== source.lastIndexOf(text)) return keep(v, tokens);
       from = found;
     }
-    const inline = parseInline(source, from, from + text.length);
+    const inline = read(source, from, from + text.length);
     const edits = inline && writeInline(source, inline, tokens);
     if (!edits) {
       // most often a comment, such as the marker of a linked claim, stands among the changed words
@@ -182,7 +228,7 @@ export function InlineEditor(props: InlineEditorProps) {
   const keep = (v: EditorView, tokens: InlineToken[]) => {
     const { from, text } = anchor.current;
     const old = base.current;
-    const inline = parseInline(old, from, from + text.length);
+    const inline = read(old, from, from + text.length);
     const edits = (inline && writeInline(old, inline, tokens))
       // what cannot be written properly is still kept as it was typed
       ?? [{ from, to: from + text.length, insert: tokens.map((x) => x.text).join('') }];
@@ -223,7 +269,7 @@ export function InlineEditor(props: InlineEditorProps) {
 
   const load = (v: EditorView, from: number, to: number) => {
     const source = live.current.api.source();
-    const inline = parseInline(source, from, to);
+    const inline = read(source, from, to);
     anchor.current = { from, text: source.slice(from, to) };
     base.current = source;
     unwritten.current = false;
@@ -266,7 +312,16 @@ export function InlineEditor(props: InlineEditorProps) {
       ArrowDown: key((v) => (v.endOfTextblock('down') ? (at().api.moveSelection(1), true) : false)),
     });
     const v: EditorView = new EditorView(host.current!, {
-      state: EditorState.create({ doc: docFor([]), plugins: [keys] }),
+      state: EditorState.create({ doc: docFor([]), plugins: [keys, ties] }),
+      nodeViews: { atom: (node) => ({ dom: paintChip(document.createElement('span'), node.attrs.src as string, refsNow.current), ignoreMutation: () => true }) },
+      markViews: colorViews(() => refsNow.current),
+      // the click still selects; a reference or link is also followed
+      handleClickOn(_v, _pos, node) {
+        if (node.type !== schema.nodes.atom) return false;
+        const src = node.attrs.src as string;
+        setTimeout(() => live.current.api.follow(src), 0);
+        return false;
+      },
       attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': live.current.props.label, spellcheck: 'true' },
       dispatchTransaction(tr) {
         v.updateState(v.state.apply(tr));
@@ -287,7 +342,9 @@ export function InlineEditor(props: InlineEditorProps) {
           if (step || event.key === 'Enter' || event.key === 'Escape') return true;
         }
         // rendered too: the key handlers work with the block positions of the current render
-        if (pending.current && (event.key.length > 1 || event.ctrlKey || event.metaKey || event.altKey)) flushSync(flushPending);
+        // not for the keys the input method itself is still taking
+        if (!_v.composing && event.keyCode !== 229 && (pending.current || unwritten.current)
+          && (event.key.length > 1 || event.ctrlKey || event.metaKey || event.altKey)) flushSync(flushPending);
         return false;
       },
       handleTextInput(_v, from, to, text) {
@@ -362,6 +419,20 @@ export function InlineEditor(props: InlineEditorProps) {
     } else load(v, from, to);
   });
 
+  // numbers and colours change with edits elsewhere and with builds
+  useLayoutEffect(() => {
+    view.current?.dom.querySelectorAll<HTMLElement>('.chip[data-src]').forEach((dom) => paintChip(dom, dom.getAttribute('data-src')!, refs));
+  }, [refs]);
+  const colors = refs ? [...refs.numbering.colors].join(';') : '';
+  useLayoutEffect(() => {
+    const v = view.current;
+    if (!v || v.composing || unwritten.current) return;
+    v.setProps({ markViews: colorViews(() => refsNow.current) });
+    load(v, anchor.current.from, anchor.current.from + anchor.current.text.length);
+    // only when the colours themselves change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [colors]);
+
   useLayoutEffect(() => {
     const request = api.focusRequest();
     const v = view.current;
@@ -369,7 +440,7 @@ export function InlineEditor(props: InlineEditorProps) {
     const { from, text } = anchor.current;
     if (!!request.draft !== !!props.handlers?.create) return;
     if (!request.draft && (request.at < from || request.at > from + text.length)) return;
-    const inline = parseInline(api.source(), from, from + text.length);
+    const inline = read(api.source(), from, from + text.length);
     let pos = v.state.doc.content.size - 1;
     if (!request.end && inline) {
       const index = inline.units.findIndex((u) => u.to > request.at);

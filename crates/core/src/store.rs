@@ -69,6 +69,17 @@ impl Store {
         self.lock.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The TeX folder chosen by hand.
+    pub fn tex_dir(&self) -> Option<PathBuf> {
+        let dir: Option<PathBuf> = read_json(&self.dir.join("texdir.json"));
+        dir.filter(|d| d.is_absolute())
+    }
+
+    pub fn set_tex_dir(&self, dir: Option<&Path>) -> Result<()> {
+        let _guard = self.guard();
+        write_json(&self.dir.join("texdir.json"), &dir)
+    }
+
     pub fn is_trusted(&self, root: &str) -> bool {
         read_json::<Vec<String>>(&self.dir.join("trust.json"))
             .iter()

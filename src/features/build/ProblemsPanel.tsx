@@ -3,6 +3,7 @@ import type { Diagnostic } from '../../platform/types';
 import { useBuild } from '../../state/build';
 import { revealSource } from '../../state/editor';
 import { Icon } from '../../ui/icons';
+import { CopyButton } from '../github/Link';
 import { t, msg, tMessage } from '../../i18n';
 
 const severities = ['error', 'warning', 'info'] as const;
@@ -28,6 +29,12 @@ export function ProblemsPanel() {
             <Icon name={s} size={13} /> {t(label[s])} {diagnostics.filter((d) => d.severity === s).length}
           </button>
         ))}
+        {diagnostics.length > 0 && (
+          <CopyButton
+            label={t('Copy errors')} what={t('Errors')}
+            text={shown.map((d) => `${d.severity}: ${d.file ? `${d.file}${d.line !== null ? `:${d.line}` : ''}: ` : ''}${d.message}`).join('\n')}
+          />
+        )}
       </div>
       <ul className="list" aria-label={t('Build problems')}>
         {shown.map((d, i) => (
@@ -40,7 +47,7 @@ export function ProblemsPanel() {
               <span className="sr-only">{d.severity}</span>
               <span className="problem-text">
                 <span>{d.message}</span>
-                {d.hint && <span className="hint">{d.hint}</span>}
+                {d.hint && <span className="hint">{tMessage(d.hint)}</span>}
               </span>
               {d.file && <span className="list-meta">{d.file}{d.line !== null && `:${d.line}`}</span>}
             </button>

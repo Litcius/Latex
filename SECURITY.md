@@ -16,6 +16,7 @@ entries, file names and `.litcius/project.json`.
 | ZIP traversal, symlinks, bombs | Entry validation, links skipped, size and count limits |
 | Path traversal through IPC | Every path is relative, normalized and checked after resolving links |
 | Layout Edit mode compiles a second time | Same restrictions as a build, never shell escape, no Biber or other tools; the positions it writes are read as untrusted input and the source to edit comes from the project's own parsed files |
+| Previews of pictures in Visual mode compile parts of the document by themselves | The same engine, trust rules and limits as a build, never shell escape or extra arguments. TeX works in `.litcius/preview`, removed after each render and left out of sync and ZIP files; no file of yours is written, and the page is cached in the app data folder |
 | Runaway compiler | Timeout and cancellation kill the whole process tree |
 | Links in an opened folder that lead outside it | Untrusted builds are refused and the links listed |
 | Build directory pointing at user files | Must be empty or already used by Litcius; clean deletes only compiler output |

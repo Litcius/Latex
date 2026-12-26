@@ -199,11 +199,16 @@ export class MemoryBackend implements Backend {
     recoveryList: () => [...this.recovery.values()],
     recoveryDiscard: ({ path }) => (this.recovery.delete(path), null),
     toolchainDetect: (): Toolchain => ({ tools: [], distribution: null }),
+    toolchainChoose: ({ dir }): Toolchain => ({ tools: [], distribution: null, chosen: dir }),
+    buildReadAux: () => ({ text: '' }),
     buildRun: (): BuildResult => ({
       buildId: 'b1', status: 'success', durationMs: 5, pdfAvailable: false, pdfRev: null,
       diagnostics: [], log: '', command: 'latexmk', document: null, ...this.buildResult,
     }),
     buildCancel: () => null,
+    renderSnippet: () => {
+      throw new BackendError('toolMissing', 'pdflatex was not found');
+    },
     buildReadPdf: () => {
       throw new BackendError('notFound', 'No PDF yet');
     },

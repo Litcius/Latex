@@ -154,6 +154,11 @@ pub struct BuildResult {
 }
 
 #[derive(Debug, Serialize)]
+pub struct AuxText {
+    pub text: String,
+}
+
+#[derive(Debug, Serialize)]
 pub struct KeptPdf {
     #[serde(flatten)]
     pub pdf: crate::Binary,
@@ -172,6 +177,8 @@ pub struct Tool {
 pub struct Toolchain {
     pub tools: Vec<Tool>,
     pub distribution: Option<String>,
+    /// The TeX folder chosen by hand.
+    pub chosen: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

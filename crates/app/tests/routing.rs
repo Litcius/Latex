@@ -4,7 +4,7 @@ use litcius_core::{Core, CoreOptions};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const CORE: [&str; 39] = [
+const CORE: [&str; 41] = [
     "buildStandalone",
     "projectOpen",
     "projectCreate",
@@ -34,6 +34,8 @@ const CORE: [&str; 39] = [
     "recoveryList",
     "recoveryDiscard",
     "toolchainDetect",
+    "toolchainChoose",
+    "buildReadAux",
     "reportSave",
     "buildRun",
     "buildCancel",
@@ -83,7 +85,7 @@ fn operations_reach_their_service() {
     for name in CORE {
         let expected = message(core.dispatch(name, json!({})));
         let actual = message(app.dispatch(name, json!({})));
-        if name != "toolchainDetect" && name != "projectRecent" {
+        if name != "toolchainDetect" && name != "toolchainChoose" && name != "projectRecent" {
             assert_eq!(actual, expected, "{name}");
         }
         assert!(

@@ -28,6 +28,8 @@ export interface BuildResult {
 export interface Toolchain {
   tools: { name: string; path: string | null; version: string | null }[];
   distribution: string | null;
+  /** the TeX folder chosen by hand */
+  chosen?: string | null;
 }
 export interface Snapshot {
   id: string; createdAt: string; label: string | null; reason: 'manual' | 'auto' | 'beforeRestore'; fileCount: number;
@@ -104,12 +106,18 @@ export interface Operations extends ResearchOperations, ResearchRecoveryOperatio
   recoveryList: [P, RecoveryEntry[]];
   recoveryDiscard: [PP, null];
   toolchainDetect: [Record<string, never>, Toolchain];
+  /** looks in this folder first from now on; null forgets it */
+  toolchainChoose: [{ dir: string | null }, Toolchain];
   reportSave: [{ dest: string; text: string }, null];
   buildRun: [P & { rootDocument?: string }, BuildResult];
   buildCancel: [P, null];
+  /** one page of just `snippet`, set after the preamble of the main document or of `document` */
+  renderSnippet: [P & { snippet: string; document: string | null; slot: string }, { base64: string; rev: Rev }];
   /** `document`: what the PDF was built from, null for the main document */
   buildReadPdf: [P, { base64: string; rev: Rev; document: string | null }];
   buildExportPdf: [P & { dest: string }, null];
+  /** the `.aux` files of the main document's last run; empty without one */
+  buildReadAux: [P, { text: string }];
   buildClean: [P, null];
   buildStandalone: [P & { source: string; name: string }, { base64: string; log: string }];
   synctexForward: [PP & { line: number; column: number }, SyncRect[]];

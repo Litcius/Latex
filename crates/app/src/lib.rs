@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 pub const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 /// Operations whose replies [`App::dispatch_once`] does not keep.
-const READ_ONLY: [&str; 10] = [
+const READ_ONLY: [&str; 12] = [
     "zoteroStatus",
     "zoteroSearch",
     "zoteroItems",
@@ -32,6 +32,8 @@ const READ_ONLY: [&str; 10] = [
     "fsReadBinary",
     "fsTree",
     "buildReadPdf",
+    "buildReadAux",
+    "renderSnippet",
     "searchProject",
     "snapshotReadFile",
     "recoveryList",

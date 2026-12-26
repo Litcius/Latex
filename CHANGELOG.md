@@ -6,21 +6,36 @@ Third prerelease, for private testing.
 
 ### Added
 
+- Visual mode draws TikZ and pgfplots figures, tikz-cd diagrams, circuitikz
+  and chemfig structures with your own TeX, after your document's preamble, and
+  keeps the source folded under the picture. It can be turned off in Settings.
 - Both applications check GitHub for a newer release (at start, at most once a
   day; can be turned off) and, when **Update now** is chosen, download it, check
   its signature, install it and restart. This needs the project's signing key,
   which is not set yet: until then they link to the download page.
 - Importing or dropping a ZIP into an open project offers to unpack it, and a ZIP
   already in a project has **Unpack here**.
+- Visual mode shows numbers for references and citations, `thebibliography` as a
+  numbered list, `\textcolor` as editable coloured text and spacing commands as
+  space. Clicking a reference goes to its target; a link asks before opening.
+- A TeX folder can be chosen by hand, and the compiler log and errors copied.
 
 ### Fixed
 
+- Visual mode gave an `align` with two rows a single number, and every equation
+  after it was off. Rows are now numbered one by one.
+- Visual mode: Enter or a shortcut pressed right after finishing a Korean
+  syllable could drop it from the file.
+- Visual mode: making the window taller showed no further blocks until scrolled.
+- The styles of Visual mode lists no longer add bullets to other lists, such as
+  Problems.
 - A ZIP added through **Import files** could only be stored as it was, so its
   files could not be opened.
 - **Import Overleaf ZIP** unpacks an archive that only holds another ZIP, reads
   Korean file names written by Windows tools, and accepts backslash separators.
 - In Korean, files from outside the app could not be dropped on the file tree,
   and the Delete entry of its menu was in English.
+- The hints under compile errors were in English in the Korean interface.
 - The sync conflict dialog showed an untranslated "(decided)".
 - Clearing a legend entry in the plot builder left an empty legend box. A series
   without an entry now stays out of the legend, and the others keep their own.

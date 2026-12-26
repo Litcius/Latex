@@ -32,11 +32,12 @@ function NumberField({ label, value, min, max, step, disabled, onCommit }: {
   );
 }
 
-const checks: { key: 'wordWrap' | 'minimap' | 'lineNumbers' | 'autosave'; label: MessageKey }[] = [
+const checks: { key: 'wordWrap' | 'minimap' | 'lineNumbers' | 'autosave' | 'graphicPreviews'; label: MessageKey }[] = [
   { key: 'wordWrap', label: msg('Wrap long lines') },
   { key: 'lineNumbers', label: msg('Show line numbers') },
   { key: 'minimap', label: msg('Show minimap') },
   { key: 'autosave', label: msg('Save automatically') },
+  { key: 'graphicPreviews', label: msg('Preview pictures in Visual mode') },
 ];
 
 export function SettingsDialog() {

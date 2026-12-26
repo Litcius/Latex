@@ -27,7 +27,7 @@ pub fn check_build_dir(root: &Path, dir: &str) -> Result<()> {
     // Inside `.litcius` everything is deletable output, so the trash is off limits.
     let reserved = first.eq_ignore_ascii_case(".litcius")
         && parts.next().is_none_or(|p| {
-            ["trash", "layout", "project.json"]
+            ["trash", "layout", "preview", "project.json"]
                 .iter()
                 .any(|r| p.eq_ignore_ascii_case(r))
         });

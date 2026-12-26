@@ -3,15 +3,17 @@ import { claimRanges, isMarkerOnly } from '../../lib/claimMarkers';
 import { selectionOf, setSelection } from '../../lib/selection';
 import { showClaims, startLink } from '../../state/claims';
 import { allowArtifact, takeArtifact } from '../research/drop';
+import { offerLink } from '../../lib/externalLink';
 import { provenanceInRange } from '../../state/provenance';
 import {
-  type Block, deleteBlock, duplicateBlock, insertBlock, moveBlockRange, sectionEnd, sectionNumbers, type TextEdit,
+  type Block, deleteBlock, duplicateBlock, insertBlock, moveBlockRange, numberDocument, sectionEnd, sectionNumbers, type TextEdit,
 } from '@litcius/latex-model';
 import { type DragEvent, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { openNewBuilder, openVisualEditor } from '../../state/builder';
 import { type Doc, getBuffer, openDocument, raiseConflict } from '../../state/documents';
 import { revealSource, useEditor } from '../../state/editor';
+import { useProject } from '../../state/project';
 import { syncForward } from '../../state/synctex';
 import { useUi } from '../../state/ui';
 import { Button } from '../../ui/controls';
@@ -19,9 +21,12 @@ import { Icon } from '../../ui/icons';
 import { Menu } from '../../ui/Menu';
 import { ApiContext, SourceContext, type FocusRequest, type VisualApi } from './api';
 import { BlockContent } from './Blocks';
+import { keysOf, linkOf } from './chips';
 import { INSERTABLE, type InsertKind } from './insert';
+import { RefContext, useOtherSources, useRefs } from './refs';
 import { Inspector } from './Inspector';
 import { advance, initialState, newKey, type ViewState } from './state';
+import { PICTURE, TexPreview } from './TexPreview';
 import { useVirtual } from './virtual';
 import './visual.css';
 import { t } from '../../i18n';
@@ -320,7 +325,39 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     setFocusTick((n) => n + 1);
   }, [apply, select, setCursor, draftAfter]);
 
+  const others = useOtherSources(doc.path);
+  const othersRef = useRef(others);
+  othersRef.current = others;
+  const showRef = useRef<(offset: number) => void>(() => undefined);
+
+  /** Goes to what a reference or citation names, or offers to open a link. */
+  const follow = useCallback((src: string) => {
+    const url = linkOf(src);
+    if (url) return void offerLink(url);
+    const found = keysOf(src);
+    const key = found?.keys[0];
+    if (!key) return;
+    const name = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const target = new RegExp(found.type === 'label'
+      ? `\\\\label\\s*\\{\\s*${name}\\s*\\}|\\blabel\\s*=\\s*\\{?${name}(?![\\w:.-])`
+      : `\\\\bibitem\\s*(?:\\[[^\\]]*\\])?\\s*\\{\\s*${name}\\s*\\}|@\\w+\\s*\\{\\s*${name}\\s*,`);
+    const here = target.exec(latest.current.source);
+    if (here) {
+      showRef.current(here.index);
+      return;
+    }
+    for (const [path, text] of othersRef.current ?? []) {
+      const at = target.exec(text);
+      if (!at) continue;
+      const { line, column } = position(text, at.index);
+      void revealSource(path, line, column);
+      return;
+    }
+    useUi.getState().notify(t('Not found in the project: {key}', { key }));
+  }, []);
+
   const api = useMemo<VisualApi>(() => ({
+    follow,
     source: () => buffer.getText(),
     apply,
     conflict: (mine) => void raiseConflict(doc.id, mine),
@@ -332,6 +369,12 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     caret: setCursor,
     selected: (range) => setSelection(range && { docId: doc.id, ...range }),
     openBuilder: (offset) => openVisualEditor(offset),
+    editSource: (offset) => {
+      const { blocks, keys, source } = latest.current;
+      const index = blockAt(blocks, offset);
+      const block = blocks[index];
+      if (block) setEditing({ key: keys[index]!, from: block.contentFrom, text: source.slice(block.contentFrom, block.contentTo) });
+    },
     openFile: (path) => void openDocument(path).catch(() => useUi.getState().notify(t('{path} was not found in the project.', { path }), 'error')),
     moveSelection: (by) => {
       let next = indexOfKey(selectedRef.current) + by;
@@ -344,21 +387,20 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     draft: () => draftAfter(selectedRef.current),
     createDraft,
     insert: (kind) => insert(kind, selectedRef.current),
-  }), [buffer, doc.id, apply, sync, setCursor, focusBlock, moveBy, draftAfter, createDraft, insert]);
+  }), [buffer, doc.id, apply, sync, setCursor, focusBlock, moveBy, draftAfter, createDraft, insert, follow]);
 
   /* ---------- the list on screen ---------- */
 
   // derived from the order and kind of blocks only, so that typing does not recompute them
   const structure = useMemo(() => state.blocks, [state.shape]); // eslint-disable-line react-hooks/exhaustive-deps
   const numbers = useMemo(() => sectionNumbers(structure), [structure]);
-  const counters = useMemo(() => {
-    const count = { equation: 0, table: 0, figure: 0 };
-    return structure.map((b) => {
-      if (b.kind === 'equation' && b.meta.env && !b.meta.env.endsWith('*') && b.meta.env !== 'displaymath') return String(++count.equation);
-      if ((b.kind === 'table' && b.meta.env?.startsWith('table')) || b.kind === 'figure') return String(++count[b.kind]);
-      return undefined;
-    });
-  }, [structure]);
+  // each block is read once and remembered by its text, so this stays cheap while typing
+  const numbering = useMemo(() => numberDocument(state.source, state.blocks, (name) => {
+    const file = /\.[a-z]+$/i.test(name) ? name : `${name}.tex`;
+    const root = useProject.getState().info?.config.rootDocument ?? doc.path;
+    return others?.get(`${root.slice(0, root.lastIndexOf('/') + 1)}${file.replace(/^\.\//, '')}`);
+  }), [state.source, state.blocks, others, doc.path]);
+  const refs = useRefs(state.source, numbering, others);
 
   /** what is listed; `index` is -1 for the new paragraph that is not in the source */
   const items = useMemo(() => {
@@ -401,6 +443,12 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
     setSelected(keys[index]!);
     requestAnimationFrame(() => revealRef.current(Math.max(0, itemsRef.current.findIndex((i) => i.key === keys[index]))));
   }, []);
+  showRef.current = (offset) => {
+    show(offset);
+    // the focus goes along, so that typing does not continue where the click was
+    const key = latest.current.keys[blockAt(latest.current.blocks, offset)];
+    setTimeout(() => scroller.current?.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus(), 60);
+  };
 
   // the cursor of the source editor picks the block, and the block the cursor
   useEffect(() => {
@@ -487,6 +535,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
   return (
     <ApiContext.Provider value={api}>
       <SourceContext.Provider value={state.source}>
+      <RefContext.Provider value={refs}>
       <div className={`visual${inspecting ? ' inspecting' : ''}`} data-testid="visual-editor">
         <Button className="inspector-toggle" aria-pressed={inspecting} onClick={() => setInspecting((v) => !v)}>{t('Properties')}</Button>
         <div
@@ -568,11 +617,15 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
                     </button>
                   )}
                   {isEditing ? (
-                    <SourceEditor api={api} anchor={editing} group={`source:${key}`} onClose={() => setEditing(null)} />
+                    <>
+                      <SourceEditor api={api} anchor={editing} group={`source:${key}`} onClose={() => setEditing(null)} />
+                      {/* a picture being edited keeps showing what it draws */}
+                      <TexPreview text={state.source.slice(block.contentFrom, block.contentTo)} slot={String(key)} what={PICTURE.diagram} source={null} fallback={null} />
+                    </>
                   ) : (
                     <BlockContent
                       block={block} blocks={state.blocks} index={index >= 0 ? index : undefined} source={state.source} keyPath={String(key)}
-                      number={numbers.get(index) ?? counters[index]} depth={0}
+                      number={numbers.get(index)} depth={0}
                     />
                   )}
                   {block.id !== 'draft' && (
@@ -617,6 +670,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
           />
         )}
       </div>
+      </RefContext.Provider>
       </SourceContext.Provider>
     </ApiContext.Provider>
   );

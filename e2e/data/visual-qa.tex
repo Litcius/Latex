@@ -1,0 +1,147 @@
+% A document for checking Visual mode. Comments and spacing here are deliberate.
+\documentclass[11pt]{article}
+\usepackage{kotex}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage[version=4]{mhchem}
+\usepackage{chemfig}
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{tikz}
+\usepackage{hyperref}
+\usepackage[nameinlink]{cleveref}
+
+\definecolor{accentgreen}{HTML}{1B7F4B}
+\definecolor{warm}{rgb}{0.8,0.35,0.1}
+
+\title{Reaction yield and free energy}
+\author{A. Writer}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\begin{abstract}
+We relate the measured yield to the free energy of the reaction.
+이 글은 반응 수율과 자유 에너지의 관계를 정리한다.
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+
+The   yield    was \textbf{high} and \emph{stable}, see \textcolor{blue}{colored text}, % keep this note
+\textcolor{accentgreen}{green text} and \textcolor{blue!50}{pale text}. 
+Spacing:\quad one\qquad two\,three\;four\hspace{2em}five~six\enspace seven.
+Water is \ce{H2O}; earlier work \cite{lamport1994} and \cite{knuth1984,lamport1994}.
+
+한국어 문단입니다. 숫자 123과 영어 text가 섞여 있습니다.	탭 뒤의 문장입니다.
+
+\begin{itemize}
+  \item First item
+  \item 둘째 항목
+\end{itemize}
+
+\begin{enumerate}
+    \item Weigh the sample.
+    \item Heat it.
+\end{enumerate}
+
+\section{Theory}\label{sec:theory}
+
+The free energy is
+\begin{equation}
+  \Delta G = \Delta H - T \Delta S .
+\end{equation}
+It determines the equilibrium constant:
+\begin{align}
+  \Delta G &= -RT \ln K \label{eq:gibbs} \\
+  K &= \exp\left(-\frac{\Delta G}{RT}\right) \label{eq:constant}
+\end{align}
+\begin{align*}
+  a &= b \\
+  c &= d
+\end{align*}
+\begin{gather}
+  x + y = 1 \label{eq:sum} \\
+  x - y = 0 \nonumber \\
+  2x = 1 \tag{A} \label{eq:tagged}
+\end{gather}
+\begin{multline}\label{eq:long}
+  S = a_1 + a_2 + a_3 \\
+  + a_4 + a_5
+\end{multline}
+\begin{equation}
+  \begin{split}
+    f &= g + h \\
+      &= k
+  \end{split}
+  \label{eq:split}
+\end{equation}
+\begin{subequations}\label{eq:pair}
+\begin{align}
+  p &= 1 \label{eq:pa} \\
+  q &= 2 \label{eq:pb}
+\end{align}
+\end{subequations}
+\begin{flalign}
+  r &= 3 &
+\end{flalign}
+\begin{alignat}{2}
+  s &= 4 &\quad t &= 5
+\end{alignat}
+\begin{eqnarray}
+  u & = & 6 \label{eq:u} \\
+  v & = & 7
+\end{eqnarray}
+\[ w = 8 \]
+
+See \eqref{eq:gibbs}, \eqref{eq:constant}, \ref{eq:long}, \autoref{tab:optimization}, \cref{fig:yield},
+\eqref{eq:tagged}, \ref{eq:pair}, \eqref{eq:pb} and \ref{sec:intro}. A broken one: \ref{eq:none}.
+
+\section{Results}\label{sec:results}
+
+\begin{table}[h]
+  \centering
+  \caption{Optimization of the conditions}\label{tab:optimization}
+  \begin{tabular}{lrr}
+    \toprule
+    Solvent & $T$ / \textdegree C & Yield \\
+    \midrule
+    Water   &   25 & 61 \\
+    Ethanol &   60 & 84 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[xlabel=$T$, ylabel=yield, width=7cm, height=4.5cm]
+      \addplot coordinates {(25,61) (40,72) (60,84)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Yield against temperature}\label{fig:yield}
+\end{figure}
+
+\begin{center}
+  \chemfig{*6(-=-=(-OH)-=)}
+\end{center}
+
+\begin{center}
+\begin{tikzpicture}
+  \draw[->] (0,0) -- (2,0) node[right] {A};   % an arrow
+  \draw (0,0) circle (0.3);
+\end{tikzpicture}
+\end{center}
+
+More at \href{https://example.org/notes}{the notes page} and \url{https://example.org/data}.
+
+\begin{thebibliography}{9}
+  \bibitem{lamport1994} L. Lamport, \emph{LaTeX: A Document Preparation System}, 1994.
+
+  \bibitem{knuth1984}
+  D. E. Knuth, \emph{The TeXbook}, 1984.
+\end{thebibliography}
+
+\end{document}

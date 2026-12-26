@@ -30,7 +30,13 @@ export function useVirtual(scroller: RefObject<HTMLDivElement | null>, keys: str
     const update = () => setView({ top: node.scrollTop, height: node.clientHeight || 900 });
     update();
     node.addEventListener('scroll', update, { passive: true });
-    return () => node.removeEventListener('scroll', update);
+    // a taller window shows more blocks without anyone scrolling
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    resized?.observe(node);
+    return () => {
+      node.removeEventListener('scroll', update);
+      resized?.disconnect();
+    };
   }, [scroller]);
 
   useEffect(() => () => observer.current?.disconnect(), []);

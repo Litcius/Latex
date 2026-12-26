@@ -27,7 +27,7 @@ pub fn magic(text: &str, key: &str) -> Option<String> {
     })
 }
 
-fn without_comment(line: &str) -> &str {
+pub(crate) fn without_comment(line: &str) -> &str {
     let mut escaped = false;
     for (i, c) in line.char_indices() {
         if c == '%' && !escaped {

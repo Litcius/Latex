@@ -22,7 +22,11 @@ export interface VisualApi {
   /** text selected within a block, as source offsets */
   selected: (range: { from: number; to: number } | null) => void;
   openBuilder: (offset: number) => void;
+  /** the block at this offset as plain text */
+  editSource: (offset: number) => void;
   openFile: (path: string) => void;
+  /** a click on a reference, citation or link: go to its target, or offer the address */
+  follow: (src: string) => void;
   moveSelection: (by: 1 | -1) => void;
   moveBlock: (by: 1 | -1) => void;
   selectBlock: () => void;

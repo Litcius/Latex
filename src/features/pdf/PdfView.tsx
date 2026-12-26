@@ -1,8 +1,7 @@
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Menu } from '../../ui/Menu';
-import { platform } from '../../platform/platform';
 import type { SyncRect } from '../../platform/types';
-import { ask } from '../../state/ui';
+import { offerLink } from '../../lib/externalLink';
 import { IconButton } from '../../ui/controls';
 import { findMatches, fitScale, GAP, type Match, pageAt, pageTops } from './layout';
 import { type PdfLink, PdfPage } from './PdfPage';
@@ -134,18 +133,7 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProv
 
   const onLink = useCallback(async (link: PdfLink) => {
     if (!link.url) return void goDest(link.dest);
-    const open = platform().openExternal;
-    const answer = await ask({
-      title: t('External link'),
-      message: t('This document links to {url}', { url: link.url }),
-      choices: [
-        { id: 'cancel', label: t('Cancel') },
-        { id: 'copy', label: t('Copy address'), tone: open ? undefined : 'primary' },
-        ...(open ? [{ id: 'open', label: t('Open in browser'), tone: 'primary' as const }] : []),
-      ],
-    });
-    if (answer?.choice === 'copy') await navigator.clipboard.writeText(link.url);
-    if (answer?.choice === 'open') open?.(link.url);
+    await offerLink(link.url);
   }, [goDest]);
 
   const [menu, setMenu] = useState<{ x: number; y: number; at: [number, number, number] } | null>(null);

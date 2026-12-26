@@ -15,7 +15,7 @@ export function installGuidance(userAgent: string): { os: string; steps: string 
 }
 
 export function ToolchainDialog() {
-  const { toolchain, error, missing, detect } = useToolchain();
+  const { toolchain, error, missing, detect, choose } = useToolchain();
   const close = () => useUi.getState().openDialog(null);
   const guidance = installGuidance(navigator.userAgent);
 
@@ -27,6 +27,11 @@ export function ToolchainDialog() {
       {toolchain && (
         <>
           <p>{t('Distribution: {name}', { name: toolchain.distribution ?? t('not detected') })}</p>
+          {toolchain.chosen && <p>{t('Chosen TeX folder: {path}', { path: toolchain.chosen })}</p>}
+          <p className="row-actions">
+            <Button onClick={() => void choose()}>{t('Choose the TeX folder…')}</Button>
+            {toolchain.chosen && <Button onClick={() => void choose(null)}>{t('Search automatically')}</Button>}
+          </p>
           <table className="table">
             <thead><tr><th>{t('Tool')}</th><th>{t('Found')}</th><th>{t('Version')}</th></tr></thead>
             <tbody>

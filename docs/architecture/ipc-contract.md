@@ -58,9 +58,12 @@ interface SearchHit { path: string; line: number; column: number; length: number
 | `recoveryList` | `{ projectId }` | `RecoveryEntry[]` |
 | `recoveryDiscard` | `{ projectId, path }` | `null` |
 | `toolchainDetect` | `{}` | `Toolchain` |
+| `toolchainChoose` | `{ dir }`; a TeX folder (the programs' folder or the installation's root) searched before all others and remembered; `null` forgets it. Not inside a recent project | `Toolchain`; `notFound` when no TeX engine is there |
 | `buildRun` | `{ projectId, rootDocument? }`; a new run cancels the previous one. `rootDocument` (a `.tex` file of the project) is built this once; the settings are not changed, and layout editing is unavailable until the main document is built again | `BuildResult` |
 | `buildCancel` | `{ projectId }` | `null` |
+| `renderSnippet` | `{ projectId, snippet, document, slot }`; a preview of a picture in the source. `snippet` (at most 200 kB) is set after the preamble of the main document, or of `document`, with the build's engine and trust rules and never shell escape, in `.litcius/preview` (removed afterwards; ignored by sync and ZIP; no other file of the project is written). The page is cached in the app data folder. One render at a time, which a build stops (`cancelled`), as does a newer request with the same `slot`. Cached by preamble, engine, snippet and the files read. Read-only for sync | `{ base64, rev }`, a one-page PDF; `invalidInput` with `detail.reason` `"tex"` (and `hint`), `"timeout"` or `"engine"` (Tectonic); `notTrusted`; `toolMissing` |
 | `buildReadPdf` | `{ projectId }`; last *successful* PDF | `{ base64, rev, document }`; `document` is null for the main document |
+| `buildReadAux` | `{ projectId }`; the `.aux` files of the main document's last run (at most 4 MB), for the numbers Visual mode shows | `{ text }`, empty without one |
 | `buildExportPdf` | `{ projectId, dest }` | `null` |
 | `reportSave` | `{ dest, text }` (`.txt`, at most 1 MB) | `null` |
 | `buildClean` | `{ projectId }` | `null` |

@@ -6,8 +6,10 @@ import type { SyntaxNode, TextEdit } from './types';
 import { parse } from './parser';
 import { applyEdits } from './edits';
 import { groupArgs } from './nodes';
+import { resolveColor } from './colors';
 
-export type MarkType = 'bold' | 'italic' | 'code' | 'underline';
+/** `color:<expression>` is the text of a `\textcolor{<expression>}`. */
+export type MarkType = 'bold' | 'italic' | 'code' | 'underline' | `color:${string}`;
 
 /** One character, or an atom: source shown as a single unbreakable chip. */
 export interface InlineToken { text: string; atom: boolean; marks: MarkType[] }
@@ -17,13 +19,23 @@ export interface InlineUnit extends InlineToken {
   /** the formatting commands around the unit, outermost first (indices into `wrappers`) */
   within: number[];
 }
+/** `command` is what stands between the backslash and the brace of the text, such as `textbf` or `textcolor{blue}`. */
 export interface Wrapper { command: string; mark: MarkType; from: number; to: number; contentFrom: number; contentTo: number }
-export interface Inline { from: number; to: number; units: InlineUnit[]; wrappers: Wrapper[] }
+export interface Inline {
+  from: number;
+  to: number;
+  units: InlineUnit[];
+  wrappers: Wrapper[];
+  /** which `\textcolor` can be shown as coloured text */
+  isColor: (expression: string) => boolean;
+}
 
 const MARKS: Record<string, MarkType> = {
   textbf: 'bold', textit: 'italic', emph: 'italic', texttt: 'code', underline: 'underline',
 };
-const COMMAND_FOR: Record<MarkType, string> = { bold: 'textbf', italic: 'emph', code: 'texttt', underline: 'underline' };
+const COMMAND_FOR: Record<string, string> = { bold: 'textbf', italic: 'emph', code: 'texttt', underline: 'underline' };
+const commandFor = (mark: MarkType) => (mark.startsWith('color:') ? `textcolor{${mark.slice(6)}}` : COMMAND_FOR[mark]!);
+const baseColor = (expression: string) => resolveColor(expression) !== null;
 const ESCAPED = new Set(['%', '&', '_', '#', '$', '{', '}']);
 const NAMED: Record<string, string> = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const ACCENTS: Record<string, string> = {
@@ -38,7 +50,7 @@ const accented = (accent: string, letter: string): string | null => {
 };
 
 /** Parses `source[from, to]`; null when it holds something that cannot be edited as inline text. */
-export function parseInline(source: string, from: number, to: number): Inline | null {
+export function parseInline(source: string, from: number, to: number, isColor: (expression: string) => boolean = baseColor): Inline | null {
   const slice = source.slice(from, to);
   const units: InlineUnit[] = [];
   const wrappers: Wrapper[] = [];
@@ -81,6 +93,27 @@ export function parseInline(source: string, from: number, to: number): Inline | 
       } else if (n.type === 'command') {
         const name = n.name!;
         const groups = groupArgs(n);
+        // coloured text stays editable; what cannot be read that way is kept whole, below
+        if (name === 'textcolor' && !n.star && n.args!.length === 2 && groups.length === 2 && slice[n.from + name.length + 1] === '{'
+          && !within.some((w) => wrappers[w]!.mark.startsWith('color:'))) {
+          const [color, g] = [groups[0]!, groups[1]!];
+          const expression = slice.slice(color.contentFrom!, color.contentTo!);
+          if (slice[g.from] === '{' && g.closed !== false && isColor(expression)) {
+            const before = { units: units.length, wrappers: wrappers.length, depth: within.length, swallow };
+            wrappers.push({
+              command: slice.slice(n.from + 1, g.from), mark: `color:${expression}`,
+              from: from + n.from, to: from + n.to, contentFrom: from + g.contentFrom!, contentTo: from + g.contentTo!,
+            });
+            within.push(wrappers.length - 1);
+            swallow = false;
+            const read = walkNodes(g.children!);
+            within.length = before.depth;
+            if (read && units.length > before.units) continue;
+            units.length = before.units;
+            wrappers.length = before.wrappers;
+            swallow = before.swallow;
+          }
+        }
         const mark = Object.hasOwn(MARKS, name) ? MARKS[name] : undefined;
         if (mark && !n.star && n.args!.length === 1 && groups.length === 1 && slice[n.from + name.length + 1] === '{') {
           const g = groups[0]!;
@@ -136,7 +169,7 @@ export function parseInline(source: string, from: number, to: number): Inline | 
     }
     return true;
   };
-  return walkNodes(parse(slice).root.children!) ? { from, to, units, wrappers } : null;
+  return walkNodes(parse(slice).root.children!) ? { from, to, units, wrappers, isColor } : null;
 }
 
 const keyOf = (t: InlineToken) => `${t.atom ? 'A' : 'C'}${t.atom ? t.text.trim() : t.text}|${[...t.marks].sort().join()}`;
@@ -186,7 +219,7 @@ const sameKeys = (a: readonly InlineToken[], b: readonly InlineToken[]) =>
 function reads(source: string, inline: Inline, edits: TextEdit[], wanted: InlineToken[]): boolean {
   const next = applyEdits(source, edits);
   const delta = next.length - source.length;
-  const parsed = parseInline(next, inline.from, inline.to + delta);
+  const parsed = parseInline(next, inline.from, inline.to + delta, inline.isColor);
   if (!parsed) return false;
   // spaces at the very ends are not significant
   const trim = (list: InlineToken[]) => {
@@ -311,7 +344,7 @@ function placed(source: string, inline: Inline, edits: TextEdit[], next: InlineT
   const before = notes(source, inline);
   if (!before.length) return true;
   const out = applyEdits(source, edits);
-  const parsed = parseInline(out, inline.from, inline.to + out.length - source.length);
+  const parsed = parseInline(out, inline.from, inline.to + out.length - source.length, inline.isColor);
   if (!parsed) return false;
   const after = notes(out, parsed);
   const places = allowed(inline, next, before);
@@ -370,7 +403,7 @@ function rewritten(source: string, inline: Inline, next: InlineToken[], p: numbe
     const noted = comment(k);
     for (const mark of t.marks) {
       if (open.includes(mark)) continue;
-      const command = old?.within.map((w) => wrappers[w]!).find((w) => w.mark === mark)?.command ?? COMMAND_FOR[mark];
+      const command = old?.within.map((w) => wrappers[w]!).find((w) => w.mark === mark)?.command ?? commandFor(mark);
       out += `\\${command}{`;
       open.push(mark);
     }

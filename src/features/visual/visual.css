@@ -24,6 +24,13 @@
 .chip-math { background: transparent; border-color: transparent; padding: 0; }
 .chip-raw, .chip-label { font: 12px var(--mono); color: var(--muted); }
 .chip-cite, .chip-ref, .chip-link { color: var(--info); }
+.chip-cite, .chip-ref, .chip-link { cursor: pointer; }
+.chip-missing { color: var(--warning); border-style: dashed; border-color: var(--warning); }
+/* spacing is real room, with a faint bracket under it so that it can be found */
+.chip-space { display: inline-block; min-width: 3px; min-height: 0; height: 0.45em; margin: 0; padding: 0; background: none; border: 1px solid var(--muted); border-top: 0; border-radius: 0; opacity: 0.55; vertical-align: baseline; }
+.tie { background: linear-gradient(var(--muted), var(--muted)) center bottom 2px / 60% 1px no-repeat; }
+.tc { color: var(--tc-light); }
+:root[data-theme="dark"] .tc { color: var(--tc-dark); }
 .chip-footnote { font-size: 11px; vertical-align: super; color: var(--muted); }
 .chip-word { background: none; border-color: transparent; padding: 0; }
 .ProseMirror-selectednode { outline: 2px solid var(--focus); }
@@ -34,15 +41,25 @@ h2.heading { font-size: 21px; font-weight: 650; padding-top: 12px; }
 h3.heading { font-size: 17px; font-weight: 650; text-transform: none; letter-spacing: 0; color: var(--text); padding-top: 8px; }
 h4.heading, h5.heading, h6.heading { font-size: 15px; font-weight: 650; }
 .heading-number { color: var(--muted); }
-.list { margin: 0; padding-left: 24px; list-style: disc outside; }
-ol.list { list-style-type: decimal; }
-.list .list { list-style-type: circle; }
-.list-description { list-style: none; }
-.list li { margin: 2px 0; }
+.visual .list { margin: 0; padding-left: 24px; list-style: disc outside; }
+.visual ol.list { list-style-type: decimal; }
+.visual .list .list { list-style-type: circle; }
+.visual .list-description { list-style: none; }
+.visual .list li { margin: 2px 0; }
 .item-label { margin-right: 8px; }
 .equation-block, .table-block, .figure-block { margin: 0; position: relative; text-align: center; padding: 8px 0; }
 .equation-math { overflow-x: auto; overflow-y: hidden; padding: 4px 56px; }
-.equation-number { position: absolute; right: 4px; top: calc(50% - 0.8em); color: var(--muted); }
+.equation-number { color: var(--muted); }
+.equation-beside { position: absolute; right: 4px; top: calc(50% - 0.8em); }
+.equation-rows { display: grid; align-items: center; column-gap: 0.1em; row-gap: 6px; padding-inline: 4px; }
+.equation-rows > .equation-number { justify-self: end; padding-left: 1em; }
+.equation-pair { padding-left: 2em; }
+.equation-text { grid-column: 1 / -1; justify-self: start; text-align: left; }
+.bibliography header { font-size: 13px; font-weight: 650; }
+.bibliography ol { list-style: none; margin: 0; padding: 0; }
+.bibliography li { display: flex; gap: 8px; align-items: baseline; }
+.bibliography li > .inline, .bibliography li > pre { flex: 1; min-width: 0; }
+.bib-number { min-width: 2.5em; color: var(--muted); }
 .block-edit { position: absolute; right: 0; top: 0; opacity: 0; font-size: 12px; }
 .block:hover .block-edit, .block.is-selected .block-edit, .block-edit:focus-visible { opacity: 1; }
 .table-scroll { overflow-x: auto; }
@@ -78,3 +95,14 @@ figcaption > .inline { min-width: 120px; text-align: left; }
 }
 .slash-menu { position: fixed; z-index: 30; }
 .slash-menu button[aria-current] { background: var(--selected); }
+.tex-preview { display: flex; flex-direction: column; align-items: center; gap: 4px; position: relative; padding: 4px 0; }
+/* paper stays white in the dark theme: the picture keeps its own colours */
+.tex-preview-page { max-width: calc(100% - 8px); height: auto; background: #fff; border-radius: 3px; padding: 4px; }
+.tex-preview > .hint { margin: 0; }
+.tex-preview details { align-self: stretch; text-align: left; }
+.tex-preview summary { font-size: 12px; color: var(--muted); cursor: pointer; width: max-content; margin: 0 auto; }
+.tex-preview pre { margin: 4px 0 0; padding: 8px 10px; overflow: auto; font: 12.5px/1.5 var(--mono); background: var(--panel); border-radius: 4px; white-space: pre-wrap; }
+.tex-preview-error { color: var(--error); font-size: 13px; text-align: center; }
+.tex-preview-error p { margin: 0; }
+.tex-preview-actions { position: absolute; right: 0; top: 0; display: flex; gap: 4px; opacity: 0; font-size: 12px; }
+.block:hover .tex-preview-actions, .block.is-selected .tex-preview-actions, .tex-preview-actions:focus-within { opacity: 1; }

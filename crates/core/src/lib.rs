@@ -11,6 +11,7 @@ pub mod logparse;
 pub mod origin;
 mod outputs;
 pub mod paths;
+mod preview;
 pub mod process;
 pub mod retry;
 pub mod rootdoc;
@@ -33,8 +34,9 @@ use crate::build::Ownership;
 use base64::Engine as _;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 const MAX_TEXT: u64 = 32 << 20;
 const MAX_BINARY: u64 = 256 << 20;
@@ -66,6 +68,8 @@ struct Project {
     root: PathBuf,
     write_lock: Mutex<()>,
     build_lock: Mutex<()>,
+    /// Builds waiting for `build_lock`: no preview takes it before them.
+    builds_waiting: AtomicUsize,
     cancel: Mutex<Arc<AtomicBool>>,
     /// Stops a layout pass; a build takes precedence over it.
     layout: Mutex<Arc<AtomicBool>>,
@@ -114,6 +118,7 @@ pub struct Core {
     options: CoreOptions,
     sink: Arc<dyn EventSink>,
     projects: Mutex<HashMap<String, Arc<Project>>>,
+    previews: preview::Previews,
     /// One standalone compilation at a time; the flag stops it on exit.
     standalone: Mutex<()>,
     stopping: AtomicBool,
@@ -149,11 +154,16 @@ fn binary(bytes: &[u8]) -> Binary {
 
 impl Core {
     pub fn new(options: CoreOptions, sink: Arc<dyn EventSink>) -> Self {
+        let store = store::Store::new(options.data_dir.clone());
+        if let Some(dir) = store.tex_dir() {
+            toolchain::choose(Some(dir));
+        }
         Self {
-            store: store::Store::new(options.data_dir.clone()),
+            store,
             options,
             sink,
             projects: Mutex::new(HashMap::new()),
+            previews: preview::Previews::default(),
             standalone: Mutex::new(()),
             stopping: AtomicBool::new(false),
         }
@@ -209,6 +219,7 @@ impl Core {
                     root: root.clone(),
                     write_lock: Mutex::new(()),
                     build_lock: Mutex::new(()),
+                    builds_waiting: AtomicUsize::new(0),
                     cancel: Mutex::new(Arc::default()),
                     layout: Mutex::new(Arc::default()),
                 })
@@ -639,7 +650,7 @@ impl Core {
         let token = Arc::new(AtomicBool::new(false));
         std::mem::replace(&mut *lock(&p.cancel), token.clone()).store(true, Ordering::SeqCst);
         lock(&p.layout).store(true, Ordering::SeqCst);
-        let _running = lock(&p.build_lock);
+        let _running = self.lock_for_build(&p);
         layout::discard(&p.root);
         let keep_dir = self.keep_dir(&p);
         let build_id = build::new_build_id();
@@ -690,12 +701,122 @@ impl Core {
         Ok(result)
     }
 
+    /// A one-page PDF of `snippet`, a picture written in the source, set after
+    /// the preamble of the main document (or of `document`). `slot` names where
+    /// it is shown: a newer request for the same place stops the older one.
+    pub fn render_snippet(
+        &self,
+        id: &str,
+        snippet: &str,
+        document: Option<&str>,
+        slot: &str,
+    ) -> Result<Binary> {
+        let p = self.project(id)?;
+        if snippet.len() > preview::MAX_SNIPPET {
+            return Err(CoreError::invalid_input("the snippet is too large"));
+        }
+        if let Some(doc) = document {
+            paths::check_relative(doc)?;
+        }
+        let token = self.previews.request(&format!("{}:{slot}", p.id));
+        let source = {
+            let _writes = lock(&p.write_lock);
+            let mut config = config::load(&p.root);
+            config.timeout_secs = preview::timeout(config.timeout_secs);
+            let named = document.map(str::to_owned).or(config.root_document.clone());
+            let document = named
+                .filter(|d| paths::resolve(&p.root, d).is_ok_and(|f| f.is_file()))
+                .or_else(|| rootdoc::candidates(&p.root, None).into_iter().next())
+                .ok_or_else(|| CoreError::invalid_input("no root document"))?;
+            config.root_document = Some(document.clone());
+            let path = paths::resolve(&p.root, &document)?;
+            let engine = rootdoc::program_of(&path).unwrap_or(config.engine);
+            let text = fsops::decode(&p.file(&document, MAX_TEXT)?)?.0;
+            preview::Source {
+                preamble: preview::preamble(&text).to_string(),
+                engine,
+                document,
+                config,
+            }
+        };
+        let trusted = self.store.is_trusted(&p.root.to_string_lossy());
+        let key = preview::key(&p.id, &source, trusted, snippet);
+        let cache = preview::cache_dir(&self.options.data_dir);
+        if let Some(pdf) = preview::cached(&cache, &p.root, &key) {
+            return Ok(binary(&pdf));
+        }
+        let _one = lock(&self.previews.run);
+        // held while TeX works, so that no build or ownership check sees its
+        // folder; a build that wants it stops the render first
+        let _idle = loop {
+            if token.load(Ordering::SeqCst) || self.stopping.load(Ordering::SeqCst) {
+                return Err(CoreError::new(Code::Cancelled, "cancelled"));
+            }
+            if p.builds_waiting.load(Ordering::SeqCst) == 0 {
+                let idle = lock(&p.build_lock);
+                if p.builds_waiting.load(Ordering::SeqCst) == 0 {
+                    break idle;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        if token.load(Ordering::SeqCst) {
+            return Err(CoreError::new(Code::Cancelled, "cancelled"));
+        }
+        // what a crash left there would count against ownership
+        preview::discard(&p.root);
+        let state = preview::project_state(&p.root, &source.document);
+        if let Some(error) = self.previews.failure(&key, &state) {
+            return Err(error);
+        }
+        let own = {
+            let _writes = lock(&p.write_lock);
+            self.ownership(&p.root)
+        };
+        let keep_dir = self.keep_dir(&p);
+        let result = preview::render(
+            &build::BuildRequest {
+                root: &p.root,
+                config: &source.config,
+                trusted,
+                own,
+                keep_dir: &keep_dir,
+                build_id: build::new_build_id(),
+                cancel: &token,
+                on_output: &|_| {},
+            },
+            &source,
+            snippet,
+            &cache,
+            &key,
+        );
+        match result {
+            Ok(pdf) => Ok(binary(&pdf)),
+            Err(error) => {
+                if error.code == Code::InvalidInput {
+                    self.previews.failed(key, state, error.clone());
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// The build lock, taken ahead of previews and with any of them stopped.
+    fn lock_for_build<'a>(&self, p: &'a Project) -> MutexGuard<'a, ()> {
+        p.builds_waiting.fetch_add(1, Ordering::SeqCst);
+        self.previews.cancel_all();
+        let running = lock(&p.build_lock);
+        p.builds_waiting.fetch_sub(1, Ordering::SeqCst);
+        preview::discard(&p.root);
+        running
+    }
+
     /// Where the figures of the last build are; compiles once more for it.
     pub fn layout_map(&self, id: &str) -> Result<layout::LayoutMap> {
         let p = self.project(id)?;
         let token = Arc::new(AtomicBool::new(false));
         std::mem::replace(&mut *lock(&p.layout), token.clone()).store(true, Ordering::SeqCst);
-        let _running = lock(&p.build_lock);
+        let _running = self.lock_for_build(&p);
         layout::discard(&p.root);
         let config = config::load(&p.root);
         layout::map(&build::BuildRequest {
@@ -754,10 +875,11 @@ impl Core {
             return Err(CoreError::invalid_input("a short name is required"));
         }
         let _one = lock(&self.standalone);
-        // files of a layout pass would count against ownership: stop it and wait
-        if layout::leftovers(&p.root) {
+        // files of a layout pass or preview would count against ownership: stop
+        // it and wait
+        if layout::leftovers(&p.root) || preview::leftovers(&p.root) {
             lock(&p.layout).store(true, Ordering::SeqCst);
-            let _idle = lock(&p.build_lock);
+            let _idle = self.lock_for_build(&p);
             layout::discard(&p.root);
         }
         let work = self
@@ -830,6 +952,8 @@ impl Core {
     /// Kills every running compiler; call before the application exits.
     pub fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);
+        self.previews.cancel_all();
+        drop(lock(&self.previews.run));
         drop(lock(&self.standalone));
         let projects: Vec<_> = lock(&self.projects).values().cloned().collect();
         for p in projects {
@@ -850,6 +974,74 @@ impl Core {
         let pdf = binary(&self.last_pdf(id)?);
         let document = build::kept_document(&self.keep_dir(&p));
         Ok(KeptPdf { pdf, document })
+    }
+
+    /// The `.aux` files of the main document's last run, which hold the numbers
+    /// TeX gave to labels and citations. Empty when there was none.
+    pub fn build_read_aux(&self, id: &str) -> Result<AuxText> {
+        let p = self.project(id)?;
+        let config = config::load(&p.root);
+        let document = build::kept_document(&self.keep_dir(&p))
+            .or(config.root_document.clone())
+            .or_else(|| rootdoc::candidates(&p.root, None).into_iter().next());
+        let stem = document.as_deref().and_then(|d| Path::new(d).file_stem());
+        let mut text = String::new();
+        let mut names: Vec<String> = stem
+            .map(|s| format!("{}.aux", s.to_string_lossy()))
+            .into_iter()
+            .collect();
+        let mut read = 0;
+        // `\include` writes further files and names them with `\@input`
+        while let Some(name) = names.get(read).cloned() {
+            read += 1;
+            let Ok(path) = paths::resolve(&p.root, &format!("{}/{name}", config.build_dir)) else {
+                continue;
+            };
+            let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= 4 << 20);
+            let Some(bytes) = small.then(|| std::fs::read(&path).ok()).flatten() else {
+                continue;
+            };
+            for line in String::from_utf8_lossy(&bytes).lines() {
+                let included = line
+                    .strip_prefix("\\@input{")
+                    .and_then(|r| r.strip_suffix('}'));
+                if let Some(next) = included {
+                    if names.len() < 200 && !names.iter().any(|n| n == next) {
+                        names.push(next.to_string());
+                    }
+                } else if text.len() < 4 << 20 {
+                    text.push_str(line);
+                    text.push('\n');
+                }
+            }
+        }
+        Ok(AuxText { text })
+    }
+
+    /// Remembers the folder of a TeX installation the automatic search misses,
+    /// or forgets it, and looks again.
+    pub fn toolchain_choose(&self, dir: Option<&str>) -> Result<Toolchain> {
+        let found = match dir {
+            None => None,
+            Some(dir) => {
+                let chosen = absolute(dir)?;
+                let found = toolchain::engine_dir(&chosen).ok_or_else(|| {
+                    CoreError::not_found("no TeX program (pdflatex, xelatex, lualatex or tectonic) is in that folder")
+                })?;
+                // programs from inside a project would run without its trust
+                let real = dunce::canonicalize(&found)?;
+                let projects = self.store.recent();
+                if projects.iter().any(|r| real.starts_with(&r.root)) {
+                    return Err(CoreError::invalid_input(
+                        "a folder inside a project cannot be the TeX folder",
+                    ));
+                }
+                Some(found)
+            }
+        };
+        self.store.set_tex_dir(found.as_deref())?;
+        toolchain::choose(found);
+        Ok(toolchain::detect())
     }
 
     pub fn build_export_pdf(&self, id: &str, dest: &str) -> Result<()> {

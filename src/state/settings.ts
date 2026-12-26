@@ -13,6 +13,8 @@ export interface Settings {
   autosaveDelayMs: number;
   /** Ask GitHub once a day whether there is a newer release. */
   checkUpdates: boolean;
+  /** Draw TikZ, chemfig and the like in Visual mode. */
+  graphicPreviews: boolean;
   /** Command id to chord; overrides the default binding. Empty string unbinds. */
   keybindings: Record<string, string>;
 }
@@ -21,6 +23,7 @@ export const defaultSettings: Settings = {
   theme: 'system', language: 'system', fontSize: 14, wordWrap: true, minimap: false, lineNumbers: true,
   autosave: true, autosaveDelayMs: 1200, keybindings: {},
   checkUpdates: true,
+  graphicPreviews: true,
 };
 
 const KEY = 'litcius.settings';

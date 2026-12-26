@@ -240,5 +240,20 @@ export const project = {
 
 /** Messages of the core, matched when they are shown. */
 export const projectBackend: Record<string, string> = {
+  'A command is misspelled or its package is not loaded. Check the name shown in the context.': '명령의 철자가 틀렸거나 필요한 패키지를 불러오지 않았습니다. 오류에 나온 이름을 확인하세요.',
+  'A math-only symbol such as _ or ^ is used in text. Wrap it in $...$ or escape it (\\_).': '_나 ^처럼 수식에서만 쓰는 기호가 본문에 있습니다. $...$로 감싸거나 \\_처럼 쓰세요.',
+  'A package is not installed. Install it with your TeX distribution\'s package manager or remove \\usepackage.': '패키지가 설치되어 있지 않습니다. TeX 배포판의 패키지 관리자로 설치하거나 \\usepackage를 지우세요.',
+  'The document class is not available. Add the .cls file to the project or install it.': '문서 클래스를 찾을 수 없습니다. .cls 파일을 프로젝트에 넣거나 설치하세요.',
+  'Check the file name, its path relative to the project root, and letter case.': '파일 이름, 프로젝트 폴더를 기준으로 한 경로, 대소문자를 확인하세요.',
+  'An argument is not closed. Look for a missing } near the reported line.': '인수가 닫히지 않았습니다. 표시된 줄 근처에서 빠진 }를 찾으세요.',
+  'Unknown environment. Check the spelling or load the package that defines it.': '알 수 없는 환경입니다. 철자를 확인하거나 이 환경을 정의하는 패키지를 불러오세요.',
+  'A \\begin and \\end (or { and }) do not match. Close the innermost open one first.': '\\begin과 \\end(또는 {와 })의 짝이 맞지 않습니다. 가장 안쪽에 열린 것부터 닫으세요.',
+  'Braces are unbalanced near this line.': '이 줄 근처에서 중괄호의 짝이 맞지 않습니다.',
+  'A table row has more & separators than the column specification allows.': '표의 한 행에 열 지정보다 많은 &가 있습니다.',
+  'Group nested scripts with braces, for example x_{i_j}.': '겹친 첨자는 x_{i_j}처럼 중괄호로 묶으세요.',
+  'Text or a command that produces output appears before \\begin{document}.': '\\begin{document} 앞에 글이나 출력되는 명령이 있습니다.',
+  'No \\label with this name exists. Check the spelling.': '이 이름의 \\label이 없습니다. 철자를 확인하세요.',
+  'The citation key is not in the bibliography database.': '인용 키가 참고문헌 데이터베이스에 없습니다.',
+  'This character is not supported by the engine. Use XeLaTeX or LuaLaTeX, or a LaTeX command.': '엔진이 지원하지 않는 문자입니다. XeLaTeX나 LuaLaTeX를 쓰거나 LaTeX 명령으로 바꾸세요.',
   'the archive holds no files': 'ZIP 파일 안에 가져올 파일이 없습니다',
 };

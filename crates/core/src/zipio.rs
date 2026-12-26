@@ -30,9 +30,9 @@ fn ignored(parts: &[String]) -> bool {
     parts
         .iter()
         .any(|p| *p == "__MACOSX" || *p == ".DS_Store" || p.eq_ignore_ascii_case(".git"))
-        || parts
-            .windows(2)
-            .any(|w| w[0] == ".litcius" && ["build", "layout", "trash"].contains(&w[1].as_str()))
+        || parts.windows(2).any(|w| {
+            w[0] == ".litcius" && ["build", "layout", "preview", "trash"].contains(&w[1].as_str())
+        })
 }
 
 /// One entry to extract.
