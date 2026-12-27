@@ -103,7 +103,7 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/out/
   # Windows installers cross-built on Linux, for when hosted minutes are not to be
-  # spent. Nothing here runs them: see docs/development/runners.md.
+  # spent. They are only started under Wine: see docs/development/runners.md.
   windows-cross:
     if: inputs.systems == 'self-hosted'
     runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
@@ -139,6 +139,13 @@ jobs:
           7z l -ba /out/data-analysis/*.exe > data-analysis.list
           grep -q WebView2Loader.dll data-analysis.list
           grep -q 'python/python.exe' data-analysis.list
+          # The very programs in the installers must start.
+          (sudo apt-get update && sudo apt-get install -y --no-install-recommends wine64) >/dev/null
+          for app in tex data-analysis; do
+            7z e -y -o"/tmp/start/$app" /out/"$app"/*.exe "litcius-$app.exe" WebView2Loader.dll >/dev/null
+            python .github/scripts/check-windows-exe.py "/tmp/start/$app/litcius-$app.exe"
+            bash .github/scripts/run-windows-exe.sh "/tmp/start/$app/litcius-$app.exe" "/tmp/start/$app/WebView2Loader.dll"
+          done
           JOB
       - uses: actions/upload-artifact@v4
         with:

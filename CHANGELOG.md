@@ -7,7 +7,7 @@
 - Windows: both applications of 0.2.1-beta.1 closed at once when started. The
   compiler had moved to Rust 1.101, whose thread-local storage the linker used
   here gets wrong. Windows is built with Rust 1.100.1 again, and a build with this
-  fault now fails.
+  fault, or whose programs do not start under Wine, now fails.
 
 ## 0.2.1-beta.1
 
