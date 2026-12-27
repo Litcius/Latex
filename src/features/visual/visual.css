@@ -51,10 +51,16 @@ h4.heading, h5.heading, h6.heading { font-size: 15px; font-weight: 650; }
 .equation-math { overflow-x: auto; overflow-y: hidden; padding: 4px 56px; }
 .equation-number { color: var(--muted); }
 .equation-beside { position: absolute; right: 4px; top: calc(50% - 0.8em); }
-.equation-rows { display: grid; align-items: center; column-gap: 0.1em; row-gap: 6px; padding-inline: 4px; }
-.equation-rows > .equation-number { justify-self: end; padding-left: 1em; }
-.equation-pair { padding-left: 2em; }
-.equation-text { grid-column: 1 / -1; justify-self: start; text-align: left; }
+.equation-math.equation-scroll { padding-inline: 4px; }
+.equation-rows { width: 100%; border-collapse: separate; border-spacing: 0.1em 6px; }
+.equation-rows td { padding: 0; white-space: nowrap; vertical-align: middle; }
+.equation-rows td.equation-side { width: 50%; padding-inline: 1.75em 0; }
+.equation-rows td.equation-number { text-align: right; padding-inline: 1em 0; }
+.equation-rows td.equation-middle { padding-inline: 0.278em; }
+.equation-rows td.equation-relation { padding-left: 0.278em; }
+.equation-rows td.equation-binary { padding-left: 0.222em; }
+.equation-rows td.equation-pair { padding-left: 2em; }
+.equation-rows td.equation-text { text-align: left; white-space: normal; }
 .bibliography header { font-size: 13px; font-weight: 650; }
 .bibliography ol { list-style: none; margin: 0; padding: 0; }
 .bibliography li { display: flex; gap: 8px; align-items: baseline; }
@@ -79,6 +85,10 @@ figcaption > .inline { min-width: 120px; text-align: left; }
 .frame-center { text-align: center; }
 .command-card { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; border-block: 1px dashed var(--border); padding: 4px; }
 .include-card { display: flex; gap: 12px; align-items: center; }
+.command-covered { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.block:hover .command-covered, .block.is-selected .command-covered, .block:focus-within .command-covered { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.chip-picture { background: #fff; border-color: transparent; padding: 0; line-height: 0; }
+.chip-picture img { max-width: 100%; height: auto; }
 .preamble-card { display: flex; flex-direction: column; align-items: center; padding: 8px; border-bottom: 1px solid var(--border); }
 .preamble-title { font-size: 22px; font-weight: 650; }
 .source-block { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }

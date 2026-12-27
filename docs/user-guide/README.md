@@ -3,7 +3,7 @@
 [한국어](README.ko.md) · [Install](install.md) · [README](../../README.md) · [Data Analysis guide](data-analysis.md)
 
 For researchers who write papers in LaTeX and have not used the application
-before. It follows the order of the work. Written for 0.2.2-beta.1.
+before. It follows the order of the work. Written for 0.2.3-beta.1.
 
 Your project is an ordinary folder of LaTeX files on your computer. No account or
 network is needed. This is an early version: **work on a copy of an important
@@ -121,7 +121,7 @@ Pictures written in LaTeX (TikZ and pgfplots, tikz-cd, circuitikz, chemfig) are
 drawn by your own TeX after the document's preamble, with the source folded
 underneath; **Edit source** changes it. This applies to a block that holds only
 pictures, not to one that mixes them with text, subfigures or unfamiliar
-commands, nor to `\chemfig` inside a sentence. It needs TeX installed (not
+commands. `\chemfig` inside a sentence is drawn too. It needs TeX installed (not
 Tectonic), and trust where compiling needs it. Settings can turn it off.
 
 In the source editor, **Ctrl+M** switches whether Tab inserts a tab or moves to

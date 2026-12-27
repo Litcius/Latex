@@ -7,6 +7,9 @@ const LIST_ENVS = new Set(['itemize', 'enumerate', 'description']);
 const CODE_ENVS = new Set(['verbatim', 'verbatim*', 'Verbatim', 'Verbatim*', 'BVerbatim', 'LVerbatim', 'lstlisting', 'minted']);
 const TABLE_ENVS = new Set(['table', 'table*', 'tabular', 'tabular*', 'tabularx', 'longtable']);
 
+/** Commands that print something of their own where a paragraph would begin. */
+const OWN_BLOCK = new Set(['maketitle', 'tableofcontents', 'listoffigures', 'listoftables', 'newpage', 'clearpage', 'cleardoublepage', 'appendix', 'printbibliography']);
+
 interface Segment {
   kind: BlockKind;
   from: number;
@@ -110,6 +113,13 @@ function segment(source: string, nodes: SyntaxNode[]): Segment[] {
           label: label ? argText(source, groupArgs(label)[0]) : null,
         },
       });
+      continue;
+    }
+    // only where blank space or a comment follows: typing before what comes next must not lengthen the command
+    if (!paragraph && node.type === 'command' && OWN_BLOCK.has(node.name!) && startsLine(source, node.from)
+      && /^(?:[\s%]|$)/.test(source.slice(node.to, node.to + 1))) {
+      pending = null;
+      out.push({ kind: 'paragraph', from, contentFrom: node.from, contentTo: node.to, meta: { command: node.name! } });
       continue;
     }
     const classified = startsLine(source, node.from) ? classify(source, node) : null;

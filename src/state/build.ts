@@ -34,10 +34,13 @@ export const useBuild = create<BuildState>()(() => ({ ...initial }));
 
 const LOG_LIMIT = 1_000_000;
 let projectId = '';
+/** Counts resets, so that a compile of a project that was closed reports nothing. */
+let session = 0;
 let savingForBuild = false;
 
 export function resetBuild(id: string): void {
   projectId = id;
+  session++;
   useBuild.setState({ ...initial });
 }
 
@@ -64,16 +67,18 @@ export async function loadPdf(): Promise<boolean> {
 export async function compile(document?: string): Promise<BuildResult | null> {
   if (useBuild.getState().running || !projectId) return null;
   const ui = useUi.getState();
-  const project = projectId;
+  const started = session;
+  const left = () => started !== session;
   useBuild.setState({ running: true, startedAt: Date.now(), log: '', problem: null });
   /** a message that disappears is not enough to say why nothing was built */
   const fail = (problem: string) => {
-    if (project === projectId) useBuild.setState({ problem });
+    if (!left()) useBuild.setState({ problem });
   };
   try {
     savingForBuild = true;
     const saved = await saveAll();
     savingForBuild = false;
+    if (left()) return null;
     if (!saved) {
       fail(t('Compile stopped: some files could not be saved.'));
       ui.notify(t('Compile stopped: some files could not be saved.'), 'error');
@@ -84,18 +89,20 @@ export async function compile(document?: string): Promise<BuildResult | null> {
       fail(t('Results are being published'));
       return null;
     }
+    if (left()) return null;
     const result = await backend().call('buildRun', { projectId, ...(document !== undefined && { rootDocument: document }) });
-    if (project !== projectId) return null;
+    if (left()) return null;
     useBuild.setState({ result, diagnostics: result.diagnostics, log: result.log });
     if (result.status === 'success' && result.pdfAvailable) {
       await loadPdf();
-      useBuild.setState({ stale: false });
+      if (!left()) useBuild.setState({ stale: false });
     } else if (result.status !== 'cancelled') {
       useBuild.setState({ stale: useBuild.getState().pdf !== null });
       ui.setLayout({ bottom: true, bottomView: result.diagnostics.length > 0 ? 'problems' : 'log' });
     }
     return result;
   } catch (e) {
+    if (left()) return null;
     const code = errorCode(e);
     if (code === 'toolMissing') ui.openDialog('toolchain');
     if (isTrustRefusal(e)) {
@@ -112,7 +119,7 @@ export async function compile(document?: string): Promise<BuildResult | null> {
     return null;
   } finally {
     savingForBuild = false;
-    if (project === projectId) useBuild.setState({ running: false });
+    if (!left()) useBuild.setState({ running: false });
   }
 }
 

@@ -63,6 +63,8 @@ export type BlockKind =
   | 'environment' | 'raw';
 export interface BlockMeta {
   env?: string; level?: number; title?: string; starred?: boolean; label?: string | null;
+  /** a paragraph that is only this command, which no text is to be joined to */
+  command?: string;
 }
 export interface Block {
   id: string;

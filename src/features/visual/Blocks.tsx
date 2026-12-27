@@ -5,6 +5,7 @@ import {
   joinParagraphs, type ListView, listView, outdentItem, parseEquation, parseFigure, parseInline, parseTable, removeItem, splitParagraph,
   splitLongtable,
 } from '@litcius/latex-model';
+import { convertLatexToAsciiMath } from 'mathlive';
 import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { mathMarkup } from '../../lib/mathMarkup';
 import { projectId, useProject } from '../../state/project';
@@ -81,11 +82,26 @@ function Raw({ source, block, reason }: BlockProps & { reason: string }) {
   );
 }
 
+/** An argument of a command in the preamble, as far as it is written on one line. */
+const preambleArgument = (preamble: string, name: string) => new RegExp(`^[^%\\n]*\\\\${name}\\{([^{}]*)\\}`, 'm').exec(preamble)?.[1];
+
+/** Whether the card at the top of the document already shows what `\maketitle` would print. */
+function shownByCard(source: string, block: Block, list: Block[] | undefined): boolean {
+  const first = list?.[0];
+  return block.meta.command === 'maketitle' && first?.id === 'preamble'
+    && preambleArgument(source.slice(0, first.contentTo), 'title') !== undefined;
+}
+
 function Paragraph(props: BlockProps) {
   const { block, source, keyPath, blocks: list, index } = props;
   const api = useApi();
   const draft = block.id === 'draft';
-  if (!draft && COMMANDS.test(textOf(source, block))) return <CommandCard {...props} />;
+  if (!draft && COMMANDS.test(textOf(source, block))) {
+    // still there to be selected and seen then, so that it is never removed unawares
+    return shownByCard(source, block, list)
+      ? <div className="command-covered"><CommandCard {...props} /></div>
+      : <CommandCard {...props} />;
+  }
   if (!draft && (block.reason || !editable(source, block.contentFrom, block.contentTo))) {
     return <Raw {...props} reason={block.reason ?? t('it mixes text with constructs that cannot be edited inline')} />;
   }
@@ -259,26 +275,66 @@ function alignment(env: string, column: number, columns: number, row: number, ro
   return column % 2 ? 'start' : 'end';
 }
 
-/** Rows that each carry their own number are laid out here, so that the numbers stand beside their rows. */
+/** A cell that begins with a relation or a binary operator, and the room TeX leaves before it. */
+const RELATION = /^\s*(?:[=<>]|\\(?:leq?|geq?|neq?|approx|equiv|simeq|sim|cong|propto|to|rightarrow|Rightarrow|implies|iff|in|subseteq?|supseteq?|ll|gg|mid)(?![a-zA-Z]))/;
+const BINARY = /^\s*(?:[+-]|\\(?:pm|mp|cdot|times|div|cup|cap)(?![a-zA-Z]))/;
+
+const plainText = (cell: string): string => {
+  try {
+    return convertLatexToAsciiMath(cell);
+  } catch {
+    return cell;
+  }
+};
+
+/** A row as one line of plain text, for screen readers: `a = b + c (1)`. */
+function rowText(cells: string[], paired: boolean, number: string | null | undefined): string {
+  const plain = cells.map((cell) => (cell ? plainText(cell) : ''));
+  const parts = paired
+    ? plain.flatMap((_, k) => (k % 2 ? [] : [plain.slice(k, k + 2).join('')]))
+    : [plain.join(' ')];
+  const line = parts.filter(Boolean).join(', ')
+    .replace(/\s*(<=|>=|!=|~~|->|=>|[=<>≤≥≠≈≡])\s*/g, ' $1 ')
+    .replace(/(?<=[\p{L}\p{N})\]}])\s*([+-])\s*(?=[\p{L}\p{N}(])/gu, ' $1 ');
+  return [line, number].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Rows that each carry their own number are laid out here, so that the numbers stand beside their
+ * rows. A table, so that a row stays one line on screen and one line of text to whatever reads it.
+ */
 function Rows({ equation, numbers }: { equation: DisplayEquation; numbers: (string | null)[] }) {
   const columns = Math.max(...equation.rows.map((r) => r.cells.length));
-  const markup = equation.rows.map((row) => row.cells.map((cell, k) => (cell
-    // the empty group gives a relation at the start of a cell its spacing
-    ? mathMarkup(equation.env !== 'gather' && equation.env !== 'multline' && k % 2 ? `{}${cell}` : cell, true)
-    : '')));
+  const paired = equation.env !== 'gather' && equation.env !== 'multline' && equation.env !== 'eqnarray';
   return (
-    <div className="equation-math equation-rows" style={{ gridTemplateColumns: `minmax(3.5em, 1fr) repeat(${columns}, auto) minmax(3.5em, 1fr)` }}>
-      {equation.rows.flatMap((row, i) => [
-        ...(row.text !== null ? [<div key={`t${i}`} className="equation-text"><CellPreview source={row.text} /></div>] : []),
-        ...markup[i]!.map((cell, k) => (
-          <div
-            key={`${i}.${k}`} className={`equation-cell${equation.env !== 'eqnarray' && k && k % 2 === 0 ? ' equation-pair' : ''}`}
-            style={{ gridColumn: k + 2, justifySelf: alignment(equation.env, k, columns, i, equation.rows.length) }}
-            dangerouslySetInnerHTML={{ __html: cell! }}
-          />
-        )),
-        <span key={`n${i}`} className="equation-number" style={{ gridColumn: columns + 2 }}>{numbers[i]}</span>,
-      ])}
+    <div className="equation-math equation-scroll">
+      <table className="equation-rows" role="presentation">
+        <tbody>
+          {equation.rows.flatMap((row, i) => [
+            ...(row.text !== null ? [
+              <tr key={`t${i}`}><td className="equation-text" colSpan={columns + 2}><CellPreview source={row.text} /></td></tr>,
+            ] : []),
+            <tr key={i} className="equation-row" role="math" aria-label={rowText(row.cells, paired, numbers[i])}>
+              <td className="equation-side" aria-hidden="true" />
+              {Array.from({ length: columns }, (_, k) => {
+                const cell = row.cells[k] ?? '';
+                // the middle column of eqnarray has room on both sides
+                const space = equation.env === 'eqnarray' && columns === 3 && k === 1 ? ' equation-middle'
+                  : paired && k % 2 ? (RELATION.test(cell) ? ' equation-relation' : BINARY.test(cell) ? ' equation-binary' : '') : '';
+                return (
+                  <td
+                    key={k} aria-hidden="true"
+                    className={`equation-cell${paired && k && k % 2 === 0 ? ' equation-pair' : ''}${space}`}
+                    style={{ textAlign: alignment(equation.env, k, columns, i, equation.rows.length) }}
+                    dangerouslySetInnerHTML={{ __html: cell ? mathMarkup(cell, true)! : '' }}
+                  />
+                );
+              })}
+              <td className="equation-side equation-number" aria-hidden="true">{numbers[i]}</td>
+            </tr>,
+          ])}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -426,7 +482,7 @@ const packages = (n: number) => (n === 1 ? t('1 package') : t('{n} packages', { 
 
 function Preamble({ source, block }: BlockProps) {
   const preamble = source.slice(0, block.contentTo);
-  const argument = (name: string) => new RegExp(`^[^%\\n]*\\\\${name}\\{([^{}]*)\\}`, 'm').exec(preamble)?.[1];
+  const argument = (name: string) => preambleArgument(preamble, name);
   return (
     <div className="preamble-card">
       <span className="preamble-title">{argument('title') ? <CellPreview source={argument('title')!} /> : t('Preamble')}</span>

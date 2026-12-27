@@ -15,6 +15,7 @@ import { useUi } from '../../state/ui';
 import { SourceContext, useApi, type VisualApi } from './api';
 import { chipFor } from './chips';
 import { colorStyle } from './colorStyle';
+import { drawPicture, type InlinePicture, inlineSnippet, type Pictures, shownPicture, useInlinePictures } from './inlinePreview';
 import { RefContext, type Refs } from './refs';
 import { INSERTABLE, type InsertKind } from './insert';
 import { t } from '../../i18n';
@@ -39,20 +40,45 @@ const schema = new Schema({
 });
 
 /** Fills a chip with what its source stands for; leaves it alone when that has not changed. */
-function paintChip(dom: HTMLElement, src: string, refs: Refs | null): HTMLElement {
+function paintChip(dom: HTMLElement, src: string, refs: Refs | null, pictures: Pictures | null = null): HTMLElement {
   const chip = chipFor(src, refs);
   const title = chip.title ? `${chip.title}\n${src.trim()}` : src.trim();
-  const painted = `${chip.kind}|${chip.label}|${title}`;
-  if (dom.dataset.painted === painted) return dom;
-  dom.dataset.painted = painted;
-  const selected = dom.classList.contains('ProseMirror-selectednode');
-  dom.className = `chip chip-${chip.kind}${chip.missing ? ' chip-missing' : ''}${selected ? ' ProseMirror-selectednode' : ''}`;
-  dom.title = title;
-  dom.setAttribute('data-src', src);
-  if (chip.width !== undefined) dom.style.width = chip.width;
-  const math = chip.kind === 'math' ? mathMarkup(src.trim().replace(/^\$|^\\\(|\$$|\\\)$/g, '')) : null;
-  if (math !== null) dom.innerHTML = math;
-  else dom.textContent = chip.label;
+  const snippet = pictures && chip.kind === 'raw' ? inlineSnippet(src) : null;
+  const paint = (picture: InlinePicture | null) => {
+    const painted = `${chip.kind}|${chip.label}|${title}|${picture?.url ?? ''}`;
+    if (dom.dataset.painted === painted) return;
+    dom.dataset.painted = painted;
+    const selected = dom.classList.contains('ProseMirror-selectednode');
+    dom.className = `chip chip-${picture ? 'picture' : chip.kind}${chip.missing ? ' chip-missing' : ''}${selected ? ' ProseMirror-selectednode' : ''}`;
+    dom.title = title;
+    dom.setAttribute('data-src', src);
+    if (chip.width !== undefined) dom.style.width = chip.width;
+    if (picture) {
+      const image = document.createElement('img');
+      image.src = picture.url;
+      image.alt = src.trim();
+      image.width = Math.round(picture.width);
+      image.style.verticalAlign = `${-picture.depth}px`;
+      dom.replaceChildren(image);
+      return;
+    }
+    const math = chip.kind === 'math' ? mathMarkup(src.trim().replace(/^\$|^\\\(|\$$|\\\)$/g, '')) : null;
+    if (math !== null) dom.innerHTML = math;
+    else dom.textContent = chip.label;
+  };
+  if (snippet === null) {
+    delete dom.dataset.drawing;
+    paint(null);
+    return dom;
+  }
+  const wanted = `${pictures!.state}|${snippet}`;
+  paint(shownPicture(snippet, pictures!));
+  if (dom.dataset.drawing !== wanted) {
+    dom.dataset.drawing = wanted;
+    void drawPicture(snippet, pictures!).then((picture) => {
+      if (dom.dataset.drawing === wanted) paint(picture);
+    });
+  }
   return dom;
 }
 
@@ -130,6 +156,9 @@ export function InlineEditor(props: InlineEditorProps) {
   const refs = useContext(RefContext);
   const refsNow = useRef(refs);
   refsNow.current = refs;
+  const pictures = useInlinePictures();
+  const picturesNow = useRef(pictures);
+  picturesNow.current = pictures;
   /** parses the source as this editor shows it */
   const read = (source: string, from: number, to: number) => parseInline(source, from, to, refsNow.current?.isColor);
   const host = useRef<HTMLDivElement>(null);
@@ -313,7 +342,11 @@ export function InlineEditor(props: InlineEditorProps) {
     });
     const v: EditorView = new EditorView(host.current!, {
       state: EditorState.create({ doc: docFor([]), plugins: [keys, ties] }),
-      nodeViews: { atom: (node) => ({ dom: paintChip(document.createElement('span'), node.attrs.src as string, refsNow.current), ignoreMutation: () => true }) },
+      nodeViews: {
+        atom: (node) => ({
+          dom: paintChip(document.createElement('span'), node.attrs.src as string, refsNow.current, picturesNow.current), ignoreMutation: () => true,
+        }),
+      },
       markViews: colorViews(() => refsNow.current),
       // the click still selects; a reference or link is also followed
       handleClickOn(_v, _pos, node) {
@@ -419,10 +452,10 @@ export function InlineEditor(props: InlineEditorProps) {
     } else load(v, from, to);
   });
 
-  // numbers and colours change with edits elsewhere and with builds
+  // numbers and colours change with edits elsewhere and with builds, pictures also with other files
   useLayoutEffect(() => {
-    view.current?.dom.querySelectorAll<HTMLElement>('.chip[data-src]').forEach((dom) => paintChip(dom, dom.getAttribute('data-src')!, refs));
-  }, [refs]);
+    view.current?.dom.querySelectorAll<HTMLElement>('.chip[data-src]').forEach((dom) => paintChip(dom, dom.getAttribute('data-src')!, refs, pictures));
+  }, [refs, pictures]);
   const colors = refs ? [...refs.numbering.colors].join(';') : '';
   useLayoutEffect(() => {
     const v = view.current;

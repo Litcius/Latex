@@ -185,3 +185,9 @@ ins { color: var(--ok); text-decoration: none; margin-left: 2px; }
 
 /* messages may hold paragraphs and lists of paths */
 .question-message { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* a render error: see app/ErrorBoundary */
+.error-screen { display: flex; flex-direction: column; gap: 12px; max-width: 720px; height: 100%; margin: 0 auto; padding: 48px 24px; overflow: auto; }
+.error-screen h1, .error-screen p { margin: 0; }
+.error-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.error-screen textarea { font-family: var(--mono); font-size: 12px; user-select: text; }

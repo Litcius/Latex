@@ -32,15 +32,18 @@ function createMonacoBuffer(text: string, path: string): TextBuffer {
   let open: { group: string; version: number } | null = null;
   // building the string is costly for large files and views ask for it many times per change
   let cache = { version: -1, value: '' };
+  // A callback can outlive its document: a disposed buffer keeps its last text and takes no edits.
+  let last = 0;
   const buffer: TextBuffer = {
     getText: () => {
+      if (model.isDisposed()) return cache.value;
       const version = model.getVersionId();
       if (version !== cache.version) cache = { version, value: model.getValue() };
       return cache.value;
     },
-    version: () => model.getAlternativeVersionId(),
+    version: () => (model.isDisposed() ? last : model.getAlternativeVersionId()),
     replaceAll(next) {
-      if (next === model.getValue()) return;
+      if (model.isDisposed() || next === model.getValue()) return;
       const eol = next.includes('\r\n') ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF;
       model.pushStackElement();
       if (next.includes('\n') && model.getEOL() !== (next.includes('\r\n') ? '\r\n' : '\n')) model.pushEOL(eol);
@@ -48,7 +51,7 @@ function createMonacoBuffer(text: string, path: string): TextBuffer {
       model.pushStackElement();
     },
     applyEdits(edits, group) {
-      if (!edits.length) return;
+      if (model.isDisposed() || !edits.length) return;
       const joined = !!group && open?.group === group && open.version === model.getAlternativeVersionId();
       if (!joined) model.pushStackElement();
       model.pushEditOperations(null, edits.map((e) => ({
@@ -58,13 +61,18 @@ function createMonacoBuffer(text: string, path: string): TextBuffer {
       if (!group) model.pushStackElement();
       open = group ? { group, version: model.getAlternativeVersionId() } : null;
     },
-    undo: () => void model.undo(),
-    redo: () => void model.redo(),
+    undo: () => void (model.isDisposed() || model.undo()),
+    redo: () => void (model.isDisposed() || model.redo()),
     onChange(listener) {
       const subscription = model.onDidChangeContent(listener);
       return () => subscription.dispose();
     },
-    dispose: () => model.dispose(),
+    dispose() {
+      if (model.isDisposed()) return;
+      buffer.getText();
+      last = model.getAlternativeVersionId();
+      model.dispose();
+    },
   };
   models.set(buffer, model);
   return buffer;

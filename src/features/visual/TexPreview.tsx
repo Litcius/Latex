@@ -70,7 +70,7 @@ async function drain(): Promise<void> {
   }
 }
 
-function enqueue(slot: string, job: () => Promise<void>): void {
+export function enqueue(slot: string, job: () => Promise<void>): void {
   // the one under way is out of date: the backend stops it when the newer one arrives
   if (running === slot) void job();
   else {
@@ -106,7 +106,7 @@ function useProjectChanges(): string {
 }
 
 /** The file being edited, if it is a document of its own: its preamble then counts. */
-function useOwnDocument(): string | null {
+export function useOwnDocument(): string | null {
   const source = useContext(SourceContext);
   const path = useDocuments((s) => s.docs.find((d) => d.id === s.activeId)?.path ?? null);
   return /^[^%\n]*\\documentclass/m.test(source) ? path : null;

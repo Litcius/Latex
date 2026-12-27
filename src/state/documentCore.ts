@@ -60,19 +60,26 @@ export function onDocumentSaved(listener: SavedListener): () => void {
   return () => savedListeners.delete(listener);
 }
 
+/**
+ * Views read buffers while they draw and while they unmount. So the store first drops a
+ * document, React redraws (in a microtask), and only a later task disposes its buffer.
+ */
+function retire(retired: readonly Entry[]): void {
+  for (const e of retired) e.off();
+  if (retired.length) setTimeout(() => retired.forEach((e) => e.buffer.dispose()));
+}
+
 /** Drops every document without saving and binds the store to a project. */
 export function resetDocuments(id: string): void {
   autosave.clear();
   recoveryTimer.clear();
   tickTimer.clear();
-  for (const e of entries.values()) {
-    e.off();
-    e.buffer.dispose();
-  }
+  const retired = [...entries.values()];
   entries.clear();
   opening.clear();
   projectId = id;
   useDocuments.setState({ docs: [], activeId: null, closed: [], recovery: [] });
+  retire(retired);
 }
 
 export const getDoc = (id: number | null): Doc | undefined => useDocuments.getState().docs.find((d) => d.id === id);
@@ -353,8 +360,7 @@ export function closeDocument(id: number): void {
     const activeId = s.activeId === id ? (docs[Math.min(index, docs.length - 1)]?.id ?? null) : s.activeId;
     return { docs, activeId, closed: [...s.closed.filter((p) => p !== doc.path), doc.path].slice(-20) };
   });
-  entry?.off();
-  entry?.buffer.dispose();
+  if (entry) retire([entry]);
 }
 
 export async function discardAndClose(id: number): Promise<void> {

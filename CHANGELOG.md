@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.3-beta.1
+
+### Added
+
+- Visual mode draws `\chemfig` and `\ce` inside a sentence, on the line of the text.
+
+### Fixed
+
+- Going back to the start screen with the Visual editor open left a blank window.
+- A screen that cannot be drawn now says so, saves unsaved text and offers the way
+  back to the start screen, instead of leaving the window blank.
+- Visual mode showed `\maketitle` again under the title it draws; that command and
+  others like `\newpage` no longer appear as code at the start of a paragraph.
+- The rows of `align` and its relatives are table rows: a row cannot come apart,
+  on screen or for a screen reader, and relations have the space TeX gives them.
+- A compile that finishes after its project was closed no longer reports into the
+  next one.
+
 ## 0.2.2-beta.1
 
 ### Fixed

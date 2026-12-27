@@ -11,6 +11,7 @@ import { useUi } from '../state/ui';
 import { QuestionHost, Toasts } from '../ui/Overlays';
 import { useTheme } from '../ui/theme';
 import { language, t } from '../i18n';
+import { ErrorBoundary } from './ErrorBoundary';
 import { UpdateNotice } from '../update';
 
 // The editor and the PDF viewer are large; the welcome screen does without them.
@@ -75,6 +76,14 @@ function useLanguage(): void {
 }
 
 export function App() {
+  return (
+    <ErrorBoundary>
+      <Screen />
+    </ErrorBoundary>
+  );
+}
+
+function Screen() {
   useLanguage();
   useTheme();
   useShortcuts();
@@ -83,9 +92,11 @@ export function App() {
     <>
       <UpdateNotice />
       {hasProject ? (
-        <Suspense fallback={<p className="empty" role="status">{t('Opening the project…')}</p>}>
-          <ProjectView />
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense fallback={<p className="empty" role="status">{t('Opening the project…')}</p>}>
+            <ProjectView />
+          </Suspense>
+        </ErrorBoundary>
       ) : <Welcome />}
       <Dialogs />
       <QuestionHost />

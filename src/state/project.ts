@@ -69,12 +69,16 @@ export async function openProject(load: () => Promise<ProjectInfo>): Promise<boo
     resetDocuments(info.id);
     resetBuild(info.id);
     useProject.setState({ info, tree: null });
+    // closed again while it was still loading: nothing more to show
+    const gone = () => projectId() !== info.id;
     // The project is on screen from here on; the dialog that asked for it would take its clicks.
     const { dialog, openDialog } = useUi.getState();
     if (dialog === 'newProject' || dialog === 'importZip') openDialog(null);
     await refreshTree();
+    if (gone()) return true;
     const main = info.config.rootDocument ?? info.rootCandidates[0];
     if (main) await openDocument(main).catch((e: unknown) => fail(t('Cannot open {path}', { path: main }), e));
+    if (gone()) return true;
     await loadRecovery();
     await loadPdf();
     return true;
@@ -87,15 +91,22 @@ export async function openProject(load: () => Promise<ProjectInfo>): Promise<boo
 }
 
 export async function closeProject(): Promise<boolean> {
-  const { info } = useProject.getState();
-  if (!info) return true;
+  if (!useProject.getState().info) return true;
   if (!(await ensureFlushed())) return false;
+  await leaveProject();
+  return true;
+}
+
+/** Leaves the project without saving: only after `ensureFlushed` or `flushAll`. */
+export async function leaveProject(): Promise<void> {
+  const { info } = useProject.getState();
+  if (!info) return;
+  // the views go first; see `retire` in documentCore
+  useProject.setState({ info: null, tree: null });
   resetDocuments('');
   resetBuild('');
-  useProject.setState({ info: null, tree: null });
   await backend().call('projectClose', { projectId: info.id }).catch(() => undefined);
   await loadRecents();
-  return true;
 }
 
 export async function setConfig(patch: Partial<BuildConfig>): Promise<boolean> {

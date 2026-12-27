@@ -346,7 +346,7 @@ export function splitParagraph(source: string, at: number): TextEdit {
 
 /** Joins a paragraph to the one before it. */
 export function joinParagraphs(source: string, previous: Block, block: Block): TextEdit[] {
-  if (previous.kind !== 'paragraph' || block.kind !== 'paragraph') return [];
+  if (previous.kind !== 'paragraph' || block.kind !== 'paragraph' || previous.meta.command || block.meta.command) return [];
   const between = source.slice(previous.contentTo, block.contentFrom);
   // a comment in between would swallow the joined text or be lost
   if (between.includes('%')) return [];
