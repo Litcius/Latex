@@ -7,8 +7,12 @@ test('closes environments, finds definitions and references, and formats', async
 
   await goToLine(page, eqref);
   await page.keyboard.press('Home');
+  // the arrows count from here, so the caret has to have arrived
+  await expect(page.locator('.status-bar')).toContainText(`Ln ${eqref}, Col 1`);
+  await page.waitForTimeout(200);
   const column = lines[eqref - 1]!.indexOf('eq:model') + 2;
   for (let i = 0; i < column; i++) await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.status-bar')).toContainText(`Ln ${eqref}, Col ${column + 1}`);
   const label = lines.findIndex((l) => l.includes('\\label{eq:model}')) + 1;
   // on a slow machine the project may still be being indexed at the first press
   await expect(async () => {
