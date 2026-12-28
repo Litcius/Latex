@@ -127,6 +127,7 @@ export function ImportWizard({ update, onClose }: { update?: string; onClose: ()
   const missingCell = (cell: string | null) => (cell === null ? <span className="grid-missing">{t('missing')}</span> : cell === '' ? <span className="grid-empty">{t('empty text')}</span> : cell);
   return (
     <Dialog
+      name="analysis-import"
       size="large" title={update ? t('Import a new version of {name}', { name: update }) : t('Import data')} onClose={onClose}
       footer={(
         <>

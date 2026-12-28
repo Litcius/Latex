@@ -91,6 +91,7 @@ export function PublishDialog({ datasetId, model, quantities, initial, onClose }
   const replaces = preview?.some((f) => f.exists);
   return (
     <Dialog
+      name="analysis-publish"
       size="large" title={t('Publish results')} onClose={onClose}
       footer={(
         <>

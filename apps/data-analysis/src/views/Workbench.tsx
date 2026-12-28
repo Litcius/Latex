@@ -57,7 +57,7 @@ function RegenerationReport() {
   if (!result || (!result.failed.length && !result.skipped.length)) return null;
   const close = () => useApp.setState({ regenerated: null });
   return (
-    <Dialog title={t('Not everything was regenerated')} onClose={close} footer={<Button tone="primary" onClick={close}>{t('Close')}</Button>}>
+    <Dialog name="analysis-regenerated" title={t('Not everything was regenerated')} onClose={close} footer={<Button tone="primary" onClick={close}>{t('Close')}</Button>}>
       <p>{t('{count} artifacts were regenerated.', { count: result.regenerated.length })}</p>
       {result.failed.map((f) => (
         <Notice key={f.artifactId} tone="error">

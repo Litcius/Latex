@@ -8,6 +8,11 @@
   that an automated tester can read; see `docs/qa-interface.ko.md`.
 - The main controls have element ids that do not depend on the language.
 
+### Fixed
+
+- The Supporting Information could be compiled while it was still being written,
+  which stopped with "Results are being published".
+
 ## 0.2.3-beta.1
 
 ### Added

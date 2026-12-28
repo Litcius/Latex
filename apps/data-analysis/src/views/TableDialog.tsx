@@ -64,6 +64,7 @@ export function TableDialog({ datasetId, content, initial, onClose }: {
 
   return (
     <Dialog
+      name="analysis-table"
       size="large" title={t('Publish a table')} onClose={onClose}
       footer={(
         <>

@@ -103,8 +103,8 @@ export function SiDialog() {
       footer={(
         <>
           <Button id="dialog-si-cancel" onClick={close}>{t('Close')}</Button>
-          {path && <Button onClick={() => open(path)}>{t('Open document')}</Button>}
-          {path && !inSubfolder && <Button onClick={() => build(path)}>{t('Compile it')}</Button>}
+          {path && <Button disabled={busy} onClick={() => open(path)}>{t('Open document')}</Button>}
+          {path && !inSubfolder && <Button disabled={busy} onClick={() => build(path)}>{t('Compile it')}</Button>}
           <Button id="dialog-si-preview" disabled={!plan || busy || readOnly} onClick={() => void look()}>{t('Preview')}</Button>
           <Button id="dialog-si-ok" tone="primary" disabled={!plan || busy || readOnly} onClick={() => void generate()}>{t('Generate')}</Button>
         </>

@@ -22,6 +22,7 @@ function FolderDialog({ create, onClose }: { create: boolean; onClose: () => voi
   };
   return (
     <Dialog
+      name="analysis-workspace"
       title={title} onClose={onClose}
       footer={(
         <>
