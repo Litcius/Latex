@@ -14,13 +14,13 @@ function Conflict({ doc }: { doc: Doc }) {
   const [merged, setMerged] = useState(mine);
   const edited = merged !== mine;
   return (
-    <Dialog
+    <Dialog name="conflict"
       title={t('{path} changed on disk', { path: doc.path })} size="large"
       footer={(
         <>
-          <Button onClick={() => void resolveConflict(doc.id, 'disk')}>{t('Take the disk version')}</Button>
-          <Button disabled={edited} onClick={() => void resolveConflict(doc.id, 'mine')}>{t('Keep my version')}</Button>
-          <Button tone="primary" disabled={!edited} onClick={() => void resolveConflict(doc.id, 'merged', merged)}>
+          <Button id="dialog-conflict-disk" onClick={() => void resolveConflict(doc.id, 'disk')}>{t('Take the disk version')}</Button>
+          <Button id="dialog-conflict-mine" disabled={edited} onClick={() => void resolveConflict(doc.id, 'mine')}>{t('Keep my version')}</Button>
+          <Button id="dialog-conflict-ok" tone="primary" disabled={!edited} onClick={() => void resolveConflict(doc.id, 'merged', merged)}>
             {t('Save the edited version')}
           </Button>
         </>
@@ -48,12 +48,12 @@ function Recovery({ entry }: { entry: RecoveryEntry }) {
     };
   }, [entry]);
   return (
-    <Dialog
+    <Dialog name="recovery"
       title={t('Unsaved changes found in {path}', { path: entry.path })} size="large"
       footer={(
         <>
-          <Button tone="danger" onClick={() => void resolveRecovery(entry, 'discard')}>{t('Discard recovered text')}</Button>
-          <Button tone="primary" onClick={() => void resolveRecovery(entry, 'restore')}>{t('Restore recovered text')}</Button>
+          <Button id="dialog-recovery-discard" tone="danger" onClick={() => void resolveRecovery(entry, 'discard')}>{t('Discard recovered text')}</Button>
+          <Button id="dialog-recovery-ok" tone="primary" onClick={() => void resolveRecovery(entry, 'restore')}>{t('Restore recovered text')}</Button>
         </>
       )}
     >

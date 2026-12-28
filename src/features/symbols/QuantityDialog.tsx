@@ -28,12 +28,12 @@ export function QuantityDialog({ onClose }: { onClose: () => void }) {
   const latex = quantity(number, unitCommands(parts));
 
   return (
-    <Dialog
+    <Dialog name="quantity"
       title={t('Insert quantity or unit')} onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose}>{t('Cancel')}</Button>
-          <Button
+          <Button id="dialog-quantity-cancel" onClick={onClose}>{t('Cancel')}</Button>
+          <Button id="dialog-quantity-ok"
             tone="primary" disabled={!valid || !parts.length}
             onClick={() => void insertLatex(latex, ['siunitx']).then((ok) => ok && onClose())}
           >

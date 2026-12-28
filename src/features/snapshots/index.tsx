@@ -47,7 +47,7 @@ function Compare({ snapshot, onClose }: { snapshot: Snapshot; onClose: () => voi
   }, [snapshot.id, path]);
 
   return (
-    <Dialog title={t('Compare with “{name}”', { name: describe(snapshot) })} size="large" onClose={onClose}>
+    <Dialog name="snapshot-compare" title={t('Compare with “{name}”', { name: describe(snapshot) })} size="large" onClose={onClose}>
       <label className="field">
         <span>{t('File in snapshot')}</span>
         <select value={path} onChange={(e) => setPath(e.target.value)}>

@@ -1,7 +1,7 @@
 import { type Backend, BackendError, toBackendError } from './backend';
 import type { Dialogs } from './dialogs';
 import type { Update } from '../update/store';
-import type { Platform } from './platform';
+import { pageQa, type Platform } from './platform';
 import type { EventName, Events, OpArgs, OpName, OpResult } from './types';
 
 /** Talks to crates/devserver. Only reachable in builds made with VITE_LITCIUS_HTTP=1. */
@@ -48,6 +48,7 @@ export function createHttpPlatform(url: string, token: string, dialogs: Dialogs)
     backend: server,
     checkUpdate: () => server.call('updateCheck' as OpName, {} as never) as unknown as Promise<Update | null>,
     dialogs,
+    qa: pageQa,
     onCloseRequested: (handler) => browserCloseGuard(handler),
     openExternal: (href) => void window.open(href, '_blank', 'noopener,noreferrer'),
   };

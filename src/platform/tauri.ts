@@ -40,6 +40,10 @@ export function createTauriPlatform(): Platform {
     },
     checkUpdate,
     installUpdate,
+    qa: {
+      write: (status) => invoke<void>('qa_write', { status }),
+      clear: () => invoke<void>('qa_clear'),
+    },
     onCloseRequested(handler) {
       const pending = getCurrentWindow().onCloseRequested(async (event) => {
         if (!(await handler())) event.preventDefault();

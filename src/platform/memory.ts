@@ -2,7 +2,7 @@ import { base64ToBytes, bytesToBase64 } from '../lib/base64';
 import { basename, dirname, isWithin, joinPath, remapPath } from '../lib/paths';
 import { type Backend, BackendError } from './backend';
 import { type GithubHandlers, MemoryGithub } from './memoryGithub';
-import type { Platform } from './platform';
+import { pageQa, type Platform } from './platform';
 import { memoryImpact, memoryPublication, memorySi, type MemoryImpact } from './memoryImpact';
 import { memoryZotero, type MemoryZotero } from './memoryZotero';
 import { memoryResearch, type MemoryResearch } from './memoryResearch';
@@ -227,6 +227,7 @@ export class MemoryBackend implements Backend {
 export function createMemoryPlatform(backend = new MemoryBackend()): Platform {
   return {
     kind: 'memory',
+    qa: pageQa,
     backend,
     dialogs: {
       pickDirectory: async () => '/mem',

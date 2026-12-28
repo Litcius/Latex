@@ -37,13 +37,13 @@ export function RenameDialog({ citationKey, onClose }: { citationKey: string; on
   });
 
   return (
-    <Dialog
+    <Dialog name="rename-citation"
       title={t('Rename {name}', { name: citationKey })} onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose}>{t('Cancel')}</Button>
-          <Button onClick={look} disabled={next === citationKey}>{t('Preview changes')}</Button>
-          <Button tone="primary" disabled={!plan?.length} onClick={apply}>{t('Rename everywhere')}</Button>
+          <Button id="dialog-rename-citation-cancel" onClick={onClose}>{t('Cancel')}</Button>
+          <Button id="dialog-rename-citation-preview" onClick={look} disabled={next === citationKey}>{t('Preview changes')}</Button>
+          <Button id="dialog-rename-citation-ok" tone="primary" disabled={!plan?.length} onClick={apply}>{t('Rename everywhere')}</Button>
         </>
       )}
     >

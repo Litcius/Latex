@@ -149,6 +149,8 @@ pub struct BuildResult {
     pub diagnostics: Vec<Diagnostic>,
     pub log: String,
     pub command: String,
+    /// The PDF a successful compile wrote, as an absolute path.
+    pub pdf_path: Option<String>,
     /// What the kept PDF was built from, if that was not the main document.
     pub document: Option<String>,
 }

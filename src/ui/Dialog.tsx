@@ -4,7 +4,9 @@ import { t } from '../i18n';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Dialog({ title, onClose, children, footer, size = 'medium', className = '' }: {
+export function Dialog({ name, title, onClose, children, footer, size = 'medium', className = '' }: {
+  /** Stable name: the element ids are `dialog-<name>`, `-ok`, `-cancel` and `-close`. */
+  name: string;
   title: string;
   /** Omit for dialogs that require an explicit decision. */
   onClose?: () => void;
@@ -49,12 +51,12 @@ export function Dialog({ title, onClose, children, footer, size = 'medium', clas
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div
-        ref={ref} className={`dialog dialog-${size} ${className}`} role="dialog" aria-modal="true"
+        ref={ref} id={`dialog-${name}`} className={`dialog dialog-${size} ${className}`} role="dialog" aria-modal="true"
         aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}
       >
         <div className="dialog-header">
           <h2 id={titleId}>{title}</h2>
-          {onClose && <IconButton icon="close" label={t('Close dialog')} onClick={onClose} />}
+          {onClose && <IconButton id={`dialog-${name}-close`} icon="close" label={t('Close dialog')} onClick={onClose} />}
         </div>
         <div className="dialog-body">{children}</div>
         {footer && <div className="dialog-footer">{footer}</div>}

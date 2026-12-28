@@ -79,6 +79,7 @@ pub fn cancelled(build_id: String, keep_dir: &Path) -> BuildResult {
         diagnostics: Vec::new(),
         log: String::new(),
         command: String::new(),
+        pdf_path: None,
         document: None,
     }
 }
@@ -868,6 +869,13 @@ fn run_once(req: &BuildRequest) -> Result<BuildResult> {
         diagnostics,
         log,
         command: runner.commands.join("\n"),
+        // collected component by component: one kind of separator on Windows
+        pdf_path: (status == BuildStatus::Success).then(|| {
+            pdf.components()
+                .collect::<PathBuf>()
+                .to_string_lossy()
+                .into_owned()
+        }),
         document: None,
     })
 }

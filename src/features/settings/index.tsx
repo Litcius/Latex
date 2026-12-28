@@ -12,15 +12,15 @@ import { t, msg, type MessageKey } from '../../i18n';
 const close = () => useUi.getState().openDialog(null);
 
 /** Commits only values in range, so a number can be typed digit by digit. */
-function NumberField({ label, value, min, max, step, disabled, onCommit }: {
-  label: string; value: number; min: number; max: number; step?: number; disabled?: boolean; onCommit: (n: number) => void;
+function NumberField({ id, label, value, min, max, step, disabled, onCommit }: {
+  id: string; label: string; value: number; min: number; max: number; step?: number; disabled?: boolean; onCommit: (n: number) => void;
 }) {
   const [text, setText] = useState(String(value));
   return (
     <label className="field">
       <span>{label}</span>
       <input
-        type="number" min={min} max={max} step={step} disabled={disabled} value={text}
+        id={id} type="number" min={min} max={max} step={step} disabled={disabled} value={text}
         onChange={(e) => {
           setText(e.target.value);
           const n = Number(e.target.value);
@@ -31,6 +31,8 @@ function NumberField({ label, value, min, max, step, disabled, onCommit }: {
     </label>
   );
 }
+
+const kebab = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 const checks: { key: 'wordWrap' | 'minimap' | 'lineNumbers' | 'autosave' | 'graphicPreviews'; label: MessageKey }[] = [
   { key: 'wordWrap', label: msg('Wrap long lines') },
@@ -43,19 +45,19 @@ const checks: { key: 'wordWrap' | 'minimap' | 'lineNumbers' | 'autosave' | 'grap
 export function SettingsDialog() {
   const settings = useSettings();
   return (
-    <Dialog
+    <Dialog name="settings"
       title={t('Settings')} size="small" onClose={close}
       footer={(
         <>
-          <Button onClick={() => useUi.getState().openDialog('shortcuts')}>{t('Keyboard shortcuts')}</Button>
+          <Button id="dialog-settings-shortcuts" onClick={() => useUi.getState().openDialog('shortcuts')}>{t('Keyboard shortcuts')}</Button>
           <span className="toolbar-spacer" />
-          <Button tone="primary" onClick={close}>{t('Done')}</Button>
+          <Button id="dialog-settings-ok" tone="primary" onClick={close}>{t('Done')}</Button>
         </>
       )}
     >
       <label className="field">
         <span>{t('Theme')}</span>
-        <select value={settings.theme} onChange={(e) => settings.update({ theme: e.target.value as ThemePreference })}>
+        <select id="settings-theme" value={settings.theme} onChange={(e) => settings.update({ theme: e.target.value as ThemePreference })}>
           <option value="system">{t('Follow system')}</option>
           <option value="light">{t('Light')}</option>
           <option value="dark">{t('Dark')}</option>
@@ -63,21 +65,26 @@ export function SettingsDialog() {
       </label>
       <label className="field">
         <span>{t('Language')}</span>
-        <select value={settings.language} onChange={(e) => settings.update({ language: e.target.value as LanguagePreference })}>
+        <select id="settings-language" value={settings.language} onChange={(e) => settings.update({ language: e.target.value as LanguagePreference })}>
           <option value="system">{t('Follow system')}</option>
           <option value="en" lang="en">English</option>
           <option value="ko" lang="ko">한국어</option>
         </select>
       </label>
-      <NumberField label={t('Editor font size')} min={9} max={32} value={settings.fontSize} onCommit={(fontSize) => settings.update({ fontSize })} />
+      <NumberField id="settings-font-size" label={t('Editor font size')} min={9} max={32} value={settings.fontSize} onCommit={(fontSize) => settings.update({ fontSize })} />
       {checks.map((c) => (
         <label key={c.key} className="check">
-          <input type="checkbox" checked={settings[c.key]} onChange={(e) => settings.update({ [c.key]: e.target.checked })} />
+          <input id={`settings-${kebab(c.key)}`} type="checkbox" checked={settings[c.key]} onChange={(e) => settings.update({ [c.key]: e.target.checked })} />
           {t(c.label)}
         </label>
       ))}
+      <label className="check">
+        <input id="settings-qa-mode" type="checkbox" checked={settings.qaMode} aria-describedby="settings-qa-hint" onChange={(e) => settings.update({ qaMode: e.target.checked })} />
+        {t('QA mode')}
+      </label>
+      <p id="settings-qa-hint" className="hint">{t('Lets a tester program on this computer read the project path, file names and parts of the document from a file.')}</p>
       <NumberField
-        label={t('Autosave delay (milliseconds)')} min={200} max={60000} step={100} disabled={!settings.autosave}
+        id="settings-autosave-delay-ms" label={t('Autosave delay (milliseconds)')} min={200} max={60000} step={100} disabled={!settings.autosave}
         value={settings.autosaveDelayMs} onCommit={(autosaveDelayMs) => settings.update({ autosaveDelayMs })}
       />
       <UpdateSettings />
@@ -108,13 +115,13 @@ export function ShortcutsDialog() {
   };
 
   return (
-    <Dialog
+    <Dialog name="shortcuts"
       title={t('Keyboard shortcuts')} onClose={close}
       footer={(
         <>
-          <Button onClick={() => (update({ keybindings: {} }), setProblem(''))}>{t('Reset all')}</Button>
+          <Button id="dialog-shortcuts-reset" onClick={() => (update({ keybindings: {} }), setProblem(''))}>{t('Reset all')}</Button>
           <span className="toolbar-spacer" />
-          <Button tone="primary" onClick={close}>{t('Done')}</Button>
+          <Button id="dialog-shortcuts-ok" tone="primary" onClick={close}>{t('Done')}</Button>
         </>
       )}
     >

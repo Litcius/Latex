@@ -50,12 +50,12 @@ function Form() {
     setBusy(false);
   };
   return (
-    <Dialog
+    <Dialog name="link-claim"
       title={relinking ? t('Restore the link') : t('Link to evidence')} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>{t('Cancel')}</Button>
-          <Button tone="primary" disabled={busy || (!relinking && !evidence.length)} onClick={() => void save()}>{relinking ? t('Restore the link') : t('Link')}</Button>
+          <Button id="dialog-link-claim-cancel" onClick={close}>{t('Cancel')}</Button>
+          <Button id="dialog-link-claim-ok" tone="primary" disabled={busy || (!relinking && !evidence.length)} onClick={() => void save()}>{relinking ? t('Restore the link') : t('Link')}</Button>
         </>
       )}
     >

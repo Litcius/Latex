@@ -3,7 +3,7 @@
 [한국어](README.ko.md) · [Install](install.md) · [README](../../README.md) · [Data Analysis guide](data-analysis.md)
 
 For researchers who write papers in LaTeX and have not used the application
-before. It follows the order of the work. Written for 0.2.3-beta.1.
+before. It follows the order of the work. Written for 0.2.4-beta.1.
 
 Your project is an ordinary folder of LaTeX files on your computer. No account or
 network is needed. This is an early version: **work on a copy of an important

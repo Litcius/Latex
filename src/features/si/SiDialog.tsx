@@ -98,15 +98,15 @@ export function SiDialog() {
   const path = report?.exists ? report.projectPath : null;
 
   return (
-    <Dialog
+    <Dialog name="si"
       size="large" title={t('Supporting Information')} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>{t('Close')}</Button>
+          <Button id="dialog-si-cancel" onClick={close}>{t('Close')}</Button>
           {path && <Button onClick={() => open(path)}>{t('Open document')}</Button>}
           {path && !inSubfolder && <Button onClick={() => build(path)}>{t('Compile it')}</Button>}
-          <Button disabled={!plan || busy || readOnly} onClick={() => void look()}>{t('Preview')}</Button>
-          <Button tone="primary" disabled={!plan || busy || readOnly} onClick={() => void generate()}>{t('Generate')}</Button>
+          <Button id="dialog-si-preview" disabled={!plan || busy || readOnly} onClick={() => void look()}>{t('Preview')}</Button>
+          <Button id="dialog-si-ok" tone="primary" disabled={!plan || busy || readOnly} onClick={() => void generate()}>{t('Generate')}</Button>
         </>
       )}
     >

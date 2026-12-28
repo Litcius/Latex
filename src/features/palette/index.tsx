@@ -15,7 +15,7 @@ export function CommandPalette() {
   const items = commandList
     .filter((c) => c.id !== 'go.palette' && c.enabled?.() !== false)
     .map((c) => ({ id: c.id, label: `${t(c.category)}: ${t(c.title)}`, search: `${c.category} ${c.title}`, detail: labelFor(c), run: c.run }));
-  return <Picker title={t('Command palette')} placeholder={t('Type a command')} items={items} onClose={close} />;
+  return <Picker name="palette" title={t('Command palette')} placeholder={t('Type a command')} items={items} onClose={close} />;
 }
 
 export function QuickOpen() {
@@ -27,5 +27,5 @@ export function QuickOpen() {
     run: () => void openDocument(path).catch((e: unknown) =>
       useUi.getState().notify(t('Cannot open {path}: {error}', { path, error: errorMessage(e) }), 'error')),
   }));
-  return <Picker title={t('Open file')} placeholder={t('File name')} items={items} onClose={close} />;
+  return <Picker name="quick-open" title={t('Open file')} placeholder={t('File name')} items={items} onClose={close} />;
 }

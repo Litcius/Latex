@@ -201,4 +201,7 @@ export const app = {
   'Copy error text': '오류 내용 복사',
   'Copied': '복사했습니다',
   'Error text': '오류 내용',
+  'QA mode': 'QA 모드',
+  'Lets a tester program on this computer read the project path, file names and parts of the document from a file.': '이 컴퓨터의 테스트 프로그램이 파일을 통해 프로젝트 경로, 파일 이름, 문서 일부를 읽을 수 있게 합니다.',
+  'QA mode is on: a file on this computer describes what the app shows.': 'QA 모드가 켜져 있습니다. 앱 화면의 상태를 이 컴퓨터의 파일에 기록합니다.',
 };

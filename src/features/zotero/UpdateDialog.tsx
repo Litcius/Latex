@@ -45,12 +45,12 @@ export function ZoteroUpdateDialog() {
   const differing = update?.changes.filter((c) => c.status !== 'current') ?? [];
 
   return (
-    <Dialog
+    <Dialog name="zotero-update"
       size="large" title={t('Update from Zotero')} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>{t('Close')}</Button>
-          <Button tone="primary" disabled={!update || chosen.size === 0} onClick={() => void apply()}>{t('Replace chosen entries')}</Button>
+          <Button id="dialog-zotero-update-cancel" onClick={close}>{t('Close')}</Button>
+          <Button id="dialog-zotero-update-ok" tone="primary" disabled={!update || chosen.size === 0} onClick={() => void apply()}>{t('Replace chosen entries')}</Button>
         </>
       )}
     >

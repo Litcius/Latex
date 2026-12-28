@@ -11,6 +11,7 @@ import { Button } from '../../ui/controls';
 import { loadPdfDocument } from '../pdf';
 import { SourceContext, useApi } from './api';
 import { builderReads, diagramSnippet, pictureSnippet } from './graphics';
+import { type Drawn, useRenderReport } from './renderReport';
 
 export const snippetOf = (text: string): string | null => pictureSnippet(text) ?? diagramSnippet(text);
 
@@ -121,9 +122,15 @@ function usePreview(snippet: string, place: string, visible: boolean) {
   const [state, setState] = useState<State>(() => ({ kind: shown.has(slot) ? 'ready' : 'rendering' }));
   const latest = useRef(0);
   const last = useRef<string | null>(null);
+  /** queued or running, also while an old picture stays */
+  const busy = useRef(false);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      busy.current = false;
+      return;
+    }
+    busy.current = true;
     const request = ++latest.current;
     const current = () => latest.current === request;
     const run = async (retries = 3): Promise<void> => {
@@ -134,6 +141,7 @@ function usePreview(snippet: string, place: string, visible: boolean) {
         remember(pages, page.rev, next);
         if (!current()) return;
         remember(shown, slot, next);
+        busy.current = false;
         setImage(next);
         setState({ kind: 'ready' });
       } catch (e) {
@@ -142,6 +150,7 @@ function usePreview(snippet: string, place: string, visible: boolean) {
         const detail = toBackendError(e).detail as { reason?: string; hint?: string | null } | undefined;
         // a build started: the backend answers again once it is over
         if (code === 'cancelled' && retries > 0) return run(retries - 1);
+        busy.current = false;
         shown.delete(slot);
         setImage(null);
         if (code === 'toolMissing' || code === 'notTrusted' || detail?.reason === 'engine') {
@@ -161,10 +170,20 @@ function usePreview(snippet: string, place: string, visible: boolean) {
     return () => window.clearTimeout(timer);
   }, [snippet, slot, own, visible, changes]);
 
-  return { image, state };
+  return { image, state, busy };
 }
 
-function Picture({ snippet, slot, what, source, edit, builder, fallback, children }: PreviewProps & { snippet: string }) {
+/** How the preview of a picture stands, for the QA status; null before anything was asked for. */
+function drawn(kind: Drawn['kind'], source: string, state: State, busy: boolean, visible: boolean): Drawn | null {
+  if (busy) return { kind, source, state: 'pending', reason: null };
+  if (state.kind === 'ready') return { kind, source, state: 'rendered', reason: null };
+  if (state.kind === 'unavailable') return { kind, source, state: 'source', reason: state.trust ? 'untrusted' : 'noTex' };
+  if (state.kind === 'failed') return { kind, source, state: 'source', reason: 'failed', message: state.message };
+  // not yet near the view, so not asked for
+  return visible ? { kind, source, state: 'pending', reason: null } : null;
+}
+
+function Picture({ snippet, text, from, kind, slot, what, source, edit, builder, fallback, children }: PreviewProps & { snippet: string; text: string }) {
   const [ref, visible] = useOnScreen();
   const [built, setBuilt] = useState(false);
   const drawing = builder ? source : null;
@@ -173,7 +192,8 @@ function Picture({ snippet, slot, what, source, edit, builder, fallback, childre
     if (drawing !== null) void builderReads(drawing).then((ok) => live && setBuilt(ok));
     return () => { live = false; };
   }, [drawing]);
-  const { image, state } = usePreview(snippet, slot, visible);
+  const { image, state, busy } = usePreview(snippet, slot, visible);
+  useRenderReport(from, () => drawn(kind ?? 'picture', text, state, busy.current, visible));
   if (state.kind === 'unavailable') {
     return (
       <div ref={ref}>
@@ -215,6 +235,10 @@ function Picture({ snippet, slot, what, source, edit, builder, fallback, childre
 export const PICTURE = { figure: msg('a figure'), diagram: msg('a diagram') };
 
 interface PreviewProps {
+  /** where the text starts in the source */
+  from: number;
+  /** how the QA status counts it */
+  kind?: 'picture' | 'equation';
   slot: string;
   what: string;
   /** shown folded under the picture; null where the source is already on screen */
@@ -231,13 +255,14 @@ interface PreviewProps {
 /** The picture `text` is made of, or `fallback` when there is none or previews are off. */
 export function TexPreview({ text, ...props }: PreviewProps & { text: string }) {
   const on = useSettings((s) => s.graphicPreviews);
-  const snippet = on ? snippetOf(text) : null;
-  return snippet === null ? <>{props.fallback}</> : <Picture {...props} snippet={snippet} />;
+  const snippet = snippetOf(text);
+  useRenderReport(props.from, () => (snippet !== null && !on ? { kind: props.kind ?? 'picture', source: text, state: 'source', reason: 'disabled' } : null));
+  return snippet === null || !on ? <>{props.fallback}</> : <Picture {...props} text={text} snippet={snippet} />;
 }
 
 /** `TexPreview` for a whole block, with its source editor one press away. */
 export function BlockPreview({ from, to, ...props }: { from: number; to: number; slot: string; what?: string; fallback: ReactNode; children?: ReactNode }) {
   const api = useApi();
   const text = useContext(SourceContext).slice(from, to);
-  return <TexPreview {...props} what={props.what ?? PICTURE.diagram} text={text} source={text} edit={() => api.editSource(from)} />;
+  return <TexPreview {...props} from={from} what={props.what ?? PICTURE.diagram} text={text} source={text} edit={() => api.editSource(from)} />;
 }

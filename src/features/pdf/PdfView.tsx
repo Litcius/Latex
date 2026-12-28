@@ -26,7 +26,9 @@ function OutlineList({ nodes, go }: { nodes: OutlineNode[]; go: (dest: unknown) 
   );
 }
 
-export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProvenance, actions, overlay, reveal }: {
+export function PdfView({ ids, data, highlight, highlightNonce = 0, onInverse, onProvenance, actions, overlay, reveal }: {
+  /** prefix of the element ids of the controls; only the preview pane has them */
+  ids?: string;
   data: Uint8Array<ArrayBuffer>;
   highlight?: SyncRect[];
   highlightNonce?: number;
@@ -161,12 +163,12 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProv
   return (
     <div className="pdf-view">
       <div className="pane-toolbar" role="toolbar" aria-label={t('PDF controls')}>
-        <IconButton
+        <IconButton id={ids && `${ids}-outline`}
           icon="outline" label={t('PDF outline')} pressed={showOutline} disabled={!pdf?.outline.length}
           onClick={() => setShowOutline((v) => !v)}
         />
-        <IconButton icon="chevronUp" label={t('Previous page')} disabled={current <= 1} onClick={() => scrollTo(current - 1)} />
-        <IconButton icon="chevronDown" label={t('Next page')} disabled={current >= count} onClick={() => scrollTo(current + 1)} />
+        <IconButton id={ids && `${ids}-prev-page`} icon="chevronUp" label={t('Previous page')} disabled={current <= 1} onClick={() => scrollTo(current - 1)} />
+        <IconButton id={ids && `${ids}-next-page`} icon="chevronDown" label={t('Next page')} disabled={current >= count} onClick={() => scrollTo(current + 1)} />
         <form
           className="page-box"
           onSubmit={(e) => {
@@ -176,21 +178,21 @@ export function PdfView({ data, highlight, highlightNonce = 0, onInverse, onProv
             setPageInput(null);
           }}
         >
-          <input
+          <input id={ids && `${ids}-page-input`}
             aria-label={t('Page number')} inputMode="numeric" value={pageInput ?? String(current)}
             onChange={(e) => setPageInput(e.target.value)} onBlur={() => setPageInput(null)}
           />
           <span>/ {count}</span>
         </form>
         <span className="toolbar-gap" />
-        <IconButton icon="zoomOut" label={t('Zoom out')} onClick={() => zoomBy(-1)} />
+        <IconButton id={ids && `${ids}-zoom-out`} icon="zoomOut" label={t('Zoom out')} onClick={() => zoomBy(-1)} />
         <span className="zoom-value">{Math.round((scale / ACTUAL) * 100)}%</span>
-        <IconButton icon="zoomIn" label={t('Zoom in')} onClick={() => zoomBy(1)} />
-        <IconButton icon="fitWidth" label={t('Fit width')} pressed={zoom === 'width'} onClick={() => setZoom('width')} />
-        <IconButton icon="fitPage" label={t('Fit page')} pressed={zoom === 'page'} onClick={() => setZoom('page')} />
+        <IconButton id={ids && `${ids}-zoom-in`} icon="zoomIn" label={t('Zoom in')} onClick={() => zoomBy(1)} />
+        <IconButton id={ids && `${ids}-fit-width`} icon="fitWidth" label={t('Fit width')} pressed={zoom === 'width'} onClick={() => setZoom('width')} />
+        <IconButton id={ids && `${ids}-fit-page`} icon="fitPage" label={t('Fit page')} pressed={zoom === 'page'} onClick={() => setZoom('page')} />
         <span className="toolbar-gap" />
         <div className="pdf-search">
-          <input
+          <input id={ids && `${ids}-find`}
             type="search" placeholder={t('Find in PDF')} aria-label={t('Find in PDF')} value={query}
             onChange={(e) => {
               setQuery(e.target.value);

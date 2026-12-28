@@ -5,7 +5,7 @@
 There are two applications and **they install separately**. Take only the one you
 need. Installers are on the
 [Releases page](https://github.com/litcius/latex/releases). Written for
-0.2.3-beta.1.
+0.2.4-beta.1.
 
 | System | Litcius TeX | Litcius Data Analysis |
 | --- | --- | --- |

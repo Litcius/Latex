@@ -54,15 +54,15 @@ export function BuilderShell({ request, title, output, source, problem, dirty, c
   };
 
   return (
-    <Dialog
+    <Dialog name={request.kind}
       title={title} onClose={() => void close()} size="large" className="builder-dialog"
       footer={(
         <>
           <p className="builder-status hint" data-testid="builder-packages">
             {missing.length ? t('Packages to be added: {packages}', { packages: missing.join(', ') }) : t('No packages need to be added.')}
           </p>
-          <Button onClick={() => void close()}>{t('Cancel')}</Button>
-          <Button tone="primary" disabled={!output || busy} onClick={() => void apply()}>
+          <Button id={`dialog-${request.kind}-cancel`} onClick={() => void close()}>{t('Cancel')}</Button>
+          <Button id={`dialog-${request.kind}-ok`} tone="primary" disabled={!output || busy} onClick={() => void apply()}>
             {editing ? t('Apply changes') : t('Insert')}
           </Button>
         </>
@@ -89,12 +89,12 @@ export function Unsupported({ request, title, reason }: { request: BuilderReques
     void revealSource(request.path, before.length, before[before.length - 1]!.length + 1);
   };
   return (
-    <Dialog
+    <Dialog name={request.kind}
       title={title} onClose={closeBuilder} size="small"
       footer={(
         <>
-          <Button onClick={closeBuilder}>{t('Close')}</Button>
-          <Button tone="primary" data-autofocus onClick={edit}>{t('Edit source')}</Button>
+          <Button id={`dialog-${request.kind}-cancel`} onClick={closeBuilder}>{t('Close')}</Button>
+          <Button id={`dialog-${request.kind}-ok`} tone="primary" data-autofocus onClick={edit}>{t('Edit source')}</Button>
         </>
       )}
     >

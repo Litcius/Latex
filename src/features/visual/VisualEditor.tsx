@@ -531,13 +531,22 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
   const selectedIndex = selected === null ? -1 : state.keys.indexOf(selected);
   const selectedBlock = state.blocks[selectedIndex];
   const showInPdf = () => void syncForward();
+  /** the line of each block, counted once on the way down the list */
+  let counted = 0;
+  let line = 1;
+  const lineOf = (offset: number): number => {
+    if (offset < counted) [counted, line] = [0, 1];
+    for (let i = state.source.indexOf('\n', counted); i >= 0 && i < offset; i = state.source.indexOf('\n', i + 1)) line++;
+    counted = offset;
+    return line;
+  };
 
   return (
     <ApiContext.Provider value={api}>
       <SourceContext.Provider value={state.source}>
       <RefContext.Provider value={refs}>
-      <div className={`visual${inspecting ? ' inspecting' : ''}`} data-testid="visual-editor">
-        <Button className="inspector-toggle" aria-pressed={inspecting} onClick={() => setInspecting((v) => !v)}>{t('Properties')}</Button>
+      <div className={`visual${inspecting ? ' inspecting' : ''}`} id="visual-editor" data-testid="visual-editor">
+        <Button id="visual-properties" className="inspector-toggle" aria-pressed={inspecting} onClick={() => setInspecting((v) => !v)}>{t('Properties')}</Button>
         <div
           className="visual-scroll" ref={scroller} onKeyDown={onKeyDown} onDragOver={(e) => allowArtifact(e)}
           onDrop={(e) => takeArtifact(e, () => {
@@ -556,6 +565,7 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
               return (
                 <div
                   key={key} data-key={key} ref={virtual.measure} role="listitem" tabIndex={-1}
+                  data-block-kind={block.kind} data-line={lineOf(block.contentFrom)}
                   aria-current={selected === key || undefined}
                   className={['block', `block-${block.kind}`, selected === key ? 'is-selected' : '', linked ? 'is-linked' : '', drop?.index === index ? (drop.below ? 'drop-below' : 'drop-above') : ''].join(' ')}
                   onFocusCapture={() => {
@@ -620,7 +630,10 @@ function Document({ doc, buffer }: { doc: Doc; buffer: NonNullable<ReturnType<ty
                     <>
                       <SourceEditor api={api} anchor={editing} group={`source:${key}`} onClose={() => setEditing(null)} />
                       {/* a picture being edited keeps showing what it draws */}
-                      <TexPreview text={state.source.slice(block.contentFrom, block.contentTo)} slot={String(key)} what={PICTURE.diagram} source={null} fallback={null} />
+                      <TexPreview
+                        text={state.source.slice(block.contentFrom, block.contentTo)} from={block.contentFrom}
+                        kind={block.kind === 'equation' ? 'equation' : 'picture'} slot={String(key)} what={PICTURE.diagram} source={null} fallback={null}
+                      />
                     </>
                   ) : (
                     <BlockContent

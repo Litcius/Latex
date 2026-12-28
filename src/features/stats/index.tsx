@@ -32,7 +32,7 @@ export function StatsDialog() {
   const roots = [...(texts?.keys() ?? [])].filter((p) => /\.(tex|ltx)$/i.test(p)).sort();
 
   return (
-    <Dialog title={t('Document statistics')} onClose={close} footer={<Button tone="primary" onClick={close}>{t('Done')}</Button>}>
+    <Dialog name="stats" title={t('Document statistics')} onClose={close} footer={<Button id="dialog-stats-ok" tone="primary" onClick={close}>{t('Done')}</Button>}>
       <label className="field">
         <span>{t('Document (with everything it includes)')}</span>
         <select value={root} onChange={(e) => setChosen(e.target.value)}>

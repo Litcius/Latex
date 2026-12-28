@@ -75,12 +75,12 @@ export function ZoteroCiteDialog() {
   };
 
   return (
-    <Dialog
+    <Dialog name="zotero"
       size="large" title={t('Cite from Zotero')} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>{t('Cancel')}</Button>
-          <Button tone="primary" disabled={busy || !picked.length} onClick={() => void insert(picked)}>{t('Insert citation')}</Button>
+          <Button id="dialog-zotero-cancel" onClick={close}>{t('Cancel')}</Button>
+          <Button id="dialog-zotero-ok" tone="primary" disabled={busy || !picked.length} onClick={() => void insert(picked)}>{t('Insert citation')}</Button>
         </>
       )}
     >

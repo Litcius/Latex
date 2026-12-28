@@ -9,7 +9,7 @@ export function ValueChooser() {
   const chooser = useResearch((s) => s.chooser);
   if (!chooser) return null;
   return (
-    <Dialog title={t('Choose a value')} size="small" onClose={() => chooser.resolve(null)} footer={<Button onClick={() => chooser.resolve(null)}>{t('Cancel')}</Button>}>
+    <Dialog name="choose-value" title={t('Choose a value')} size="small" onClose={() => chooser.resolve(null)} footer={<Button id="dialog-choose-value-cancel" onClick={() => chooser.resolve(null)}>{t('Cancel')}</Button>}>
       <ul className="value-list">
         {chooser.values.map((v) => (
           <li key={v.name}>

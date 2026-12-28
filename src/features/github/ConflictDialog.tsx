@@ -97,14 +97,14 @@ export function ConflictDialog() {
   };
 
   return (
-    <Dialog
+    <Dialog name="sync-conflicts"
       title={t('Resolve sync conflicts')} size="large" onClose={close} className="conflict-dialog"
       footer={(
         <>
           <span className="hint">{t('{n} of {total} decided', { n: paths.filter((p) => picked[p]?.choice).length, total: paths.length })}</span>
           <span className="toolbar-spacer" />
-          <Button onClick={close}>{t('Decide later')}</Button>
-          <Button tone="primary" disabled={!ready} onClick={() => void resolve()}>{t('Resolve and upload')}</Button>
+          <Button id="dialog-sync-conflicts-cancel" onClick={close}>{t('Decide later')}</Button>
+          <Button id="dialog-sync-conflicts-ok" tone="primary" disabled={!ready} onClick={() => void resolve()}>{t('Resolve and upload')}</Button>
         </>
       )}
     >

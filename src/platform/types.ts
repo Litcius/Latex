@@ -22,6 +22,8 @@ export interface Diagnostic {
 export interface BuildResult {
   buildId: string; status: 'success' | 'failed' | 'cancelled' | 'timeout'; durationMs: number;
   pdfAvailable: boolean; pdfRev: Rev | null; diagnostics: Diagnostic[]; log: string; command: string;
+  /** the PDF a successful compile wrote */
+  pdfPath?: string | null;
   /** what the kept PDF was built from, if not the main document */
   document: string | null;
 }

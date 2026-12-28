@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.4-beta.1
+
+### Added
+
+- **QA mode** (Settings, off by default) writes what the app shows to a status file
+  that an automated tester can read; see `docs/qa-interface.ko.md`.
+- The main controls have element ids that do not depend on the language.
+
 ## 0.2.3-beta.1
 
 ### Added

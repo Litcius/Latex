@@ -22,7 +22,7 @@ function InsertMenu() {
   });
   return (
     <>
-      <button
+      <button id="toolbar-insert"
         type="button" className="btn btn-quiet" aria-haspopup="menu" aria-expanded={at !== null}
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
@@ -48,8 +48,8 @@ export function Toolbar() {
   const { sidebar, bottom, mode, setLayout, toggleFocusMode, openDialog } = useUi();
   return (
     <header className="toolbar">
-      <IconButton icon="home" label={t('Close project and return to the start screen')} onClick={() => void closeProject()} />
-      <IconButton icon="sidebar" label={hint('view.sidebar')} pressed={sidebar} onClick={() => setLayout({ sidebar: !sidebar })} />
+      <IconButton id="toolbar-home" icon="home" label={t('Close project and return to the start screen')} onClick={() => void closeProject()} />
+      <IconButton id="toolbar-sidebar" icon="sidebar" label={hint('view.sidebar')} pressed={sidebar} onClick={() => setLayout({ sidebar: !sidebar })} />
       <h1 className="project-name ellipsis">{name}</h1>
       {trusted && <span className="badge">{t('trusted')}</span>}
       <span className="toolbar-spacer" />
@@ -58,20 +58,20 @@ export function Toolbar() {
       <div className="segmented" role="radiogroup" aria-label={t('View mode')} onKeyDown={(e) => rovingKeys(e, '[role=radio]')}>
         {modes.map((m) => (
           <button
-            key={m.id} type="button" role="radio" aria-checked={mode === m.id} tabIndex={mode === m.id ? 0 : -1}
+            key={m.id} id={`toolbar-mode-${m.id}`} type="button" role="radio" aria-checked={mode === m.id} tabIndex={mode === m.id ? 0 : -1}
             onClick={() => setLayout({ mode: m.id })}
           >
             {t(m.label)}
           </button>
         ))}
       </div>
-      <IconButton icon="focus" label={hint('view.focus')} onClick={toggleFocusMode} />
+      <IconButton id="toolbar-focus" icon="focus" label={hint('view.focus')} onClick={toggleFocusMode} />
       <span className="toolbar-rule" />
       <BuildControls />
       <span className="toolbar-rule" />
-      <IconButton icon="panelBottom" label={hint('view.panel')} pressed={bottom} onClick={() => setLayout({ bottom: !bottom })} />
-      <IconButton icon="search" label={hint('go.quickOpen')} onClick={() => openDialog('quickOpen')} />
-      <IconButton icon="gear" label={hint('view.settings')} onClick={() => openDialog('settings')} />
+      <IconButton id="toolbar-panel" icon="panelBottom" label={hint('view.panel')} pressed={bottom} onClick={() => setLayout({ bottom: !bottom })} />
+      <IconButton id="toolbar-search" icon="search" label={hint('go.quickOpen')} onClick={() => openDialog('quickOpen')} />
+      <IconButton id="toolbar-settings" icon="gear" label={hint('view.settings')} onClick={() => openDialog('settings')} />
     </header>
   );
 }

@@ -13,7 +13,21 @@ export interface Platform {
   /** A newer release, or null; absent when the platform cannot ask. */
   checkUpdate?: () => Promise<Update | null>;
   installUpdate?: Installer;
+  /** Where the QA status goes while QA mode is on. */
+  qa?: { write: (status: unknown) => Promise<void>; clear: () => Promise<void> };
 }
+
+/** For tests without the desktop backend: the status is left on the page. */
+export const pageQa: NonNullable<Platform['qa']> = {
+  write: (status) => {
+    (window as { __litciusQa?: unknown }).__litciusQa = status;
+    return Promise.resolve();
+  },
+  clear: () => {
+    delete (window as { __litciusQa?: unknown }).__litciusQa;
+    return Promise.resolve();
+  },
+};
 
 let current: Platform | null = null;
 

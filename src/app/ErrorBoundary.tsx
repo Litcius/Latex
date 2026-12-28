@@ -4,6 +4,7 @@ import { errorMessage } from '../platform/backend';
 import { flushAll, useDocuments } from '../state/documents';
 import { leaveProject } from '../state/project';
 import { useUi } from '../state/ui';
+import { useCrash } from '../state/crash';
 import { Button } from '../ui/controls';
 import { t } from '../i18n';
 
@@ -21,6 +22,11 @@ function ErrorScreen({ details, onHome }: { details: string; onHome: () => void 
     return ok;
   };
   useEffect(() => void save(), []);
+  // for the QA status file, which is written outside React
+  useEffect(() => {
+    useCrash.setState({ error: details.split('\n')[0] ?? '' });
+    return () => useCrash.setState({ error: null });
+  }, [details]);
 
   /** Saves first. What cannot be saved is given up only by pressing again. */
   const leave = (go: () => void) => async () => {
@@ -42,13 +48,13 @@ function ErrorScreen({ details, onHome }: { details: string; onHome: () => void 
         {saving === 'unsaved' && t('Not saved: {files}. A recovery copy is attempted and offered when the project is opened again. If that fails too, the text is lost on leaving, so press a button again only to go on.', { files: unsaved })}
       </p>
       <div className="error-actions">
-        <Button tone="primary" disabled={saving === 'saving'} onClick={() => void leave(home)()}>{t('Return to the start screen')}</Button>
-        <Button disabled={saving === 'saving'} onClick={() => void leave(() => location.reload())()}>{t('Reload')}</Button>
-        <Button onClick={() => void navigator.clipboard?.writeText(details).then(() => setCopied(true), () => undefined)}>
+        <Button id="error-home" tone="primary" disabled={saving === 'saving'} onClick={() => void leave(home)()}>{t('Return to the start screen')}</Button>
+        <Button id="error-reload" disabled={saving === 'saving'} onClick={() => void leave(() => location.reload())()}>{t('Reload')}</Button>
+        <Button id="error-copy" onClick={() => void navigator.clipboard?.writeText(details).then(() => setCopied(true), () => undefined)}>
           {copied ? t('Copied') : t('Copy error text')}
         </Button>
       </div>
-      <textarea readOnly aria-label={t('Error text')} rows={12} value={details} />
+      <textarea id="error-text" readOnly aria-label={t('Error text')} rows={12} value={details} />
     </main>
   );
 }

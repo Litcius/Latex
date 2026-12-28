@@ -29,12 +29,12 @@ export function ConnectDialog() {
   };
 
   return (
-    <Dialog
+    <Dialog name="github-connect"
       title={t('Connect to GitHub')} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>{connectError ? t('Keep it local') : t('Cancel')}</Button>
-          <Button tone="primary" disabled={!ready} onClick={() => void submit()}>
+          <Button id="dialog-github-connect-cancel" onClick={close}>{connectError ? t('Keep it local') : t('Cancel')}</Button>
+          <Button id="dialog-github-connect-ok" tone="primary" disabled={!ready} onClick={() => void submit()}>
             {connecting ? t('Uploading…') : connectError ? t('Try again') : t('Create repository and upload')}
           </Button>
         </>

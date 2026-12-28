@@ -10,11 +10,11 @@ function QuestionDialog({ question }: { question: Question }) {
   const primary = question.choices.find((c) => c.tone) ?? question.choices[question.choices.length - 1];
   const answer = (choice: string) => question.resolve({ choice, value });
   return (
-    <Dialog
+    <Dialog name="question"
       title={question.title} size="small" onClose={() => question.resolve(null)}
       footer={question.choices.map((c) => (
         <Button
-          key={c.id} tone={c.tone} disabled={c.tone === 'primary' && error !== null}
+          key={c.id} id={`question-${c.id}`} tone={c.tone} disabled={c.tone === 'primary' && error !== null}
           onClick={() => answer(c.id)}
         >
           {c.label}
@@ -31,7 +31,7 @@ function QuestionDialog({ question }: { question: Question }) {
         >
           <label className="field">
             <span>{question.input.label}</span>
-            <input data-autofocus value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} />
+            <input id="question-input" data-autofocus value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} />
           </label>
           {error && value !== '' && <p className="field-error" role="alert">{error}</p>}
         </form>

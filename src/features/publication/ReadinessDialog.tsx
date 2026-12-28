@@ -81,12 +81,12 @@ export function ReadinessDialog() {
   const last = report?.lastReproducibilityCheck;
 
   return (
-    <Dialog
+    <Dialog name="readiness"
       size="large" title={t('Check before submitting')} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>{t('Close')}</Button>
-          <Button tone="primary" disabled={busy} onClick={() => void run()}>{t('Check again')}</Button>
+          <Button id="dialog-readiness-cancel" onClick={close}>{t('Close')}</Button>
+          <Button id="dialog-readiness-ok" tone="primary" disabled={busy} onClick={() => void run()}>{t('Check again')}</Button>
         </>
       )}
     >

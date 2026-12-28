@@ -18,6 +18,8 @@ interface BuildState {
   diagnostics: Diagnostic[];
   log: string;
   pdf: Pdf | null;
+  /** where the backend wrote the PDF of the last successful compile */
+  pdfPath: string | null;
   /** The shown PDF comes from an earlier build than the latest attempt. */
   stale: boolean;
   /** What the shown PDF was built from; null is the main document. */
@@ -27,7 +29,7 @@ interface BuildState {
 }
 
 const initial: BuildState = {
-  running: false, startedAt: 0, result: null, diagnostics: [], log: '', pdf: null, pdfDocument: null, stale: false, problem: null,
+  running: false, startedAt: 0, result: null, diagnostics: [], log: '', pdf: null, pdfPath: null, pdfDocument: null, stale: false, problem: null,
 };
 
 export const useBuild = create<BuildState>()(() => ({ ...initial }));
@@ -93,6 +95,7 @@ export async function compile(document?: string): Promise<BuildResult | null> {
     const result = await backend().call('buildRun', { projectId, ...(document !== undefined && { rootDocument: document }) });
     if (left()) return null;
     useBuild.setState({ result, diagnostics: result.diagnostics, log: result.log });
+    if (result.pdfPath) useBuild.setState({ pdfPath: result.pdfPath });
     if (result.status === 'success' && result.pdfAvailable) {
       await loadPdf();
       if (!left()) useBuild.setState({ stale: false });

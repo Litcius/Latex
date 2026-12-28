@@ -4,7 +4,7 @@
  */
 import { useMemo, useSyncExternalStore } from 'react';
 import { base64ToBytes } from '../../lib/base64';
-import { errorCode } from '../../platform/backend';
+import { errorCode, errorMessage, toBackendError } from '../../platform/backend';
 import { backend } from '../../platform/platform';
 import { onDocumentSaved } from '../../state/documents';
 import { projectId, useProject } from '../../state/project';
@@ -78,12 +78,25 @@ async function rasterize(base64: string): Promise<InlinePicture> {
   }
 }
 
+/** A picture, or why there is none. */
+export type Outcome =
+  | { picture: InlinePicture }
+  | { picture: null; reason: 'untrusted' | 'noTex' | 'failed'; message?: string };
+
+function refused(e: unknown): Outcome {
+  const code = errorCode(e);
+  const detail = toBackendError(e).detail as { reason?: string } | undefined;
+  if (code === 'notTrusted') return { picture: null, reason: 'untrusted' };
+  if (code === 'toolMissing' || detail?.reason === 'engine') return { picture: null, reason: 'noTex' };
+  return { picture: null, reason: 'failed', message: errorMessage(e) };
+}
+
 /** What the chips of one editor are drawn with; changes when they are to be asked for again. */
 export interface Pictures { project: string; document: string | null; state: string }
 
 /** The last picture of each snippet, and the request for it as the project now is. */
 const shown = new Map<string, InlinePicture>();
-const asked = new Map<string, { state: string; answer: Promise<InlinePicture | null> }>();
+const asked = new Map<string, { state: string; answer: Promise<Outcome | null> }>();
 
 function hash(s: string): string {
   let h = 0x811c9dc5;
@@ -95,33 +108,37 @@ const nameOf = (snippet: string, p: Pictures) => `${p.project}\0${p.document ?? 
 
 export const shownPicture = (snippet: string, p: Pictures): InlinePicture | null => shown.get(nameOf(snippet, p)) ?? null;
 
-/** One request per snippet, in the same queue as the pictures of whole blocks. */
-export function drawPicture(snippet: string, p: Pictures): Promise<InlinePicture | null> {
+/**
+ * One request per snippet, in the same queue as the pictures of whole blocks. Null when a newer
+ * request has taken its place.
+ */
+export function drawPicture(snippet: string, p: Pictures): Promise<Outcome | null> {
   const name = nameOf(snippet, p);
   const known = asked.get(name);
   if (known?.state === p.state) return known.answer;
   const slot = `${p.project}:inline:${hash(name)}`;
   const current = () => asked.get(name)?.state === p.state;
-  let resolve!: (image: InlinePicture | null) => void;
-  const answer = new Promise<InlinePicture | null>((r) => { resolve = r; });
+  let resolve!: (outcome: Outcome | null) => void;
+  const answer = new Promise<Outcome | null>((r) => { resolve = r; });
   // known before the job starts, which it may do at once
   asked.delete(name);
   asked.set(name, { state: p.state, answer });
   if (asked.size > KEPT) asked.delete(asked.keys().next().value!);
   const run = async (retries = 3): Promise<void> => {
-    if (!current()) return resolve(shown.get(name) ?? null);
+    if (!current()) return resolve(null);
     try {
       const page = await backend().call('renderSnippet', { projectId: p.project, snippet: centred(snippet), document: p.document, slot });
       const image = await rasterize(page.base64);
       shown.delete(name);
       shown.set(name, image);
       if (shown.size > KEPT) shown.delete(shown.keys().next().value!);
-      resolve(image);
+      resolve({ picture: image });
     } catch (e) {
       // a build started: the backend answers again once it is over
       if (errorCode(e) === 'cancelled' && retries > 0) return run(retries - 1);
-      if (current()) shown.delete(name);
-      resolve(null);
+      if (!current()) return resolve(null);
+      shown.delete(name);
+      resolve(refused(e));
     }
   };
   enqueue(slot, () => run());

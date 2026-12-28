@@ -56,12 +56,12 @@ export function EntryDialog({ reference, file, onClose }: { reference: Reference
   };
 
   return (
-    <Dialog
+    <Dialog name="reference-entry"
       title={reference ? t('Edit {name}', { name: original!.key }) : t('New reference')} onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose}>{t('Cancel')}</Button>
-          <Button tone="primary" onClick={() => void save().catch((e: unknown) => useUi.getState().notify(errorMessage(e), 'error'))}>
+          <Button id="dialog-reference-entry-cancel" onClick={onClose}>{t('Cancel')}</Button>
+          <Button id="dialog-reference-entry-ok" tone="primary" onClick={() => void save().catch((e: unknown) => useUi.getState().notify(errorMessage(e), 'error'))}>
             {reference ? t('Save changes') : t('Add reference')}
           </Button>
         </>

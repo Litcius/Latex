@@ -15,6 +15,8 @@ export interface Settings {
   checkUpdates: boolean;
   /** Draw TikZ, chemfig and the like in Visual mode. */
   graphicPreviews: boolean;
+  /** Publish what the app shows to a file a tester program reads. */
+  qaMode: boolean;
   /** Command id to chord; overrides the default binding. Empty string unbinds. */
   keybindings: Record<string, string>;
 }
@@ -24,6 +26,7 @@ export const defaultSettings: Settings = {
   autosave: true, autosaveDelayMs: 1200, keybindings: {},
   checkUpdates: true,
   graphicPreviews: true,
+  qaMode: false,
 };
 
 const KEY = 'litcius.settings';

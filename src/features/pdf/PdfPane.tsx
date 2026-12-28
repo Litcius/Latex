@@ -38,6 +38,7 @@ export function PdfPane() {
       )}
       {pdf ? (
         <PdfView
+          ids="pdf"
           data={pdf.data} highlight={rects} highlightNonce={nonce}
           onInverse={(page, x, y) => void syncInverse(page, x, y)}
           onProvenance={(page, x, y) => void provenanceAtPage(page, x, y)}
@@ -46,25 +47,25 @@ export function PdfPane() {
           actions={(
             <>
               <span className="layout-mode" role="group" aria-label={t('PDF mode')}>
-                <Button aria-pressed={!editing} onClick={() => setLayoutMode('view')}>{t('View|mode')}</Button>
-                <Button aria-pressed={editing} disabled={other !== null} onClick={() => setLayoutMode('edit')}>
+                <Button id="pdf-mode-view" aria-pressed={!editing} onClick={() => setLayoutMode('view')}>{t('View|mode')}</Button>
+                <Button id="pdf-mode-edit" aria-pressed={editing} disabled={other !== null} onClick={() => setLayoutMode('edit')}>
                   {t('Layout edit')} <span className="layout-experimental">{t('Experimental')}</span>
                 </Button>
               </span>
-              <IconButton icon="syncForward" label={t('Show cursor position in PDF')} onClick={() => void syncForward()} />
-              <IconButton
+              <IconButton id="pdf-sync" icon="syncForward" label={t('Show cursor position in PDF')} onClick={() => void syncForward()} />
+              <IconButton id="pdf-print"
                 icon="print" label={t('Print')}
                 onClick={() => void printPdf(pdf.data).catch((e: unknown) =>
                   useUi.getState().notify(t('Printing failed: {error}', { error: errorMessage(e) }), 'error'))}
               />
-              <IconButton icon="download" label={t('Export PDF')} onClick={() => void exportPdf()} />
+              <IconButton id="pdf-export" icon="download" label={t('Export PDF')} onClick={() => void exportPdf()} />
             </>
           )}
         />
       ) : (
         <div className="pdf-empty">
           <p>{t('No PDF yet.')}</p>
-          <Button tone="primary" icon="play" disabled={running} onClick={() => void compile()}>{t('Compile document')}</Button>
+          <Button id="pdf-compile" tone="primary" icon="play" disabled={running} onClick={() => void compile()}>{t('Compile document')}</Button>
         </div>
       )}
       {pdf && editing && (

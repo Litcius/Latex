@@ -15,7 +15,8 @@ import { CellPreview } from '../table/public';
 import { useApi } from './api';
 import { InlineEditor, type InlineHandlers } from './InlineEditor';
 import { RefContext } from './refs';
-import { BlockPreview, PICTURE, TexPreview } from './TexPreview';
+import { useRenderReport } from './renderReport';
+import { BlockPreview, PICTURE, snippetOf, TexPreview } from './TexPreview';
 import { t, msg, type MessageKey, tMessage } from '../../i18n';
 
 export interface BlockProps {
@@ -346,25 +347,31 @@ function Equation(props: BlockProps) {
   const text = textOf(source, block);
   const parsed = parseEquation(text);
   const diagram = (fallback: ReactNode) => (
-    <TexPreview text={text} slot={keyPath} what={PICTURE.diagram} source={text} edit={() => api.editSource(block.contentFrom)} fallback={fallback} />
+    <TexPreview text={text} from={block.contentFrom} kind="equation" slot={keyPath} what={PICTURE.diagram} source={text} edit={() => api.editSource(block.contentFrom)} fallback={fallback} />
   );
   const equation = displayEquation(text);
-  if (!parsed.ok || !equation) return diagram(<Raw {...props} reason={parsed.ok ? 'it cannot be interpreted' : parsed.reason} />);
   const known = refs?.numbering.equations.get(block.contentFrom);
-  const numbers = equation.rows.map((row, i) => {
+  const readable = parsed.ok && !!equation;
+  const numbers = !readable ? [] : equation.rows.map((row, i) => {
     if (known?.[i] != null) return known[i]!;
     // the source cannot tell: what the last build printed for the row's label
     const built = row.step ? row.label.map((l) => refs?.aux?.labels.get(l)?.number).find((n) => n != null) : undefined;
     return built === undefined ? null : `(${built})`;
   });
-  const several = equation.rows.length > 1 || ['align', 'gather', 'flalign', 'alignat', 'eqnarray'].includes(equation.env);
+  const several = readable && (equation.rows.length > 1 || ['align', 'gather', 'flalign', 'alignat', 'eqnarray'].includes(equation.env));
   const laidOut = several && equation.rows.every((r) => r.cells.every((c) => !c || mathMarkup(c, true) !== null));
-  let math = laidOut ? <Rows equation={equation} numbers={numbers} /> : null;
-  if (!laidOut) {
+  let markup: string | null = null;
+  if (readable && !laidOut) {
     const body = parsed.model.body.replace(/\\(?:label\{[^{}]*\}|tag\*?\{[^{}]*\}|nonumber|notag)/g, '');
-    const markup = mathMarkup(body, true) ?? mathMarkup(body.replace(/\{split\}/g, '{aligned}'), true);
-    math = markup === null ? diagram(<pre>{text}</pre>) : <div className="equation-math" dangerouslySetInnerHTML={{ __html: markup }} />;
+    markup = mathMarkup(body, true) ?? mathMarkup(body.replace(/\{split\}/g, '{aligned}'), true);
   }
+  // what is drawn by TeX instead is reported by its preview
+  const set = laidOut || markup !== null;
+  useRenderReport(block.contentFrom, () => (set ? { kind: 'equation', source: text, state: 'rendered', reason: null }
+    : snippetOf(text) === null ? { kind: 'equation', source: text, state: 'source', reason: 'unsupported' } : null));
+  if (!parsed.ok || !equation) return diagram(<Raw {...props} reason={parsed.ok ? 'it cannot be interpreted' : parsed.reason} />);
+  const math = laidOut ? <Rows equation={equation} numbers={numbers} />
+    : markup === null ? diagram(<pre>{text}</pre>) : <div className="equation-math" dangerouslySetInnerHTML={{ __html: markup }} />;
   const beside = laidOut ? '' : numbers.filter(Boolean).join(' ');
   return (
     <figure className="equation-block">
@@ -407,6 +414,9 @@ function Table(props: BlockProps) {
   const parsed = parseTable(textOf(source, block));
   const caption = captionRange(source, block);
   const view = parsed.ok ? splitLongtable(parsed.model) : null;
+  useRenderReport(block.contentFrom, () => ({
+    kind: 'table', source: textOf(source, block), ...(view ? { state: 'rendered', reason: null } : { state: 'source', reason: 'unsupported' }),
+  }));
   return (
     <figure className="table-block">
       {caption && <figcaption><span className="float-number">{t('Table {n}', { n: number }).trim()}</span><Caption source={source} range={caption} keyPath={keyPath} what="Table" /></figcaption>}
@@ -472,7 +482,7 @@ function Figure(props: BlockProps) {
   return (
     <figure className="figure-block">
       {/* a figure drawn in LaTeX is shown as TeX draws it */}
-      <TexPreview text={text} slot={keyPath} what={PICTURE.figure} source={text} edit={() => api.editSource(block.contentFrom)} builder={() => api.openBuilder(block.contentFrom)} fallback={images} />
+      <TexPreview text={text} from={block.contentFrom} slot={keyPath} what={PICTURE.figure} source={text} edit={() => api.editSource(block.contentFrom)} builder={() => api.openBuilder(block.contentFrom)} fallback={images} />
       {caption && <figcaption><span className="float-number">{t('Figure {n}', { n: number }).trim()}</span><Caption source={source} range={caption} keyPath={keyPath} what="Figure" /></figcaption>}
     </figure>
   );

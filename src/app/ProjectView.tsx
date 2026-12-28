@@ -44,7 +44,7 @@ export function ProjectView() {
         <Workspace />
         {!focusMode && <StatusBar />}
         {focusMode && (
-          <Button className="focus-exit" onClick={() => useUi.getState().toggleFocusMode()}>{t('Exit writing mode')}</Button>
+          <Button id="focus-exit" className="focus-exit" onClick={() => useUi.getState().toggleFocusMode()}>{t('Exit writing mode')}</Button>
         )}
       </div>
       <BuilderHost />

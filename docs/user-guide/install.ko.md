@@ -3,7 +3,7 @@
 [English](install.md) · [Litcius TeX 사용 설명서](README.ko.md) · [Data Analysis 사용 설명서](data-analysis.ko.md)
 
 프로그램은 두 개이고 **따로 설치합니다.** 필요한 것만 써도 됩니다. 설치 파일은
-[Releases 페이지](https://github.com/litcius/latex/releases)에 있습니다. 0.2.3-beta.1을
+[Releases 페이지](https://github.com/litcius/latex/releases)에 있습니다. 0.2.4-beta.1을
 기준으로 합니다.
 
 | 운영체제 | Litcius TeX | Litcius Data Analysis |

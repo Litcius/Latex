@@ -20,7 +20,7 @@ export function ToolchainDialog() {
   const guidance = installGuidance(navigator.userAgent);
 
   return (
-    <Dialog title={t('TeX installation')} onClose={close} footer={<Button onClick={detect}>{t('Check again')}</Button>}>
+    <Dialog name="toolchain" title={t('TeX installation')} onClose={close} footer={<Button id="dialog-toolchain-ok" onClick={detect}>{t('Check again')}</Button>}>
       {error && <p className="field-error" role="alert">{error}</p>}
       {!toolchain && !error && <p className="empty">{t('Looking for TeX tools…')}</p>}
       {missing && <p role="alert"><strong>{t('No TeX engine was found.')}</strong>{' '}{t('Litcius TeX compiles with the TeX installed on this computer.')}</p>}

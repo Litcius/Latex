@@ -74,12 +74,12 @@ export function ImportDialog({ file, onClose }: { file: string | null; onClose: 
   };
 
   return (
-    <Dialog
+    <Dialog name="reference-import"
       title={t('Import references')} onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose}>{t('Cancel')}</Button>
-          <Button tone="primary" disabled={!shown?.entries.length || (warned && !accepted)} onClick={() => void add()}>
+          <Button id="dialog-reference-import-cancel" onClick={onClose}>{t('Cancel')}</Button>
+          <Button id="dialog-reference-import-ok" tone="primary" disabled={!shown?.entries.length || (warned && !accepted)} onClick={() => void add()}>
             {shown && shown.entries.length > 1 ? t('Add {n} references', { n: shown.entries.length }) : t('Add reference')}
           </Button>
         </>

@@ -23,12 +23,12 @@ function EntryForm({ entry, onSave, onClose }: { entry: SymbolEntry; onSave: (e:
   const [draft, setDraft] = useState(entry);
   const problem = symbolProblem(draft);
   return (
-    <Dialog
+    <Dialog name="symbol"
       title={entry.symbol ? t('Edit {name}', { name: entry.symbol }) : t('New symbol or abbreviation')} size="small" onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose}>{t('Cancel')}</Button>
-          <Button tone="primary" disabled={problem !== null} onClick={() => void onSave(draft)}>{t('Save')}</Button>
+          <Button id="dialog-symbol-cancel" onClick={onClose}>{t('Cancel')}</Button>
+          <Button id="dialog-symbol-ok" tone="primary" disabled={problem !== null} onClick={() => void onSave(draft)}>{t('Save')}</Button>
         </>
       )}
     >

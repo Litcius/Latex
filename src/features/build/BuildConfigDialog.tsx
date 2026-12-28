@@ -25,20 +25,20 @@ export function BuildConfigDialog() {
   };
 
   return (
-    <Dialog
+    <Dialog name="build-config"
       title={t('Build settings')} onClose={close}
       footer={(
         <>
-          <Button onClick={() => void cleanBuild()}>{t('Clean build files')}</Button>
+          <Button id="dialog-build-config-clean" onClick={() => void cleanBuild()}>{t('Clean build files')}</Button>
           <span className="toolbar-spacer" />
-          <Button onClick={close}>{t('Cancel')}</Button>
-          <Button tone="primary" onClick={() => void save()}>{t('Save')}</Button>
+          <Button id="dialog-build-config-cancel" onClick={close}>{t('Cancel')}</Button>
+          <Button id="dialog-build-config-ok" tone="primary" onClick={() => void save()}>{t('Save')}</Button>
         </>
       )}
     >
       <label className="field">
         <span>{t('Root document')}</span>
-        <select value={draft.rootDocument ?? ''} onChange={(e) => set('rootDocument', e.target.value || null)}>
+        <select id="build-config-root-document" value={draft.rootDocument ?? ''} onChange={(e) => set('rootDocument', e.target.value || null)}>
           <option value="">{t('Detect automatically')}</option>
           {texFiles.map((f) => <option key={f}>{f}</option>)}
         </select>
@@ -46,26 +46,26 @@ export function BuildConfigDialog() {
       <div className="field-row">
         <label className="field">
           <span>{t('Engine')}</span>
-          <select value={draft.engine} onChange={(e) => set('engine', e.target.value as Engine)}>
+          <select id="build-config-engine" value={draft.engine} onChange={(e) => set('engine', e.target.value as Engine)}>
             {engines.map((e) => <option key={e}>{e}</option>)}
           </select>
         </label>
         <label className="field">
           <span>{t('Timeout (seconds)')}</span>
-          <input type="number" min={5} max={3600} value={draft.timeoutSecs} onChange={(e) => set('timeoutSecs', Number(e.target.value))} />
+          <input id="build-config-timeout" type="number" min={5} max={3600} value={draft.timeoutSecs} onChange={(e) => set('timeoutSecs', Number(e.target.value))} />
         </label>
         <label className="field">
           <span>{t('Build folder')}</span>
-          <input value={draft.buildDir} onChange={(e) => set('buildDir', e.target.value)} />
+          <input id="build-config-build-dir" value={draft.buildDir} onChange={(e) => set('buildDir', e.target.value)} />
         </label>
       </div>
       <label className="check">
-        <input type="checkbox" checked={draft.useLatexmk} onChange={(e) => set('useLatexmk', e.target.checked)} />
+        <input id="build-config-latexmk" type="checkbox" checked={draft.useLatexmk} onChange={(e) => set('useLatexmk', e.target.checked)} />
         {t('Use latexmk (runs BibTeX/Biber and repeats passes as needed)')}
       </label>
       <label className="field">
         <span>{t('Extra compiler arguments, one per line (applied only to trusted projects)')}</span>
-        <textarea rows={2} value={args} onChange={(e) => setArgs(e.target.value)} spellCheck={false} />
+        <textarea id="build-config-extra-args" rows={2} value={args} onChange={(e) => setArgs(e.target.value)} spellCheck={false} />
       </label>
       <fieldset className="trust">
         <legend>{t('Security')}</legend>
@@ -73,11 +73,11 @@ export function BuildConfigDialog() {
           <strong>{info.trusted ? t('This project is trusted.') : t('This project is not trusted.')}</strong>{' '}
           {t('Trust lets the project run code on your computer: shell escape, its')}{' '}<code>.latexmkrc</code>{' '}{t('script, extra compiler arguments and LuaLaTeX. That code can read, change or delete any of your files. Only trust projects whose authors you trust.')}
         </p>
-        <Button tone={info.trusted ? undefined : 'danger'} icon="shield" onClick={() => void setTrust(!info.trusted)}>
+        <Button id="trust-toggle" tone={info.trusted ? undefined : 'danger'} icon="shield" onClick={() => void setTrust(!info.trusted)}>
           {info.trusted ? t('Revoke trust') : t('Trust this project')}
         </Button>
         <label className="check">
-          <input
+          <input id="build-config-shell-escape"
             type="checkbox" checked={draft.shellEscape} disabled={!info.trusted}
             onChange={(e) => set('shellEscape', e.target.checked)}
           />

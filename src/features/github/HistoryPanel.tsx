@@ -55,14 +55,14 @@ function Version({ commit, initialPath, onClose }: { commit: Commit; initialPath
 
   const ready = pair !== null && 'then' in pair;
   return (
-    <Dialog
+    <Dialog name="history-compare"
       title={t('Version {id}', { id: commit.shortId })} size="large" onClose={onClose}
       footer={(
         <>
           <span className="hint ellipsis">{commit.message}</span>
           <span className="toolbar-spacer" />
-          <Button onClick={onClose}>{t('Close')}</Button>
-          <Button
+          <Button id="dialog-history-compare-cancel" onClick={onClose}>{t('Close')}</Button>
+          <Button id="dialog-history-compare-ok"
             tone="primary" disabled={!ready || pair.then === pair.now}
             onClick={() => ready && void restore(pair.path, pair.then).then((ok) => ok && onClose())}
           >

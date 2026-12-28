@@ -5,8 +5,8 @@ import { t } from '../../i18n';
 
 export interface PickItem { id: string; label: string; search?: string; detail?: string; run: () => void }
 
-export function Picker({ title, placeholder, items, onClose }: {
-  title: string; placeholder: string; items: PickItem[]; onClose: () => void;
+export function Picker({ name, title, placeholder, items, onClose }: {
+  name: string; title: string; placeholder: string; items: PickItem[]; onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
@@ -26,9 +26,9 @@ export function Picker({ title, placeholder, items, onClose }: {
   };
 
   return (
-    <Dialog title={title} onClose={onClose} className="picker">
+    <Dialog name={name} title={title} onClose={onClose} className="picker">
       <input
-        data-autofocus role="combobox" aria-expanded="true" aria-controls="picker-list" aria-label={placeholder}
+        id="picker-input" data-autofocus role="combobox" aria-expanded="true" aria-controls="picker-list" aria-label={placeholder}
         aria-activedescendant={shown[index] ? `pick-${shown[index].id}` : undefined}
         placeholder={placeholder} value={query} spellCheck={false}
         onChange={(e) => {

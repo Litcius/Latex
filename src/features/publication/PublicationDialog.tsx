@@ -51,7 +51,7 @@ export function PublicationDialog() {
   });
 
   return (
-    <Dialog size="large" title={t('Publication snapshots')} onClose={close} footer={<Button onClick={close}>{t('Close')}</Button>}>
+    <Dialog name="publication" size="large" title={t('Publication snapshots')} onClose={close} footer={<Button id="dialog-publication-cancel" onClick={close}>{t('Close')}</Button>}>
       {error && <p className="banner banner-error" role="alert">{error}</p>}
       <p className="hint">{t('A snapshot records the manuscript, data and results as they are now, under a name. It is never written again. These are not the local Snapshots of the sidebar.')}</p>
       <form

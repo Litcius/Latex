@@ -111,7 +111,7 @@ export function SyncStatusItem() {
     >
       <button
         ref={toggle} type="button" className={tone(status.state)} aria-haspopup="dialog" aria-expanded={open}
-        data-testid="sync-state" onClick={() => setOpen(!open)}
+        id="status-sync" data-testid="sync-state" onClick={() => setOpen(!open)}
       >
         {connecting ? t('Connecting to GitHub…') : t(stateLabels[status.state])}
         {!connecting && status.ahead > 0 && ` (${status.ahead})`}

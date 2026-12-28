@@ -25,15 +25,15 @@ export function BuildControls() {
   return (
     <div className="toolbar-group">
       {running ? (
-        <Button icon="stop" onClick={() => void cancelBuild()}>{t('Cancel {seconds}s', { seconds: elapsed.toFixed(0) })}</Button>
+        <Button id="toolbar-compile" aria-busy icon="stop" onClick={() => void cancelBuild()}>{t('Cancel {seconds}s', { seconds: elapsed.toFixed(0) })}</Button>
       ) : (
-        <Button tone="primary" icon="play" title={t('Compile (Ctrl+Enter)')} onClick={() => void compile()}>{t('Compile')}</Button>
+        <Button id="toolbar-compile" aria-busy={false} tone="primary" icon="play" title={t('Compile (Ctrl+Enter)')} onClick={() => void compile()}>{t('Compile')}</Button>
       )}
       <label className="check" title={t('Compile after each save')}>
-        <input type="checkbox" checked={auto} onChange={(e) => void setConfig({ autoCompile: e.target.checked })} />
+        <input id="toolbar-auto" type="checkbox" checked={auto} onChange={(e) => void setConfig({ autoCompile: e.target.checked })} />
         {t('Auto')}
       </label>
-      <IconButton icon="sliders" label={t('Build settings')} onClick={() => useUi.getState().openDialog('buildConfig')} />
+      <IconButton id="toolbar-build-settings" icon="sliders" label={t('Build settings')} onClick={() => useUi.getState().openDialog('buildConfig')} />
     </div>
   );
 }

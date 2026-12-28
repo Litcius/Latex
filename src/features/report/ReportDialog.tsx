@@ -47,13 +47,13 @@ export function ReportDialog() {
   };
 
   return (
-    <Dialog
+    <Dialog name="report"
       size="large" title={t('Report a problem')} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>{t('Close')}</Button>
-          <Button disabled={text === null} onClick={() => void save()}>{t('Save as file…')}</Button>
-          <Button tone="primary" disabled={text === null} onClick={() => void copy()}>{t('Copy')}</Button>
+          <Button id="dialog-report-cancel" onClick={close}>{t('Close')}</Button>
+          <Button id="dialog-report-save" disabled={text === null} onClick={() => void save()}>{t('Save as file…')}</Button>
+          <Button id="dialog-report-ok" tone="primary" disabled={text === null} onClick={() => void copy()}>{t('Copy')}</Button>
         </>
       )}
     >

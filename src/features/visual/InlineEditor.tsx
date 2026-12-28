@@ -17,6 +17,8 @@ import { chipFor } from './chips';
 import { colorStyle } from './colorStyle';
 import { drawPicture, type InlinePicture, inlineSnippet, type Pictures, shownPicture, useInlinePictures } from './inlinePreview';
 import { RefContext, type Refs } from './refs';
+import { lineAt, type Drawn } from './renderReport';
+import { reportRender } from '../../qa/renders';
 import { INSERTABLE, type InsertKind } from './insert';
 import { t } from '../../i18n';
 
@@ -39,11 +41,21 @@ const schema = new Schema({
   },
 });
 
+/** The chips on screen, for the QA status. */
+const reported = new WeakMap<HTMLElement, { key: string; line: () => number }>();
+let chips = 0;
+
+function reportChip(dom: HTMLElement, what: Omit<Drawn, 'kind'> | null): void {
+  const entry = reported.get(dom);
+  if (entry) reportRender(entry.key, what && { kind: 'inlinePicture', ...what, get line() { return entry.line(); } });
+}
+
 /** Fills a chip with what its source stands for; leaves it alone when that has not changed. */
 function paintChip(dom: HTMLElement, src: string, refs: Refs | null, pictures: Pictures | null = null): HTMLElement {
   const chip = chipFor(src, refs);
   const title = chip.title ? `${chip.title}\n${src.trim()}` : src.trim();
-  const snippet = pictures && chip.kind === 'raw' ? inlineSnippet(src) : null;
+  const drawable = chip.kind === 'raw' ? inlineSnippet(src) : null;
+  const snippet = pictures ? drawable : null;
   const paint = (picture: InlinePicture | null) => {
     const painted = `${chip.kind}|${chip.label}|${title}|${picture?.url ?? ''}`;
     if (dom.dataset.painted === painted) return;
@@ -69,14 +81,19 @@ function paintChip(dom: HTMLElement, src: string, refs: Refs | null, pictures: P
   if (snippet === null) {
     delete dom.dataset.drawing;
     paint(null);
+    reportChip(dom, drawable === null ? null : { source: src, state: 'source', reason: 'disabled' });
     return dom;
   }
   const wanted = `${pictures!.state}|${snippet}`;
   paint(shownPicture(snippet, pictures!));
   if (dom.dataset.drawing !== wanted) {
     dom.dataset.drawing = wanted;
-    void drawPicture(snippet, pictures!).then((picture) => {
-      if (dom.dataset.drawing === wanted) paint(picture);
+    reportChip(dom, { source: src, state: 'pending', reason: null });
+    void drawPicture(snippet, pictures!).then((outcome) => {
+      if (!outcome || dom.dataset.drawing !== wanted) return;
+      paint(outcome.picture);
+      reportChip(dom, outcome.picture ? { source: src, state: 'rendered', reason: null }
+        : { source: src, state: 'source', reason: outcome.reason, message: outcome.message });
     });
   }
   return dom;
@@ -343,9 +360,25 @@ export function InlineEditor(props: InlineEditorProps) {
     const v: EditorView = new EditorView(host.current!, {
       state: EditorState.create({ doc: docFor([]), plugins: [keys, ties] }),
       nodeViews: {
-        atom: (node) => ({
-          dom: paintChip(document.createElement('span'), node.attrs.src as string, refsNow.current, picturesNow.current), ignoreMutation: () => true,
-        }),
+        atom: (node, v, getPos) => {
+          const dom = document.createElement('span');
+          const key = `chip-${++chips}`;
+          reported.set(dom, {
+            key,
+            line: () => {
+              const pos = getPos();
+              return lineAt(live.current.api.source(), pos === undefined ? anchor.current.from : offsetOf(v, pos));
+            },
+          });
+          return {
+            dom: paintChip(dom, node.attrs.src as string, refsNow.current, picturesNow.current),
+            ignoreMutation: () => true,
+            destroy: () => {
+              reported.delete(dom);
+              reportRender(key, null);
+            },
+          };
+        },
       },
       markViews: colorViews(() => refsNow.current),
       // the click still selects; a reference or link is also followed

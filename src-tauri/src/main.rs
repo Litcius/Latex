@@ -49,6 +49,8 @@ fn main() {
             use_mock_github(&mut options);
             let backend = Arc::new(App::new(options, Arc::new(sink))?);
             app.manage(backend.clone());
+            // A status file left by a run that did not end normally.
+            litcius_shell::commands::qa_remove(app.handle());
             let version = app.package_info().version.to_string();
             app.manage(Updates::new(AppKind::Tex, &version, move || {
                 backend.shutdown(CLOSE_WAIT)
@@ -66,6 +68,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             rpc,
+            litcius_shell::commands::qa_write,
+            litcius_shell::commands::qa_clear,
             litcius_shell::commands::open_external,
             litcius_shell::commands::update_check,
             litcius_shell::commands::update_installable,
@@ -77,6 +81,7 @@ fn main() {
     match app {
         Ok(app) => app.run(|handle, event| {
             if let RunEvent::Exit = event {
+                litcius_shell::commands::qa_remove(handle);
                 // Kills compilers and sends pending commits.
                 if let Some(app) = handle.try_state::<Arc<App>>() {
                     app.shutdown(CLOSE_WAIT);

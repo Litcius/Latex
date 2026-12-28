@@ -30,15 +30,15 @@ function GithubSection() {
   return (
     <section className="welcome-github" aria-label={t('GitHub account')}>
       {signedIn || expanded ? <Account /> : (
-        <Button tone="quiet" aria-expanded={false} onClick={() => setExpanded(true)}>{t('Sync with GitHub (optional)…')}</Button>
+        <Button id="welcome-github" tone="quiet" aria-expanded={false} onClick={() => setExpanded(true)}>{t('Sync with GitHub (optional)…')}</Button>
       )}
     </section>
   );
 }
 
-function Action({ icon, title, detail, onClick }: { icon: IconName; title: string; detail: string; onClick: () => void }) {
+function Action({ id, icon, title, detail, onClick }: { id: string; icon: IconName; title: string; detail: string; onClick: () => void }) {
   return (
-    <button type="button" className="welcome-action" onClick={onClick}>
+    <button id={id} type="button" className="welcome-action" onClick={onClick}>
       <Icon name={icon} size={20} />
       <span><strong>{title}</strong><span className="hint">{detail}</span></span>
     </button>
@@ -62,17 +62,17 @@ export function Welcome() {
         <div className="welcome-columns">
           <section aria-labelledby="start">
             <h2 id="start">{t('Start')}</h2>
-            <Action icon="filePlus" title={t('New project')} detail={t('From a template')} onClick={() => open('newProject')} />
-            <Action icon="files" title={t('Open folder')} detail={t('Any folder with .tex files')} onClick={() => void openFolder()} />
-            <Action icon="archive" title={t('Import Overleaf ZIP')} detail={t('Unpack a downloaded project')} onClick={() => open('importZip')} />
+            <Action id="welcome-new" icon="filePlus" title={t('New project')} detail={t('From a template')} onClick={() => open('newProject')} />
+            <Action id="welcome-open" icon="files" title={t('Open folder')} detail={t('Any folder with .tex files')} onClick={() => void openFolder()} />
+            <Action id="welcome-import" icon="archive" title={t('Import Overleaf ZIP')} detail={t('Unpack a downloaded project')} onClick={() => open('importZip')} />
           </section>
           <section aria-labelledby="recent">
             <h2 id="recent">{t('Recent')}</h2>
             <ul className="list">
-              {recents.map((r) => (
+              {recents.map((r, index) => (
                 <li key={r.root}>
                   <button
-                    type="button" className="list-row recent"
+                    id={`welcome-recent-${index}`} type="button" className="list-row recent"
                     onClick={() => void openProject(() => backend().call('projectOpen', { root: r.root }))}
                   >
                     <strong className="ellipsis">{r.name || basename(r.root)}</strong>
@@ -86,9 +86,9 @@ export function Welcome() {
         </div>
         <GithubSection />
         <footer className="welcome-footer">
-          <Button tone="quiet" icon="gear" onClick={() => open('settings')}>{t('Settings')}</Button>
-          <Button tone="quiet" icon="info" onClick={() => open('toolchain')}>{t('Check TeX installation')}</Button>
-          <Button tone="quiet" icon="warning" onClick={() => open('report')}>{t('Report a problem')}</Button>
+          <Button id="welcome-settings" tone="quiet" icon="gear" onClick={() => open('settings')}>{t('Settings')}</Button>
+          <Button id="welcome-toolchain" tone="quiet" icon="info" onClick={() => open('toolchain')}>{t('Check TeX installation')}</Button>
+          <Button id="welcome-report" tone="quiet" icon="warning" onClick={() => open('report')}>{t('Report a problem')}</Button>
           <span className="hint"><kbd>{labelFor(palette)}</kbd>{' '}{t('all commands')}</span>
         </footer>
       </div>

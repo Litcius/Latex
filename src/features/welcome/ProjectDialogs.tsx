@@ -24,8 +24,8 @@ export const templates = [
 const PARENT_KEY = 'litcius.parentDir';
 const close = () => useUi.getState().openDialog(null);
 
-function PathField({ label, value, onChange, pick }: {
-  label: string; value: string; onChange: (v: string) => void; pick: () => Promise<string | null>;
+function PathField({ id, label, value, onChange, pick }: {
+  id: string; label: string; value: string; onChange: (v: string) => void; pick: () => Promise<string | null>;
 }) {
   // In HTTP mode there is no native picker: the path is typed directly.
   const native = platform().kind !== 'http';
@@ -33,15 +33,15 @@ function PathField({ label, value, onChange, pick }: {
     <div className="field-row">
       <label className="field">
         <span>{label}</span>
-        <input value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />
+        <input id={id} value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />
       </label>
-      {native && <Button onClick={() => void pick().then((p) => p && onChange(p))}>{t('Browse…')}</Button>}
+      {native && <Button id={`${id}-browse`} onClick={() => void pick().then((p) => p && onChange(p))}>{t('Browse…')}</Button>}
     </div>
   );
 }
 
-function ProjectDialog({ title, action, ready, create, children }: {
-  title: string; action: string; ready: boolean; create: () => Promise<boolean>; children: ReactNode;
+function ProjectDialog({ name, title, action, ready, create, children }: {
+  name: 'new-project' | 'import-zip'; title: string; action: string; ready: boolean; create: () => Promise<boolean>; children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -58,11 +58,11 @@ function ProjectDialog({ title, action, ready, create, children }: {
   };
   return (
     <Dialog
-      title={title} onClose={close}
+      name={name} title={title} onClose={close}
       footer={(
         <>
-          <Button onClick={close}>{t('Cancel')}</Button>
-          <Button tone="primary" disabled={!ready || busy} onClick={() => void submit()}>{action}</Button>
+          <Button id={`dialog-${name}-cancel`} onClick={close}>{t('Cancel')}</Button>
+          <Button id={`dialog-${name}-ok`} tone="primary" disabled={!ready || busy} onClick={() => void submit()}>{action}</Button>
         </>
       )}
     >
@@ -103,20 +103,20 @@ export function NewProjectDialog() {
     return created;
   };
   return (
-    <ProjectDialog title={t('New project')} action={t('Create project')} ready={isValidName(name) && parent.trim() !== '' && (!wantsRepo || repoName !== '')} create={create}>
+    <ProjectDialog name="new-project" title={t('New project')} action={t('Create project')} ready={isValidName(name) && parent.trim() !== '' && (!wantsRepo || repoName !== '')} create={create}>
       <label className="field">
         <span>{t('Project name')}</span>
-        <input data-autofocus value={name} onChange={(e) => setName(e.target.value)} />
+        <input id="new-project-name" data-autofocus value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <PathField
-        label={t('Create inside folder')} value={parent} onChange={setParent}
+        id="new-project-parent" label={t('Create inside folder')} value={parent} onChange={setParent}
         pick={() => platform().dialogs.pickDirectory(t('Choose where to create the project'))}
       />
       <fieldset className="templates">
         <legend>{t('Template')}</legend>
         {templates.map((item) => (
           <label key={item.id} className={template === item.id ? 'is-selected' : ''}>
-            <input type="radio" name="template" value={item.id} checked={template === item.id} onChange={() => setTemplate(item.id)} />
+            <input type="radio" id={`new-project-template-${item.id}`} name="template" value={item.id} checked={template === item.id} onChange={() => setTemplate(item.id)} />
             <span><strong>{t(item.name)}</strong><span className="hint">{t(item.detail)}</span></span>
           </label>
         ))}
@@ -124,7 +124,7 @@ export function NewProjectDialog() {
       {signedIn && (
         <>
           <label className="check">
-            <input type="checkbox" checked={github} onChange={(e) => setGithub(e.target.checked)} />
+            <input id="new-project-github" type="checkbox" checked={github} onChange={(e) => setGithub(e.target.checked)} />
             {t('Create GitHub repository')}
           </label>
           {github && <RepositoryFields name={repoName} onName={setRepo} isPrivate={isPrivate} onPrivate={setPrivate} />}
@@ -148,20 +148,20 @@ export function ImportZipDialog() {
   };
   return (
     <ProjectDialog
-      title={t('Import Overleaf ZIP')} action={t('Import')} create={create}
+      name="import-zip" title={t('Import Overleaf ZIP')} action={t('Import')} create={create}
       ready={zipPath.trim() !== '' && parent.trim() !== '' && isValidName(name)}
     >
       <PathField
-        label={t('ZIP file')} value={zipPath} onChange={setZip}
+        id="import-zip-file" label={t('ZIP file')} value={zipPath} onChange={setZip}
         pick={() => platform().dialogs.pickFile(t('Choose the ZIP file'), [{ name: t('ZIP archive'), extensions: ['zip'] }])}
       />
       <PathField
-        label={t('Create inside folder')} value={parent} onChange={setParent}
+        id="import-zip-parent" label={t('Create inside folder')} value={parent} onChange={setParent}
         pick={() => platform().dialogs.pickDirectory(t('Choose where to create the project'))}
       />
       <label className="field">
         <span>{t('Project name')}</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} />
+        <input id="import-zip-name" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
     </ProjectDialog>
   );

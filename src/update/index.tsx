@@ -19,7 +19,7 @@ const reasons: Record<Reason, MessageKey> = {
 };
 
 /** What can be done about a newer version, the same in the notice and in the settings. */
-function Actions({ found }: { found: Update }) {
+function Actions({ found, ids }: { found: Update; ids: string }) {
   const { installable, phase, progress, problem } = useUpdates();
   if (phase === 'downloading') {
     const done = progress?.total ? Math.floor((progress.received * 100) / progress.total) : null;
@@ -27,7 +27,7 @@ function Actions({ found }: { found: Update }) {
       <>
         <progress aria-label={t('Downloading the update')} max={100} value={done ?? undefined} />
         {done !== null && <span className="hint">{done}%</span>}
-        <Button tone="quiet" onClick={cancelUpdate}>{t('Cancel')}</Button>
+        <Button id={`${ids}-cancel`} tone="quiet" onClick={cancelUpdate}>{t('Cancel')}</Button>
       </>
     );
   }
@@ -36,9 +36,9 @@ function Actions({ found }: { found: Update }) {
   return (
     <>
       {problem && <span className="update-problem">{'blocked' in problem ? problem.blocked : t(reasons[problem.reason])}</span>}
-      {installable && <Button tone="primary" onClick={() => void updateNow(found)}>{t('Update now')}</Button>}
-      {page && <Button tone="quiet" onClick={() => openPage(found)}>{t('Open download page')}</Button>}
-      {!page && <Button tone="quiet" onClick={() => openPage(found)}>{t('Release notes')}</Button>}
+      {installable && <Button id={`${ids}-now`} tone="primary" onClick={() => void updateNow(found)}>{t('Update now')}</Button>}
+      {page && <Button id={`${ids}-page`} tone="quiet" onClick={() => openPage(found)}>{t('Open download page')}</Button>}
+      {!page && <Button id={`${ids}-notes`} tone="quiet" onClick={() => openPage(found)}>{t('Release notes')}</Button>}
     </>
   );
 }
@@ -51,13 +51,13 @@ export function UpdateNotice() {
   return (
     <div role="status" className="update-status">
       {found && (
-        <div className="update-notice">
+        <div id="update-notice" className="update-notice">
           <span title={found.date}>{t('{version} is available', { version: found.version })}</span>
-          <Actions found={found} />
+          <Actions found={found} ids="update" />
           {!busy && (
             <>
-              <Button tone="quiet" onClick={() => skipVersion(found)}>{t('Skip this version')}</Button>
-              <span className="update-end"><IconButton icon="close" label={t('Dismiss update notice')} onClick={dismissNotice} /></span>
+              <Button id="update-skip" tone="quiet" onClick={() => skipVersion(found)}>{t('Skip this version')}</Button>
+              <span className="update-end"><IconButton id="update-dismiss" icon="close" label={t('Dismiss update notice')} onClick={dismissNotice} /></span>
             </>
           )}
         </div>
@@ -74,13 +74,13 @@ export function UpdateSettings() {
   return (
     <section className="update-settings" aria-label={t('Updates')}>
       <label className="check">
-        <input type="checkbox" checked={enabled} onChange={(e) => update({ checkUpdates: e.target.checked })} />
+        <input id="settings-check-updates" type="checkbox" checked={enabled} onChange={(e) => update({ checkUpdates: e.target.checked })} />
         {t('Check for updates automatically')}
       </label>
       <p className="hint">{t('Asks GitHub at most once a day. Nothing about you or your work is sent, and nothing is downloaded until you ask.')}</p>
       <p className="update-row">
         <span>{t('Version {version}', { version: VERSION })}</span>
-        <Button disabled={manual === 'checking'} onClick={() => void checkNow()}>{t('Check now')}</Button>
+        <Button id="settings-update-check" disabled={manual === 'checking'} onClick={() => void checkNow()}>{t('Check now')}</Button>
       </p>
       <div role="status">
         {manual === 'checking' && <p className="hint">{t('Checking for updates…')}</p>}
@@ -88,7 +88,7 @@ export function UpdateSettings() {
         {manual === 'done' && found && (
           <p className="update-row">
             <span>{t('{version} is available', { version: found.version })}</span>
-            <Actions found={found} />
+            <Actions found={found} ids="settings-update" />
           </p>
         )}
         {manual !== 'idle' && manual !== 'checking' && manual !== 'done' && <p className="hint">{t(reasons[manual])}</p>}
