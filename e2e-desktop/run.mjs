@@ -345,11 +345,14 @@ try {
 
   await step('closing the window flushes unsaved text and exits', async () => {
     await typeAfterTitle('Flushed on close.');
+    // Text that never reached the editor would look like text lost on closing.
+    await until('the text in the editor', async () => (await textOf('.monaco-editor .view-lines')).includes('Flushed on close.'), 1_000);
+    const before = await textOf('.status-bar');
     assert(!onDisk('Flushed on close.'), 'already autosaved, so closing proves nothing');
     leaving = true;
     execFileSync('python3', ['-I', join(import.meta.dirname, 'close-window.py'), 'Litcius TeX'], { env });
     await until('the process to exit', () => appPids().length === 0, 20_000);
-    assert(onDisk('Flushed on close.'));
+    assert(onDisk('Flushed on close.'), `lost on closing; the status bar said "${before}", a recovery copy ${inDataDir('Flushed on close.') ? 'exists' : 'does not exist'}, the file is:\n${readFileSync(source, 'utf8').slice(0, 1500)}`);
     await endSession();
   });
 
