@@ -4,23 +4,43 @@ Linux jobs run on the organization's self-hosted runner `server-a`, chosen by it
 label, inside a container. If it is off they wait: they do not move to another
 machine. To use another one, set `RUNNER_LINUX`.
 There is no self-hosted Windows or macOS machine yet, so those jobs run on
-GitHub-hosted ones, **only when started by hand**, because they are billed.
+GitHub-hosted ones, **only when started by hand**. Standard hosted runners are
+free while the repository is public.
 
 | Workflow       | On push and pull request | By hand                                   |
 | -------------- | ------------------------ | ----------------------------------------- |
 | CI, Worker     | Linux                    | "Run workflow", choose `windows`, `macos` or `both` |
-| Installers     | never                    | choose `linux`, `self-hosted`, `windows`, `macos` or `all` |
+| Installers     | never                    | choose `linux`, `self-hosted`, `release`, `windows`, `macos` or `all` |
 | Python runtime | never                    | choose `linux`, `windows`, `macos` or `all` |
 
 A push or pull request that changes only Markdown, `docs/` or `LICENSE` does not
-start CI. Publishing a release starts "Release", which
-adds the files of the finished Installers run (all systems) for the same commit.
+start CI. Publishing a release starts "Release", which adds the files of the
+finished Installers runs for the same commit. `release` is the usual choice:
+Linux and Windows on `server-a`, macOS on `macos-latest`.
+
+## macOS
+
+The applications are signed ad hoc and not notarised, so Gatekeeper refuses them
+until the user allows them. The jobs check the signature and that each
+application starts with a window (`.github/scripts/check-mac-app.sh`), and print
+a screenshot into the log as base64.
+
+To add macOS files to a release that is already published:
+
+1. Actions, Installers, "Run workflow" on the default branch: `systems` is
+   `macos`, `tag` is the release's tag. It builds that tag's code with the
+   workflow of the default branch.
+2. When it has succeeded: Actions, Release, "Run workflow" with the same tag.
+
+"Release" never replaces or deletes an installer that is already there. It adds
+what is missing and rewrites `latest-*.json` and SHA256SUMS over all the files.
+It stops if a file does not match SHA256SUMS. If it breaks off, run it again.
 
 ## Windows installers built on Linux
 
-`self-hosted` builds the Linux packages and, for `x86_64-pc-windows-gnu` with
-mingw-w64 and NSIS, both Windows installers, all in the container and without
-billed minutes. Tauri calls cross-compiling experimental. The job checks
+`self-hosted` (and `release`) builds the Linux packages and, for `x86_64-pc-windows-gnu` with
+mingw-w64 and NSIS, both Windows installers, all in the container on
+`server-a`. Tauri calls cross-compiling experimental. The job checks
 roughly what they contain, that the programs have no relocations that crash them
 on Windows, and that both start and show a window under Wine when loaded at
 another address. Wine has no WebView2, so **the interface and the Python runtime
@@ -29,8 +49,9 @@ Windows before publishing. The job uses a fixed Rust version, for the reason giv
 in the workflow. They are not the same binaries as the hosted
 `windows` build, which uses Microsoft's compiler and tests the installation.
 
-A release from such a run has no macOS images. Publishing attaches the files only if the
-release is marked as a prerelease; any other release needs the installers of all three systems.
+A release from a `self-hosted` run has no macOS images. Publishing attaches the
+files only if the release is marked as a prerelease; any other release needs the
+installers of all three systems.
 
 ## Variables
 

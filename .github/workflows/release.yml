@@ -1,7 +1,9 @@
 # When a person publishes a release, adds the installers that the Installers
-# workflow has already built for its commit. Nothing is built again. It can also
-# be started by hand for a release whose files are missing. It also writes the
-# `latest-*.json` files the applications update from, uploaded last.
+# workflow has already built for it. Nothing is built again. Started by hand for
+# a release that already has files, it adds what is missing (macOS built later,
+# or the rest of a run that stopped half way) and never replaces an installer.
+# It also writes the `latest-*.json` files the applications update from, and
+# SHA256SUMS, over all the files of the release.
 name: Release
 on:
   release:
@@ -14,6 +16,7 @@ on:
 permissions:
   contents: write
   actions: read
+concurrency: release-${{ github.event.release.tag_name || inputs.tag }}
 env:
   TAG: ${{ github.event.release.tag_name || inputs.tag }}
 jobs:
@@ -21,31 +24,79 @@ jobs:
     runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 20
     steps:
+      # For each artifact, the newest successful run that has it: a run on the
+      # commit of the tag, or a run on the default branch that was told to build
+      # this tag (its name says so; see run-name in installers.yml).
       - id: find
         uses: actions/github-script@v7
         with:
           script: |
             const tag = process.env.TAG;
             const { data: commit } = await github.rest.repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
-            const { data } = await github.rest.actions.listWorkflowRuns({
-              ...context.repo, workflow_id: 'installers.yml', head_sha: commit.sha, status: 'success',
-            });
-            // every installer must be there; only a prerelease may go without macOS
-            const { data: release } = await github.rest.repos.getReleaseByTag({ ...context.repo, tag });
-            const systems = release.prerelease ? ['Linux', 'Windows'] : ['Linux', 'Windows', 'macOS'];
-            const wanted = systems.flatMap((s) => [`litcius-tex-${s}`, `litcius-data-analysis-${s}`]);
-            for (const run of data.workflow_runs) {
-              const { data: found } = await github.rest.actions.listWorkflowRunArtifacts({ ...context.repo, run_id: run.id });
-              const names = new Set(found.artifacts.filter((a) => !a.expired).map((a) => a.name));
-              if (wanted.every((n) => names.has(n))) return core.setOutput('run', run.id);
+            const { data: repo } = await github.rest.repos.get({ ...context.repo });
+            const list = async (filter) => (await github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: 'installers.yml', status: 'success', per_page: 100, ...filter,
+            })).data.workflow_runs;
+            // A run that was given a tag built that tag's code, whatever its commit.
+            const built = (run) => /^Installers \(\S+\) (\S+)$/.exec(run.display_title ?? '')?.[1];
+            const ofCommit = (await list({ head_sha: commit.sha })).filter((run) => !built(run));
+            const forTag = (await list({ branch: repo.default_branch, event: 'workflow_dispatch' }))
+              .filter((run) => run.head_branch === repo.default_branch && run.event === 'workflow_dispatch'
+                && run.display_title === `Installers (macos) ${tag}`);
+            const runs = [...ofCommit, ...forTag].sort((a, b) => b.created_at.localeCompare(a.created_at));
+            const wanted = new Set(['Linux', 'Windows', 'macOS'].flatMap((s) => [`litcius-tex-${s}`, `litcius-data-analysis-${s}`]));
+            for (const run of runs) {
+              if (!wanted.size) break;
+              const { data } = await github.rest.actions.listWorkflowRunArtifacts({ ...context.repo, run_id: run.id, per_page: 100 });
+              // macOS sources come from the tag; the other systems never do.
+              for (const a of data.artifacts.filter((x) => !x.expired && wanted.has(x.name))) {
+                if (forTag.includes(run) && !a.name.endsWith('-macOS')) continue;
+                wanted.delete(a.name);
+                core.setOutput(a.name, run.id);
+                core.info(`${a.name}: run ${run.id}`);
+              }
             }
-            throw new Error(`no finished Installers run with ${wanted.join(', ')} at ${commit.sha}`);
       - uses: actions/download-artifact@v4
+        if: steps.find.outputs.litcius-tex-Linux
         with:
-          path: ${{ runner.temp }}/installers
-          pattern: litcius-*
-          merge-multiple: true
-          run-id: ${{ steps.find.outputs.run }}
+          name: litcius-tex-Linux
+          path: ${{ runner.temp }}/installers/tex-Linux
+          run-id: ${{ steps.find.outputs.litcius-tex-Linux }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: steps.find.outputs.litcius-data-analysis-Linux
+        with:
+          name: litcius-data-analysis-Linux
+          path: ${{ runner.temp }}/installers/data-analysis-Linux
+          run-id: ${{ steps.find.outputs.litcius-data-analysis-Linux }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: steps.find.outputs.litcius-tex-Windows
+        with:
+          name: litcius-tex-Windows
+          path: ${{ runner.temp }}/installers/tex-Windows
+          run-id: ${{ steps.find.outputs.litcius-tex-Windows }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: steps.find.outputs.litcius-data-analysis-Windows
+        with:
+          name: litcius-data-analysis-Windows
+          path: ${{ runner.temp }}/installers/data-analysis-Windows
+          run-id: ${{ steps.find.outputs.litcius-data-analysis-Windows }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: steps.find.outputs.litcius-tex-macOS
+        with:
+          name: litcius-tex-macOS
+          path: ${{ runner.temp }}/installers/tex-macOS
+          run-id: ${{ steps.find.outputs.litcius-tex-macOS }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: steps.find.outputs.litcius-data-analysis-macOS
+        with:
+          name: litcius-data-analysis-macOS
+          path: ${{ runner.temp }}/installers/data-analysis-macOS
+          run-id: ${{ steps.find.outputs.litcius-data-analysis-macOS }}
           github-token: ${{ github.token }}
       - uses: actions/github-script@v7
         env:
@@ -54,49 +105,138 @@ jobs:
           script: |
             const fs = require('fs'), path = require('path'), crypto = require('crypto');
             const { TAG, FOLDER } = process.env;
-            const files = fs.readdirSync(FOLDER, { recursive: true, withFileTypes: true })
-              .filter((f) => f.isFile()).map((f) => path.join(f.parentPath ?? f.path, f.name));
-            // GitHub turns spaces into dots; do the same so that the sums match
-            const assets = files.map((f) => ({ name: path.basename(f).replaceAll(' ', '.'), data: fs.readFileSync(f) }));
-            // What the updater in each application reads. Signed installers are
-            // listed; if the build had no key, none is and the list is empty.
             const version = TAG.replace(/^v/, '');
+            const sum = (d) => crypto.createHash('sha256').update(d).digest('hex');
+            const { data: release } = await github.rest.repos.getReleaseByTag({ ...context.repo, tag: TAG });
+            // An upload that broke off leaves an empty asset that blocks its name.
+            const present = new Map();
+            for (const a of release.assets) {
+              if (a.state === 'uploaded') present.set(a.name, a);
+              else {
+                core.warning(`removing the broken upload ${a.name}`);
+                await github.rest.repos.deleteReleaseAsset({ ...context.repo, asset_id: a.id });
+              }
+            }
+            const read = async (asset) => Buffer.from((await github.rest.repos.getReleaseAsset({
+              ...context.repo, asset_id: asset.id, headers: { accept: 'application/octet-stream' },
+            })).data);
+            const digest = (asset) => {
+              const hex = /^sha256:([0-9a-f]{64})$/.exec(asset.digest ?? '')?.[1];
+              if (!hex) throw new Error(`no digest is known for ${asset.name}`);
+              return hex;
+            };
+            const generated = (name) => name === 'SHA256SUMS' || /^latest-.*\.json$/.test(name);
+
+            const local = new Map();
+            const files = fs.existsSync(FOLDER) ? fs.readdirSync(FOLDER, { recursive: true, withFileTypes: true }) : [];
+            for (const f of files.filter((e) => e.isFile())) {
+              // GitHub turns spaces into dots; do the same so that the sums match
+              const name = f.name.replaceAll(' ', '.');
+              if (local.has(name)) throw new Error(`two files are called ${name}`);
+              local.set(name, fs.readFileSync(path.join(f.parentPath ?? f.path, f.name)));
+            }
+
+            // Every installer must be in the release or be added to it now.
+            const apps = { tex: /^litcius[.-]tex_/i, 'data-analysis': /^litcius[.-]data[.-]analysis_/i };
+            const systems = { Linux: ['.AppImage', '.deb'], Windows: ['-setup.exe'], macOS: ['.dmg'] };
+            const names = [...new Set([...present.keys(), ...local.keys()])];
+            for (const [system, ends] of Object.entries(systems)) {
+              for (const [app, product] of Object.entries(apps)) {
+                if (ends.every((end) => names.some((n) => product.test(n) && n.endsWith(end)))) continue;
+                const what = `${app} for ${system}: neither in the release nor in a finished Installers run`;
+                if (system === 'macOS' && release.prerelease) core.warning(what);
+                else throw new Error(what);
+              }
+            }
+
             const kinds = [['_amd64.AppImage', 'linux-x86_64-appimage'], ['_amd64.deb', 'linux-x86_64-deb'],
               ['_x64-setup.exe', 'windows-x86_64-nsis'], ['_arm64-setup.exe', 'windows-aarch64-nsis'],
               ['_x64.app.tar.gz', 'darwin-x86_64-app'], ['_aarch64.app.tar.gz', 'darwin-aarch64-app']];
-            const installers = assets.filter((a) => kinds.some(([end]) => a.name.endsWith(end)));
-            const sigs = new Map(assets.filter((a) => a.name.endsWith('.sig')).map((a) => [a.name.slice(0, -4), a.data]));
-            if (sigs.size && (sigs.size !== installers.length || installers.some((a) => !sigs.has(a.name)))) {
-              throw new Error('only some installers are signed');
+            const updatable = (name) => kinds.some(([end]) => name.endsWith(end));
+
+            const add = new Map();
+            for (const [name, data] of local) {
+              if (present.has(name) || generated(name)) continue;
+              if (name.endsWith('.sig')) {
+                // A signature only goes with the very file it was made for.
+                const signed = name.slice(0, -4), there = present.get(signed);
+                if (!local.has(signed) || (there && digest(there) !== sum(local.get(signed)))) {
+                  core.warning(`${name} is not for the file in the release; left out`);
+                  continue;
+                }
+              } else if (!name.includes(`_${version}_`)) {
+                throw new Error(`${name} is not version ${version}`);
+              }
+              add.set(name, data);
             }
-            if (!sigs.size) core.warning('unsigned: the applications will only link to the download page');
-            const manifests = [];
-            for (const [file, products] of [['latest-tex.json', /^litcius[.-]tex_/i],
-              ['latest-data-analysis.json', /^litcius[.-]data[.-]analysis_/i]]) {
+            const fresh = [...add.keys()].filter(updatable);
+            const signedNow = fresh.filter((n) => local.has(`${n}.sig`));
+            if (signedNow.length && signedNow.length !== fresh.length) throw new Error('only some installers are signed');
+
+            // The release as it will be: name to sha256.
+            const all = new Map();
+            const old = present.get('SHA256SUMS');
+            const listed = new Map(old ? (await read(old)).toString().split('\n').filter(Boolean)
+              .map((line) => [line.slice(66), line.slice(0, 64)]) : []);
+            for (const a of present.values()) {
+              if (generated(a.name)) continue;
+              const hex = digest(a);
+              if (listed.has(a.name) && listed.get(a.name) !== hex) {
+                throw new Error(`${a.name} in the release does not match SHA256SUMS`);
+              }
+              all.set(a.name, hex);
+            }
+            for (const [name, data] of add) all.set(name, sum(data));
+
+            // What the updater in each application reads. Signed installers are
+            // listed; if the build had no key, none is and the list is empty.
+            const manifests = new Map();
+            for (const [app, product] of Object.entries(apps)) {
               const platforms = {};
-              for (const a of installers.filter((i) => products.test(i.name) && sigs.has(i.name))) {
-                if (!a.name.includes(`_${version}_`)) throw new Error(`${a.name} is not version ${version}`);
-                platforms[kinds.find(([end]) => a.name.endsWith(end))[1]] = {
-                  signature: sigs.get(a.name).toString().trim(),
-                  url: `https://github.com/Litcius/Latex/releases/download/${TAG}/${a.name}`,
+              for (const name of [...all.keys()].filter((n) => product.test(n) && updatable(n)).sort()) {
+                const sig = `${name}.sig`;
+                if (!all.has(sig)) continue;
+                platforms[kinds.find(([end]) => name.endsWith(end))[1]] = {
+                  signature: (add.get(sig) ?? await read(present.get(sig))).toString().trim(),
+                  url: `https://github.com/Litcius/Latex/releases/download/${TAG}/${name}`,
                 };
               }
-              manifests.push({ name: file, data: Buffer.from(JSON.stringify({ version, platforms }, null, 2)) });
+              manifests.set(`latest-${app}.json`, { version, platforms });
             }
-            if (!assets.length || new Set(assets.map((a) => a.name)).size !== assets.length) throw new Error('missing or clashing files');
-            const sum = (d) => crypto.createHash('sha256').update(d).digest('hex');
-            assets.push(...manifests);
-            assets.push({ name: 'SHA256SUMS', data: Buffer.from(assets.map((a) => `${sum(a.data)}  ${a.name}\n`).join('')) });
-            // Last: the applications take them to mean that the release is complete.
-            assets.sort((a, b) => manifests.includes(a) - manifests.includes(b));
-            const { data: release } = await github.rest.repos.getReleaseByTag({ ...context.repo, tag: TAG });
-            const present = new Set(release.assets.map((a) => a.name));
-            for (const a of assets) {
-              if (present.has(a.name)) throw new Error(`${a.name} is already there; nothing is replaced`);
+            const signed = [...all.keys()].filter((n) => updatable(n) && all.has(`${n}.sig`)).length;
+            if (!signed) core.warning('unsigned: the applications will only link to the download page');
+            else if (signed !== [...all.keys()].filter(updatable).length) {
+              core.warning('some installers are unsigned and cannot be installed by the application');
             }
-            for (const a of assets) {
-              await github.rest.repos.uploadReleaseAsset({ ...context.repo, release_id: release.id, name: a.name, data: a.data });
-              core.info(`${a.name} ${a.data.length}`);
+
+            const canonical = (v) => (v && typeof v === 'object'
+              ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join()}}` : JSON.stringify(v));
+            const write = [];
+            for (const [name, value] of manifests) {
+              const there = present.get(name);
+              if (there && canonical(JSON.parse(await read(there))) === canonical(value)) all.set(name, digest(there));
+              else {
+                const data = Buffer.from(JSON.stringify(value, null, 2));
+                write.push([name, data]);
+                all.set(name, sum(data));
+              }
+            }
+            const lines = [...all].map(([name, hex]) => `${hex}  ${name}\n`).sort();
+            const current = old ? (await read(old)).toString().split(/(?<=\n)/).sort() : [];
+            if (lines.join('') !== current.join('')) write.push(['SHA256SUMS', Buffer.from(lines.join(''))]);
+            if (!add.size && !write.length) return core.info('nothing is missing');
+
+            // Installers first, then their signatures, the manifests and the sums:
+            // run again, it finishes what was left over.
+            const upload = async (name, data) => {
+              await github.rest.repos.uploadReleaseAsset({ ...context.repo, release_id: release.id, name, data });
+              core.info(`${name} ${data.length}`);
+            };
+            for (const [name, data] of [...add].sort(([a], [b]) => a.endsWith('.sig') - b.endsWith('.sig'))) await upload(name, data);
+            for (const [name, data] of write) {
+              const there = present.get(name);
+              if (there) await github.rest.repos.deleteReleaseAsset({ ...context.repo, asset_id: there.id });
+              await upload(name, data);
             }
             core.info(release.html_url);
       - if: always()

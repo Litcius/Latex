@@ -3,6 +3,7 @@
 # `<file>.sig` beside each. Without TAURI_SIGNING_PRIVATE_KEY nothing is signed
 # and the installers are otherwise the same. The key and its password are read
 # from the environment by the Tauri CLI: never pass them as arguments.
+# LITCIUS_ROOT: the sources that were built, if this script is not one of them.
 set -euo pipefail
 if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
   echo '::warning::No signing key: these installers are not signed for in-application updates'
@@ -12,7 +13,7 @@ fi
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
 dirs=()
 for dir in "$@"; do dirs+=("$(cd "$dir" && pwd)"); done
-cd "$(dirname "$0")/../.."
+cd "${LITCIUS_ROOT:-$(dirname "$0")/../..}"
 version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
 find "${dirs[@]}" -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*-setup.exe' -o -name '*.app.tar.gz' \) -print0 |
   while IFS= read -r -d '' file; do

@@ -1,30 +1,49 @@
-# Unsigned installers, kept as workflow artifacts. Run by hand; release.yml adds
-# those of a finished run to the release a person publishes for the same commit.
+# Installers, kept as workflow artifacts. Run by hand; release.yml adds
+# those of finished runs to the release a person publishes (same commit, or tag).
 # Two separate applications, two separate installers: Litcius TeX, which has no
 # Python, and Litcius Data Analysis, which ships its own.
 #
-# macOS: the images are not signed or notarised, so Gatekeeper refuses them
-# until the user allows them. Signing needs an Apple Developer ID Application
-# certificate and notarisation credentials. Tauri signs the application's own
-# binaries but not what is in its resources, so for Data Analysis every Mach-O
-# file of the Python runtime (build.py lists them, inside out, in
-# macos-sign.txt) must first be signed with the same identity and the hardened
-# runtime, before `tauri build`.
+# macOS: the applications are signed ad hoc (identity "-"), which seals the
+# bundle, its resources included, but names no developer. They are not
+# notarised, so Gatekeeper still refuses them until the user allows them; that
+# needs an Apple Developer ID Application certificate and notarisation
+# credentials. With a real identity every Mach-O file of the Data Analysis
+# runtime (build.py lists them in macos-sign.txt) must be signed with it and the
+# hardened runtime before `tauri build`.
 # Self-hosted runners; see docs/development/runners.md.
 name: Installers
+# "Release" recognises a run for an existing tag by this name: keep them in step.
+run-name: ${{ inputs.tag && format('Installers ({0}) {1}', inputs.systems, inputs.tag) || format('Installers ({0})', inputs.systems) }}
 on:
   workflow_dispatch:
     inputs:
       systems:
-        description: self-hosted is Linux plus untested Windows; windows, macos and all use billed minutes
+        description: self-hosted is Linux plus cross-built Windows; release adds macOS to that
         type: choice
-        options: [linux, self-hosted, windows, macos, all]
+        options: [linux, self-hosted, release, windows, macos, all]
         default: linux
+      tag:
+        description: With macos only, build this published tag (vX.Y.Z or vX.Y.Z-beta.N)
+        required: false
 permissions:
   contents: read
 jobs:
+  # A tag only replaces the sources of the macOS jobs, so it goes with macos.
+  tag:
+    if: inputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          TAG: ${{ inputs.tag }}
+          SYSTEMS: ${{ inputs.systems }}
+        run: |
+          if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo 'the tag must be vX.Y.Z or vX.Y.Z-beta.N'; exit 1
+          fi
+          if [ "$SYSTEMS" != macos ]; then echo 'a tag can only be built with systems = macos'; exit 1; fi
   tex-linux:
-    if: inputs.systems == 'linux' || inputs.systems == 'self-hosted' || inputs.systems == 'all'
+    if: inputs.tag == '' && (inputs.systems == 'linux' || inputs.systems == 'self-hosted' || inputs.systems == 'release' || inputs.systems == 'all')
     runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 90
     steps:
@@ -63,7 +82,7 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/out/
   data-analysis-linux:
-    if: inputs.systems == 'linux' || inputs.systems == 'self-hosted' || inputs.systems == 'all'
+    if: inputs.tag == '' && (inputs.systems == 'linux' || inputs.systems == 'self-hosted' || inputs.systems == 'release' || inputs.systems == 'all')
     runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 90
     steps:
@@ -105,7 +124,7 @@ jobs:
   # Windows installers cross-built on Linux, for when hosted minutes are not to be
   # spent. They are only started under Wine: see docs/development/runners.md.
   windows-cross:
-    if: inputs.systems == 'self-hosted'
+    if: inputs.tag == '' && (inputs.systems == 'self-hosted' || inputs.systems == 'release')
     runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","Linux","server-a"]') }}
     timeout-minutes: 120
     steps:
@@ -158,17 +177,35 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/out/data-analysis/
   tex:
-    if: inputs.systems == 'windows' || inputs.systems == 'macos' || inputs.systems == 'all'
+    needs: tag
+    if: >-
+      !cancelled() && needs.tag.result != 'failure' && (inputs.systems == 'macos' || inputs.tag == '' &&
+      (inputs.systems == 'release' || inputs.systems == 'windows' || inputs.systems == 'all'))
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.systems == 'windows' && '["windows-latest"]' || inputs.systems == 'macos' && '["macos-latest"]' || '["windows-latest","macos-latest"]') }}
+        os: ${{ fromJSON(inputs.systems == 'windows' && '["windows-latest"]' || (inputs.systems == 'macos' || inputs.systems == 'release') && '["macos-latest"]' || '["windows-latest","macos-latest"]') }}
     runs-on: ${{ fromJSON(vars[matrix.os == 'windows-latest' && 'RUNNER_WINDOWS' || 'RUNNER_MACOS'] || format('"{0}"', matrix.os)) }}
     timeout-minutes: 60
     env:
       LITCIUS_NO_UPDATE_CHECK: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ runner.os == 'macOS' && inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+      # The scripts of this workflow, which an older tag does not have.
+      - uses: actions/checkout@v4
+        if: runner.os == 'macOS'
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          path: .workflow
+          persist-credentials: false
+      - name: Ad-hoc signing, and the scripts out of the sources
+        if: runner.os == 'macOS'
+        run: |
+          mv .workflow "$RUNNER_TEMP/workflow"
+          echo 'APPLE_SIGNING_IDENTITY=-' >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - uses: Swatinem/rust-cache@v2
@@ -207,12 +244,21 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          scripts=.github/scripts
           if [ "$RUNNER_OS" = macOS ]; then
-            arch=$(uname -m); arch=${arch/arm64/aarch64}; arch=${arch/x86_64/x64}
-            version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
-            tar -czf "target/release/bundle/macos/Litcius TeX_${version}_${arch}.app.tar.gz" -C target/release/bundle/macos "Litcius TeX.app"
+            scripts=$RUNNER_TEMP/workflow/.github/scripts
+            # Without a key there is no update, and the archive is only a second download.
+            if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+              arch=$(uname -m); arch=${arch/arm64/aarch64}; arch=${arch/x86_64/x64}
+              version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+              tar -czf "target/release/bundle/macos/Litcius TeX_${version}_${arch}.app.tar.gz" -C target/release/bundle/macos "Litcius TeX.app"
+            fi
           fi
-          bash .github/scripts/sign-updates.sh target/release/bundle
+          LITCIUS_ROOT=$PWD bash "$scripts/sign-updates.sh" target/release/bundle
+      - name: Check the macOS application
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/workflow/.github/scripts/check-mac-app.sh" target/release/bundle/dmg/*.dmg 'Litcius TeX' litcius-tex
       - uses: actions/upload-artifact@v4
         with:
           name: litcius-tex-${{ runner.os }}
@@ -224,17 +270,35 @@ jobs:
             target/release/bundle/macos/*.app.tar.gz*
 
   data-analysis:
-    if: inputs.systems == 'windows' || inputs.systems == 'macos' || inputs.systems == 'all'
+    needs: tag
+    if: >-
+      !cancelled() && needs.tag.result != 'failure' && (inputs.systems == 'macos' || inputs.tag == '' &&
+      (inputs.systems == 'release' || inputs.systems == 'windows' || inputs.systems == 'all'))
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.systems == 'windows' && '["windows-latest"]' || inputs.systems == 'macos' && '["macos-latest"]' || '["windows-latest","macos-latest"]') }}
+        os: ${{ fromJSON(inputs.systems == 'windows' && '["windows-latest"]' || (inputs.systems == 'macos' || inputs.systems == 'release') && '["macos-latest"]' || '["windows-latest","macos-latest"]') }}
     runs-on: ${{ fromJSON(vars[matrix.os == 'windows-latest' && 'RUNNER_WINDOWS' || 'RUNNER_MACOS'] || format('"{0}"', matrix.os)) }}
     timeout-minutes: 90
     env:
       LITCIUS_NO_UPDATE_CHECK: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ runner.os == 'macOS' && inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+      # The scripts of this workflow, which an older tag does not have.
+      - uses: actions/checkout@v4
+        if: runner.os == 'macOS'
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          path: .workflow
+          persist-credentials: false
+      - name: Ad-hoc signing, and the scripts out of the sources
+        if: runner.os == 'macOS'
+        run: |
+          mv .workflow "$RUNNER_TEMP/workflow"
+          echo 'APPLE_SIGNING_IDENTITY=-' >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-python@v5
@@ -296,12 +360,21 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          scripts=.github/scripts
           if [ "$RUNNER_OS" = macOS ]; then
-            arch=$(uname -m); arch=${arch/arm64/aarch64}; arch=${arch/x86_64/x64}
-            version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
-            tar -czf "target/release/bundle/macos/Litcius Data Analysis_${version}_${arch}.app.tar.gz" -C target/release/bundle/macos "Litcius Data Analysis.app"
+            scripts=$RUNNER_TEMP/workflow/.github/scripts
+            # Without a key there is no update, and the archive is only a second download.
+            if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+              arch=$(uname -m); arch=${arch/arm64/aarch64}; arch=${arch/x86_64/x64}
+              version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+              tar -czf "target/release/bundle/macos/Litcius Data Analysis_${version}_${arch}.app.tar.gz" -C target/release/bundle/macos "Litcius Data Analysis.app"
+            fi
           fi
-          bash .github/scripts/sign-updates.sh target/release/bundle
+          LITCIUS_ROOT=$PWD bash "$scripts/sign-updates.sh" target/release/bundle
+      - name: Check the macOS application
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/workflow/.github/scripts/check-mac-app.sh" target/release/bundle/dmg/*.dmg 'Litcius Data Analysis' litcius-data-analysis --check-runtime
       - uses: actions/upload-artifact@v4
         with:
           name: litcius-data-analysis-${{ runner.os }}
