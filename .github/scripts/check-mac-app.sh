@@ -9,7 +9,9 @@
 set -euo pipefail
 dmg=$1 name=$2 binary=$3 runtime=${4:-}
 export LITCIUS_NO_UPDATE_CHECK=1
-tmp=$(mktemp -d)
+# The real path: /var is a link, and Tauri finds no resources for a program that
+# was started through one.
+tmp=$(cd "$(mktemp -d)" && pwd -P)
 pid=
 cleanup() {
   [ -z "$pid" ] || kill -9 "$pid" 2>/dev/null || true
