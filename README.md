@@ -46,7 +46,7 @@ Installers appear in `target/release/bundle/`. To work on the code, see
 - Signing in to and saving to the real GitHub (tests use a mock).
 - Running the Windows installers of 0.2.0.
 - The system keyring on Windows and macOS.
-- macOS installers have never been opened by a person.
+- macOS: only an automatic check that the applications start; no person has used them.
 - Journal document classes (IEEEtran, elsarticle, REVTeX, acmart) with layout editing.
 
 A project can contain code that acts on your computer. Read

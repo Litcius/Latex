@@ -10,8 +10,11 @@
 | --- | --- | --- |
 | Windows | `Litcius.TeX…-setup.exe` | `Litcius.Data.Analysis_…-setup.exe` |
 | Linux | `.deb` 또는 `.AppImage` | `.deb` 또는 `.AppImage` |
-| macOS (Apple Silicon) | 0.2.0부터 없음. [0.1.0-beta.1](https://github.com/litcius/latex/releases/tag/v0.1.0-beta.1)의 `.dmg` 사용 | 왼쪽과 같음 |
+| macOS (Apple Silicon) | `Litcius.TeX_…_aarch64.dmg` | `Litcius.Data.Analysis_…_aarch64.dmg` |
 | 더 필요한 것 | TeX 배포판(아래) | 없음. Python과 라이브러리가 함께 들어 있습니다. |
+
+macOS에서는 `.dmg`를 열고 앱을 **응용 프로그램** 폴더로 옮긴 뒤 실행하세요. Intel Mac용
+파일은 없습니다.
 
 `SHA256SUMS`로 받은 파일이 온전한지 확인할 수 있습니다. 0.1.0-beta.1에는 Zotero 연동처럼
 0.2.0의 새 기능이 없습니다.
@@ -36,11 +39,14 @@ TeX를 찾지 못하면 시작 화면이 알려 줍니다. 설치한 뒤 **다�
 다음과 같이 하세요.
 
 - **Windows**: "Windows의 PC 보호" 창에서 **추가 정보**를 누르고 **실행**을 고릅니다.
-- **macOS**(0.1.0-beta.1): 첫 실행이 거부되면 **시스템 설정 > 개인정보 보호 및 보안**에서
+- **macOS**: Apple의 인증을 받지 않았습니다. 첫 실행이 거부되면 **시스템 설정 > 개인정보 보호 및 보안**에서
   **그래도 열기**를 고릅니다.
 
 0.2.0의 Windows 설치 파일은 Linux에서 만들었고 Windows에서 실행해 보지 않았습니다. 새
 기능은 Linux에서만 시험했습니다. 문제가 있으면 0.1.0-beta.1로 돌아가세요.
+
+macOS 앱은 GitHub의 Mac에서 만들었고, 그곳에서 시작되어 첫 화면이 나오는 것까지 자동으로
+확인했습니다(0.2.4-beta.1). 그 밖의 기능은 Mac에서 시험하지 않았습니다.
 
 ## 업데이트
 

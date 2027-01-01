@@ -11,8 +11,11 @@ need. Installers are on the
 | --- | --- | --- |
 | Windows | `Litcius.TeX…-setup.exe` | `Litcius.Data.Analysis_…-setup.exe` |
 | Linux | `.deb` or `.AppImage` | `.deb` or `.AppImage` |
-| macOS (Apple silicon) | None since 0.2.0. Use the `.dmg` of [0.1.0-beta.1](https://github.com/litcius/latex/releases/tag/v0.1.0-beta.1). | The same |
+| macOS (Apple silicon) | `Litcius.TeX_…_aarch64.dmg` | `Litcius.Data.Analysis_…_aarch64.dmg` |
 | Also needed | A TeX distribution (below) | Nothing: Python and the libraries are included. |
+
+On macOS, open the `.dmg`, move the application to **Applications** and start it
+there. There is no file for Intel Macs.
 
 `SHA256SUMS` lets you check that a download is complete. 0.1.0-beta.1 does not have
 the newer features of 0.2.0, such as Zotero.
@@ -39,11 +42,15 @@ you took from the project.
 
 - **Windows**: in "Windows protected your PC", choose **More info**, then **Run
   anyway**.
-- **macOS** (0.1.0-beta.1): if the first start is refused, choose **Open Anyway**
+- **macOS**: the applications are not notarised by Apple. If the first start is refused, choose **Open Anyway**
   under **System Settings > Privacy & Security**.
 
 The 0.2.0 Windows installer was built on Linux and has not been run on Windows. The
 new features were tested on Linux only. If it fails, go back to 0.1.0-beta.1.
+
+The macOS applications are built on a Mac of GitHub, where an automatic check saw
+them start and show their first screen (0.2.4-beta.1). Nothing else was tested on a
+Mac.
 
 ## Updating
 
